@@ -4,11 +4,42 @@
 //   const cable = new Cable(material, { radius: 0.0065, segments: 240, radial: 8, colors: true });
 //   scene.add(cable.mesh);
 //   each frame: cable.update(points /* Vector3[] */, (s, colour) => { … })   // s = 0..1 along the cable
+//
+// fadeNearCamera dissolves the tube where it passes through the lens. The radius stays the real few
+// millimetres; a segment that crosses the near plane would otherwise fill the frame as a cone.
 import * as THREE from 'three';
 
+function fadeCableNearCamera(material) {
+  const previous = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey;
+  material.onBeforeCompile = function compileCableFade(shader, renderer) {
+    previous.call(this, shader, renderer);
+    shader.vertexShader = 'varying vec3 vCableWorld;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\nvCableWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+    );
+    shader.fragmentShader = 'varying vec3 vCableWorld;\n' + shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `float cableNear = distance(vCableWorld, cameraPosition);
+       float cableKeep = smoothstep(0.18, 0.62, cableNear);
+       if (cableKeep < 0.995) {
+         float cableHash = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+         if (cableHash > cableKeep) discard;
+       }
+       #include <dithering_fragment>`
+    );
+  };
+  material.customProgramCacheKey = function cableFadeKey() {
+    return previousKey.call(this) + '|cable-near-fade';
+  };
+  material.needsUpdate = true;
+}
+
 export class Cable {
-  constructor(material, { radius = 0.0065, segments = 240, radial = 8, colors = false } = {}) {
+  constructor(material, { radius = 0.0065, segments = 240, radial = 8, colors = false,
+    fadeNearCamera = false } = {}) {
     this.radius = radius; this.S = segments; this.R = radial;
+    if (fadeNearCamera) fadeCableNearCamera(material);
     const nv = (segments + 1) * (radial + 1);
     const g = (this.geometry = new THREE.BufferGeometry());
     this.pos = new Float32Array(nv * 3); this.nrm = new Float32Array(nv * 3);
