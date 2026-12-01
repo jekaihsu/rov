@@ -1,8 +1,6 @@
 """End-to-end SDK tutorials using a headless sonar-search server and a seeded survey dive."""
 import json
 import math
-import os
-import signal
 import socket
 import subprocess
 import sys
@@ -11,7 +9,14 @@ import time
 import unittest
 from pathlib import Path
 
-from tests.test_sdk_sandbox_examples import EX_DIR, SIM_DIR, free_port, load_example
+from tests.test_sdk_sandbox_examples import (
+    EX_DIR,
+    SIM_DIR,
+    free_port,
+    load_example,
+    start_example_server,
+    stop_example_server,
+)
 
 
 class SurveyTest(unittest.TestCase):
@@ -38,16 +43,19 @@ class FieldClientTest(unittest.TestCase):
         cls.ws_port = free_port()
         while cls.ws_port == cls.port:
             cls.ws_port = free_port()
-        server = subprocess.Popen([
-            sys.executable, "-m", "qysim.server", "--scenario", "sonar_search",
-            "--seed", "1", "--no-http", "--rpc-port", str(cls.port), "--ws-port", str(cls.ws_port)
-        ], cwd=SIM_DIR, stdout=subprocess.DEVNULL)
-        cls.addClassCleanup(server.wait, 10)
-        if os.name == "posix":
-            # Let asyncio and the sonar process pool exit normally.
-            cls.addClassCleanup(server.send_signal, signal.SIGINT)
-        else:
-            cls.addClassCleanup(server.terminate)
+        server = start_example_server(
+            [
+                sys.executable, "-m", "qysim.server",
+                "--scenario", "sonar_search",
+                "--seed", "1",
+                "--no-http",
+                "--rpc-port", str(cls.port),
+                "--ws-port", str(cls.ws_port),
+            ],
+            SIM_DIR,
+            stdout=subprocess.DEVNULL,
+        )
+        cls.addClassCleanup(stop_example_server, server)
         deadline = time.monotonic() + 60
         while server.poll() is None and time.monotonic() < deadline:
             try:
