@@ -194,6 +194,7 @@ class Room:
         world = base.world
         self.instructor.update(dt)
         world.current.step_gust(dt, self.rng)
+        self._bundle_currents()
         self._vehicle_contacts()
         for sim in self.vehicles.values():
             sim.step(dt, update_world=False)
@@ -203,6 +204,33 @@ class Room:
         self.tick += 1
         if self.tick % 10 == 0:
             self.campaign.update(dt * 10)
+
+    def _bundle_currents(self):
+        """One flow sample for every tether, hull, loose object and school this tick.
+
+        The tether sample uses the nodes as they stand. If ``Tether.step`` then seats a jumped
+        gland, it drops this block and samples the moved nodes itself.
+        """
+        world = self.primary.world
+        bundle = getattr(world, "bundle_currents", None)
+        if bundle is None:
+            return
+        arrays = []
+        for sim in self.vehicles.values():
+            tether = getattr(sim, "tether", None)
+            query = getattr(sim, "flow_query_points", None)
+            if tether is None or not callable(query):
+                continue
+            arrays.append(tether.x)
+            arrays.append(query())
+        for ob in getattr(world, "work_objects", {}).values():
+            if ob["held_by"] is not None or ob.get("anchored"):
+                continue
+            arrays.append(ob["pos"])
+        for school in getattr(world, "fish_schools", []):
+            arrays.append(school["pos"])
+        if arrays:
+            bundle(arrays)
 
     def _vehicle_contacts(self):
         sims = list(self.vehicles.values())
