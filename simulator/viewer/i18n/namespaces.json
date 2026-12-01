@@ -77,6 +77,7 @@
   "procedure.deck_steps",
   "procedure.fidelity_item",
   "procedure.index",
+  "recovery",
   "story.campaign",
   "story.cold_open",
   "story.cold_open_menu",
