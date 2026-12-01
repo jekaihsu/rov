@@ -69,8 +69,12 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     stage.words.textContent = words;
     stage.speaker.textContent = speaker;
     stage.radio.classList.add('speaking');
-    radioUntil = now + 6 * getFidelity().get('radioDuration');
-    Promise.resolve(voice.playLine({speaker, text: words, language: getLanguage()})).catch(function quiet() {});
+    const scale = getFidelity().get('radioDuration');
+    radioUntil = now + 6 * scale;
+    Promise.resolve(voice.playLine({speaker, text: words, language: getLanguage()})).then(function synced(result) {
+      if (stage?.words?.textContent !== words || !result?.duration) return;
+      radioUntil = Math.max(radioUntil, now + result.duration * scale);
+    }).catch(function quiet() {});
   }
 
   function enter(node, s) {

@@ -1,0 +1,20 @@
+{
+  "title": "音",
+  "master": "主音量",
+  "vehicle": "機体",
+  "environment": "環境",
+  "ui": "操作画面",
+  "warning": "警告",
+  "music": "音楽",
+  "voice": "音声",
+  "mute": "ミュート",
+  "radioScene": "無線の場面",
+  "radioUnderwater": "水中無線",
+  "radioDeck": "甲板のインターコム",
+  "radioDry": "加工なし",
+  "radioCustom": "カスタム",
+  "radioBandwidth": "帯域制限",
+  "radioCompression": "コンプレッション",
+  "radioNoise": "ノイズ",
+  "radioClicks": "キー音"
+}
