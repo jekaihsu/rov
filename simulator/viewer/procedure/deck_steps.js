@@ -2,6 +2,7 @@
 // a time, one orange primary action, a text link only where the step offers a second choice (report a defect,
 // skip). The scene reacts to each step (deck_stage.js); routine items come from the crew radio (crew_radio.js).
 import {currentStation, deckStep, defectPending, nextThruster} from './deck_flow.js';
+import {renderTrimChoice} from './trim_step.js';
 import { localize } from '../i18n/index.js';
 
 const STRINGS = localize('procedure.deck_steps', {
@@ -109,6 +110,7 @@ export function renderDeckChecks(p, ui) {
   const step = deckStep(p);
   let parts;
   if (step === 'walkaround') parts = walkaround(p, ui);
+  else if (step === 'trim') parts = renderTrimChoice(p, ui);
   else if (step === 'thrusters') parts = thrusters(p, ui);
   else {
     parts = ui.header(STRINGS.kicker, ui.count(p), STRINGS.titles[step] || '');
@@ -141,5 +143,7 @@ export function renderDeckLaunch(p, ui) {
 
 /** Re-render key of the deck flow: everything the column shows. */
 export function deckSignature(p) {
-  return [p.seen, p.defect, p.fix > 0, !!p.lamps, p.powered, p.boot > 0, p.diagnostic_index ?? null];
+  const trim = p.trim || {};
+  return [p.seen, p.defect, p.fix > 0, !!p.lamps, p.powered, p.boot > 0, p.diagnostic_index ?? null,
+    trim.selected || null, trim.verdict || null, !!trim.watching];
 }

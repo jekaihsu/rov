@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DECK_SPIN, beginFields, createEventWatch, currentStation, deckShot, deckStep, nextThruster, rotorRate,
+  trimChoiceText, trimWatchPlan,
 } from "../viewer/procedure/deck_flow.js";
 
 const ORDER = ["walkaround", "power", "thrusters", "lights", "camera"];
@@ -23,6 +24,22 @@ test("step and shot follow the server's progress", () => {
   assert.equal(nextThruster(deck({ tests: [0, 1, 2, 3, 4, 5] })), -1);
   assert.deepEqual(deckShot(deck({ checked: ORDER.slice(0, 4) })), { key: "onboard" });
   assert.deepEqual(deckShot(deck({ phase: "launch", checked: ORDER })), { key: "launch" });
+  const trimmed = deck({
+    order: ["walkaround", "trim", "power", "thrusters", "lights", "camera"],
+    checked: ["walkaround"],
+  });
+  assert.equal(deckStep(trimmed), "trim");
+  assert.deepEqual(deckShot(trimmed), { key: "trim" });
+});
+
+test("ballast labels name the pieces, and a bad watch leads back to the deck", () => {
+  const strings = { keel: "keel", both: "{foam} / {lead}", foam: "{foam}", lead: "{lead}" };
+  assert.equal(trimChoiceText({ id: "keel", foam_l: 0, lead_kg: 0 }, strings), "keel");
+  assert.equal(trimChoiceText({ id: "block", foam_l: 1.04, lead_kg: 0 }, strings), "1.04");
+  assert.equal(trimChoiceText({ id: "block", foam_l: 2.67, lead_kg: 1.68 }, strings), "2.67 / 1.68");
+  assert.deepEqual(trimWatchPlan(null), { mode: "watch" });
+  assert.deepEqual(trimWatchPlan("ok"), { mode: "done", primary: "start", link: "deck" });
+  assert.deepEqual(trimWatchPlan("heavy"), { mode: "done", primary: "deck", link: "start" });
 });
 
 test("a pulsed prop spins on deck; every other case keeps the old formula", () => {
@@ -43,13 +60,18 @@ test("a pulsed prop spins on deck; every other case keeps the old formula", () =
 
 test("defects are requested only in career, exam and campaign contexts", () => {
   const random = () => 0.25;
-  assert.deepEqual(beginFields(new URLSearchParams("play=1"), random), { flow: "deck" });
-  assert.deepEqual(beginFields(new URLSearchParams("scene=open_water"), random), { flow: "deck" });
+  assert.deepEqual(beginFields(new URLSearchParams("play=1"), random), { flow: "deck", trim: true });
+  assert.deepEqual(beginFields(new URLSearchParams("scene=open_water"), random), { flow: "deck", trim: true });
   for (const query of ["contract=c1", "exam=1", "mission=campaign"]) {
-    assert.deepEqual(beginFields(new URLSearchParams(query), random), { flow: "deck", defects: true, seed: 250000000 });
+    assert.deepEqual(beginFields(new URLSearchParams(query), random), {
+      flow: "deck", trim: true, defects: true, seed: 250000000,
+    });
   }
   assert.deepEqual(beginFields(new URLSearchParams("predive_defect=oring_debris")), {
-    flow: "deck", defect: "oring_debris",
+    flow: "deck", trim: true, defect: "oring_debris",
+  });
+  assert.deepEqual(beginFields(new URLSearchParams("play=1&trim_gear=gripper,camera"), random), {
+    flow: "deck", trim: true, equipment: ["gripper", "camera"],
   });
 });
 

@@ -25,6 +25,26 @@
     "tender": [
       "tender",
       "Tether clear. Plenty of slack. Ready to lower."
+    ],
+    "trim_sink": [
+      "deck",
+      "It's sinking. This ballast is heavy for today's water. Back to the deck."
+    ],
+    "trim_rise": [
+      "deck",
+      "It climbs too fast with the sticks free. Too much foam, or not enough lead."
+    ],
+    "trim_list": [
+      "supervisor",
+      "The hull is leaning. The centre of gravity is not under the centre of buoyancy."
+    ],
+    "trim_heavy": [
+      "supervisor",
+      "Sinking and nose-down. The gripper and today's water were both left out."
+    ],
+    "trim_ok": [
+      "deck",
+      "Sticks free, it only creeps up, and it stays level. This set will do."
     ]
   },
   "found": [
