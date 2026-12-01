@@ -29,6 +29,7 @@ import {
 } from './results_model.js';
 
 import { localize } from '../i18n/index.js';
+import { playAfterReport } from '../story/between_flow.js';
 
 const STRINGS = localize('play.results', {
   success: '任務完成',
@@ -215,8 +216,11 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     const lead = host();
     const kind = outcome.kind;
     if (kind === 'career') {
-      button('resultsNext', STRINGS.nextWorkOrder, function nextWorkOrder() {
-        location.assign(menuUrl(location.href, 'board'));
+      button('resultsNext', STRINGS.nextWorkOrder, function nextWorkOrder(event) {
+        event.currentTarget.disabled = true;
+        playAfterReport(outcome.id, outcome.career?.pay?.outcome, function openBoard() {
+          location.assign(menuUrl(location.href, 'board'));
+        });
       }, { primary: true });
       button('resultsRetry', STRINGS.retryWorkOrder, retry, { disabled: !lead });
     } else if (kind === 'chapter' && outcome.next) {
