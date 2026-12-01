@@ -2,7 +2,7 @@
 import {installPrologue} from './prologue.js';
 import {TIMING} from './cold_open_model.js';
 import {beatDecision, idleReminder} from './beat_director.js';
-import {createBeatStage, createTensionMeter, establishingShot, presentStage} from './beat_stage.js';
+import {createBeatStage, createTensionMeter, establishingShot, presentStage, tensionCall} from './beat_stage.js';
 import {createCinematicLook} from './cutscene_look.js';
 import {STRINGS as WIND} from './wind_copy.js';
 import {STRINGS} from './prologue_copy.js';
@@ -34,6 +34,8 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
   let retryAt = 0;
   let family = 'keyboard';
   let radioUntil = 0;
+  let voicedCatch = null;
+  let voiceAt = -1;
   document.addEventListener('rov-input-device', function device(event) {
     family = deviceFamily(event.detail === 'touch' ? '' : event.detail);
   });
@@ -41,13 +43,30 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
   function say(key, now, count = 0) {
     const text = copy(key);
     if (!text) return;
-    const words = text.replace('{n}', count);
+    const words = tensionCall(text, count);
     const speaker = copy(key === 'again' ? 'lin' : beat.speaker);
     stage.words.textContent = words;
     stage.speaker.textContent = speaker;
     stage.radio.classList.add('speaking');
     radioUntil = now + 6 * getFidelity().get('radioDuration');
     Promise.resolve(voice.playLine({speaker, text: words, language: getLanguage()})).catch(function quiet() {});
+  }
+
+  // The gauge keeps the three-second peak. Speak that same integer, and keep the caption on it
+  // when the peak is still climbing after the beat opens.
+  function publishCatch(load, now, force) {
+    const text = tensionCall(copy('catch'), load);
+    const speaker = copy('tender');
+    stage.words.textContent = text;
+    stage.speaker.textContent = speaker;
+    stage.radio.classList.add('speaking');
+    const changed = voicedCatch !== load;
+    if (!force && !changed) return;
+    if (!force && now - voiceAt < 0.8) return;
+    voicedCatch = load;
+    voiceAt = now;
+    radioUntil = now + 6 * getFidelity().get('radioDuration');
+    Promise.resolve(voice.playLine({speaker, text, language: getLanguage()})).catch(function quiet() {});
   }
 
   function enter(node, s, load) {
@@ -57,6 +76,8 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
     shotStart = performance.now() / 1000;
     reminded = false;
     retryAt = 0;
+    voicedCatch = null;
+    voiceAt = -1;
 
     if (['logged', 'evidence', 'north'].includes(beat.id) && s.mission?.targets?.[0]?.completed) {
       stage.stamp.textContent = WIND.recorded;
@@ -73,7 +94,8 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
     if (look.active !== !!beat.cinematic) setCam(beat.cinematic ? 'cine' : 'onboard');
     look.set(!!beat.cinematic);
     music.cue(beat.cue || null);
-    if (!beat.card) say(beat.radio, s.t, load);
+    if (beat.id === 'catch') publishCatch(load, s.t, true);
+    else if (!beat.card) say(beat.radio, s.t, load);
     if (beat.card === 'grade1') {
       const holder = s.room.players.find(player => player.vehicle_id === s.vehicle_id)?.name || 'R-1';
       card = showLicenceAward({
@@ -120,6 +142,7 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
     }
     const load = tensionMeter(s.t, s.tether.tension_rov);
     if (beat?.id !== c.node.id || s.t < entered) enter(c.node, s, load);
+    else if (beat.id === 'catch') publishCatch(load, s.t, false);
     const presented = performance.now() / 1000 - shotStart;
     const age = beat.cinematic || beat.card ? Math.min(presented, s.t - entered) : s.t - entered;
     const host = s.room.players.find(player => player.id === s.room.host_id)?.vehicle_id === s.vehicle_id;

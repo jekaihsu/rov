@@ -71,6 +71,11 @@ export function presentStage(stage, {black, letterbox, cinematic, location, reve
   stage.body.dataset.coldReveal = reveal.join(' ');
 }
 
+// The radio call and the gauge must name this same integer. The template owns the wording.
+export function tensionCall(template, peak) {
+  return String(template).replace('{n}', String(peak));
+}
+
 // Hold the measured peak for three seconds so the operator can read short-lived loads.
 export function createTensionMeter(element, label, warning) {
   const samples = [];

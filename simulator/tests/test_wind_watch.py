@@ -8,6 +8,23 @@ from test_cold_open import fly_to, sticks
 
 
 class WindWatchTests(unittest.TestCase):
+    def test_handover_puts_the_anode_on_the_bow(self):
+        for seed in (7, 42):
+            with self.subTest(seed=seed):
+                sim = Simulator('wind_set', seed)
+                anode = next(item for item in sim.scenario.obstacles if item.name == cold_open.SNAG_ANODE)
+                centre = tuple((anode.p0[index] + anode.p1[index]) * 0.5 for index in range(3))
+                face = sim.scenario.objectives[0].face_point
+                self.assertLess(math.dist(face, centre), 0.05)
+                sticks(sim, 12)
+                pos = sim.vehicle.s.pos
+                bearing = math.atan2(centre[1] - pos[1], centre[0] - pos[0])
+                offset = (bearing - sim.yaw + math.pi) % (2 * math.pi) - math.pi
+                distance = math.dist(pos, centre)
+                self.assertLess(abs(offset), math.radians(8))
+                self.assertGreater(distance, 2.0)
+                self.assertLess(distance, 4.5)
+
     def test_live_set_moves_vehicle_even_at_held_depth(self):
         for seed in (7, 42):
             with self.subTest(seed=seed):

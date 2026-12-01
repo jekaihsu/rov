@@ -19,6 +19,46 @@ def capture(page, path):
 
 
 OUT = Path(__file__).resolve().parents[2] / 'docs/design/chapter3-u1'
+# Shoot a beat only once the host's campaign node and the stage agree. Settle on the server
+# clock, and take a beat that is about to end as soon as they agree, so a wall-clock pause
+# cannot pair the previous node with the next caption.
+SERVER_SNAPSHOT = '''() => {
+  const state = window.__viewer?.S || {};
+  const campaign = state.campaign || {};
+  const beat = campaign.node?.id || '';
+  const shown = document.querySelector('#windWatch')?.dataset.beat || '';
+  const since = campaign.beat_since ?? state.t ?? 0;
+  const age = (state.t || 0) - since;
+  const limit = campaign.node?.limit || 0;
+  return {
+    beat, shown, age, limit, remain: limit - age, status: campaign.status || '',
+    broken: !!state.tether?.broken, tension: state.tether?.tension_rov || 0,
+    completed: !!state.mission?.targets?.[0]?.completed, t: state.t || 0,
+    locked: !!state.locked, p: state.pos || null,
+  };
+}'''
+SERVER_READY = '''() => {
+  const state = window.__viewer?.S;
+  const campaign = state?.campaign;
+  if (!campaign) return false;
+  if (campaign.status === 'completed') return true;
+  const beat = campaign.node?.id || '';
+  const shown = document.querySelector('#windWatch')?.dataset.beat || '';
+  if (!beat || beat !== shown || beat === window.windCapturedBeat) return false;
+  const age = state.t - (campaign.beat_since ?? state.t);
+  const limit = campaign.node?.limit || 0;
+  const remain = limit - age;
+  return remain < 1 || limit <= 2 || age >= 0.25;
+}'''
+LICENCE_READY = '''() => {
+  const beat = window.__viewer?.S?.campaign?.node?.id;
+  return beat === 'licence' && !!document.querySelector('.brand-licence[data-grade="grade1"]');
+}'''
+END_READY = '''() => {
+  const beat = window.__viewer?.S?.campaign?.node?.id;
+  const title = document.querySelector('.brand-card-title');
+  return beat === 'end' && !!title && title.textContent === '完';
+}'''
 ROUTES = {
     'wind_set': 'window transitMark station logged',
     'wind_shadow': 'veil standby edge evidence',
@@ -102,29 +142,37 @@ def fly(browser, chapter, hard=False):
     next_sample = 0
     deadline = time.monotonic() + timeout(240000) / 1000
     while time.monotonic() < deadline:
-        state = page.evaluate('window.windFlightState')
+        remaining = deadline - time.monotonic()
+        page.wait_for_function(SERVER_READY, timeout=max(1000, int(remaining * 1000)))
+        state = page.evaluate(SERVER_SNAPSHOT)
         if state['t'] > next_sample:
             print('pilot', state, flush=True)
             next_sample = state['t'] + 10
-        if state['status'] == 'completed':
-            break
         beat = state['beat']
-        if beat not in seen:
-            seen.append(beat)
-            print(chapter, state, flush=True)
-            assert seen == expected[:len(seen)], seen
-            page.wait_for_timeout(400)
-            if beat == 'licence':
-                assert page.locator('.brand-licence[data-grade="grade1"]').count()
-            if beat == 'end':
-                assert page.locator('.brand-card-title').last.inner_text() == '完'
-            suffix = '-pull' if hard else ''
-            path = folder / f'{len(seen):02}-{beat}{suffix}.jpg'
-            assert page.locator("#windWatch").get_attribute("data-beat") == beat
-            capture(page, path)
-            page.evaluate("beat => { window.framedBeat = beat; }", beat)
-            frames.append((path, beat))
-        page.wait_for_timeout(100)
+        agreed = bool(beat) and state['shown'] == beat and beat not in seen
+        if not agreed:
+            if state['status'] == 'completed':
+                break
+            page.wait_for_timeout(50)
+            continue
+        seen.append(beat)
+        print(chapter, state, flush=True)
+        assert seen == expected[:len(seen)], seen
+        if beat == 'licence':
+            page.wait_for_function(LICENCE_READY, timeout=timeout(8000))
+            assert page.locator('.brand-licence[data-grade="grade1"]').count()
+        if beat == 'end':
+            page.wait_for_function(END_READY, timeout=timeout(8000))
+            assert page.locator('.brand-card-title').last.inner_text() == '完'
+        confirmed = page.evaluate(SERVER_SNAPSHOT)
+        assert confirmed['shown'] == beat and confirmed['beat'] == beat, confirmed
+        assert page.locator('#windWatch').get_attribute('data-beat') == beat
+        page.evaluate('name => { window.windCapturedBeat = name; }', beat)
+        suffix = '-pull' if hard else ''
+        path = folder / f'{len(seen):02}-{beat}{suffix}.jpg'
+        capture(page, path)
+        page.evaluate('name => { window.framedBeat = name; }', beat)
+        frames.append((path, beat))
     assert seen == expected and state['status'] == 'completed' and state['completed'], state
     assert state['broken'] == hard, state
     campaign = page.evaluate('window.__viewer.S.campaign')
