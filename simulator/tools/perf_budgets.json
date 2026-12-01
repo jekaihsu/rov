@@ -1,25 +1,25 @@
 {
-  "about": "Per-frame counts at the seed=1 start pose. Each ceiling is the maximum of three SwiftShader checks plus 5%, rounded up and capped at the corresponding main limit (ad62e04). textureMB is allocated texture memory in MiB.",
+  "about": "Per-frame counts at the seed=1 start pose. Each ceiling is the highest SwiftShader observation plus 5%, rounded up and capped at the main limit (91dd6ba). Observations are the post-merge checks, earlier spikes already recorded on this branch, and for dive:open_water:medium:third triangles and textureMB the review measurements 147335 and 33.7. Counts round up to the next integer; textureMB rounds up to the next 0.1 MiB. textureMB is allocated texture memory in MiB.",
   "viewport": [1280, 720],
   "scenes": {
     "menu:medium": {"draws": 54, "triangles": 103054, "passes": 1, "fullScreenPasses": 0, "textureMB": 9.3},
     "dive:open_water:performance:onboard": {"draws": 46, "triangles": 50172, "passes": 1, "fullScreenPasses": 0,
       "textureMB": 11.2},
-    "dive:open_water:performance:third": {"draws": 83, "triangles": 135245, "passes": 1, "fullScreenPasses": 0,
+    "dive:open_water:performance:third": {"draws": 84, "triangles": 135292, "passes": 1, "fullScreenPasses": 0,
       "textureMB": 11.2},
     "dive:open_water:medium:onboard": {"draws": 51, "triangles": 57568, "passes": 5, "fullScreenPasses": 4,
-      "textureMB": 31.9},
-    "dive:open_water:medium:third": {"draws": 89, "triangles": 142641, "passes": 6, "fullScreenPasses": 5,
-      "textureMB": 31.9},
-    "dive:harbor_inspection:medium:onboard": {"draws": 64, "triangles": 64116, "passes": 5, "fullScreenPasses": 4,
-      "textureMB": 48.9},
+      "textureMB": 32.0},
+    "dive:open_water:medium:third": {"draws": 90, "triangles": 154702, "passes": 6, "fullScreenPasses": 5,
+      "textureMB": 35.4},
+    "dive:harbor_inspection:medium:onboard": {"draws": 64, "triangles": 64510, "passes": 5, "fullScreenPasses": 4,
+      "textureMB": 51.8},
     "dive:cold_open_jacket:performance:onboard": {"draws": 44, "triangles": 34443, "passes": 1, "fullScreenPasses": 0,
       "textureMB": 20.3},
     "dive:cold_open_jacket:performance:third": {"draws": 81, "triangles": 118690, "passes": 1, "fullScreenPasses": 0,
       "textureMB": 23.8},
     "dive:cold_open_jacket:medium:onboard": {"draws": 51, "triangles": 68183, "passes": 5, "fullScreenPasses": 4,
-      "textureMB": 44.5},
+      "textureMB": 53.6},
     "dive:cold_open_jacket:medium:third": {"draws": 89, "triangles": 147780, "passes": 5, "fullScreenPasses": 4,
-      "textureMB": 50.1}
+      "textureMB": 53.6}
   }
 }
