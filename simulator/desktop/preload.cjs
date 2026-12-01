@@ -3,20 +3,40 @@
 // process passes the build edition through webPreferences.additionalArguments.
 const {contextBridge, ipcRenderer} = require('electron');
 
-function readEditionArg(argv = process.argv) {
-  const prefix = '--rov-edition=';
+function readPrefixedArg(prefix, argv = process.argv) {
   for (const arg of argv) {
     if (!arg.startsWith(prefix)) continue;
-    const value = arg.slice(prefix.length);
-    if (value === 'steam' || value === 'internal') return value;
+    return arg.slice(prefix.length);
   }
+  return '';
+}
+
+function readEditionArg(argv = process.argv) {
+  const value = readPrefixedArg('--rov-edition=', argv);
+  if (value === 'steam' || value === 'internal') return value;
   return 'internal';
 }
 
+// The main process passes the name from steam/edition.cjs. The fallback matches that file.
+function readProductName(edition, argv = process.argv) {
+  const encoded = readPrefixedArg('--rov-product=', argv);
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      // A malformed argument falls through to the edition default.
+    }
+  }
+  if (edition === 'steam') return 'ROV Solution';
+  return 'ROV Simulator';
+}
+
 const edition = readEditionArg();
+const productName = readProductName(edition);
 
 contextBridge.exposeInMainWorld('rovDesktop', Object.freeze({
   edition,
+  productName,
   record(code) { ipcRenderer.send('rov:diagnostic', code); },
   openLogs() { return ipcRenderer.invoke('rov:logs'); },
   steamStatus() {

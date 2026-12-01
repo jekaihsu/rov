@@ -1,9 +1,9 @@
 // Install the DOM recovery surface before loading any module that can fail.
 import { installRecovery, bootFailure, startupWatchdog } from './recovery.js';
 
-await installRecovery();
 const finished = startupWatchdog();
 try {
+  await installRecovery();
   const { steamEdition } = await import('./menu/edition.js');
   if (steamEdition) document.documentElement.dataset.edition = 'steam';
   const { installSaves } = await import('./saves/bootstrap.js');

@@ -48,8 +48,8 @@ def measure(binary, flags):
             context = browser.contexts[0]
             context.add_init_script(PROBE)
             page = context.pages[0] if context.pages else context.wait_for_event('page')
-            page.wait_for_function("window.__menu?.ready && performance.getEntriesByName('rov-model-first-render').length",
-                                   polling=100, timeout=120000)
+            ready = "window.__menu?.ready && performance.getEntriesByName('rov-model-first-render').length"
+            page.wait_for_function(ready, polling=100, timeout=120000)
             result = page.evaluate("""start => {
               const menu = performance.getEntriesByName('rov-menu-interactive')[0].startTime;
               return {totalMs: performance.timeOrigin - start + menu, viewerMs: menu,

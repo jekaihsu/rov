@@ -12,7 +12,11 @@ if(process.env.ROV_DESKTOP_SMOKE&&process.env.ROV_DESKTOP_SMOKE_DATA){
   fs.mkdirSync(process.env.ROV_DESKTOP_SMOKE_DATA,{recursive:true});app.setPath('userData',process.env.ROV_DESKTOP_SMOKE_DATA);
 }
 const { createSteam } = require('./steam_service.cjs');
-const { resolveEdition } = require('./steam/edition.cjs');
+const { editionConfig } = require('./steam/edition.cjs');
+
+function productName() {
+  return editionConfig().productName;
+}
 const { installBackendLifecycle } = require('./backend_lifecycle.cjs');
 const displaySettings = require('./window_settings.cjs');
 const { requestDiscreteGpu } = require('./gpu_preference.cjs');
@@ -43,11 +47,11 @@ app.whenReady().then(async()=>{
     if (reporting || quitting || window?.isDestroyed()) return;
     reporting = true;
     record(code);
-    const summary = ['ROV Solution', code, strings[code] || strings.backend].join(' · ');
+    const summary = [productName(), code, strings[code] || strings.backend].join(' · ');
     while (!quitting && !window?.isDestroyed()) {
       const graphics = ['renderer', 'unresponsive'].includes(code);
-      const options = { type: 'error', title: 'ROV Solution',
-        message: strings[code] || strings.backend, detail: 'ROV Solution · ' + code, cancelId: 3,
+      const options = { type: 'error', title: productName(),
+        message: strings[code] || strings.backend, detail: productName() + ' · ' + code, cancelId: 3,
         buttons: [graphics ? strings.safe : strings.retry, strings.logs, strings.copy, strings.quit] };
       const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
       if (response === 1) await shell.openPath(logFolder);
@@ -78,17 +82,21 @@ app.whenReady().then(async()=>{
   const savePreferences=()=>writeSyncAtomic(preferencesPath,JSON.stringify({model:preferredModel,quality:preferredQuality,input:inputPreferences}));
   const cache=path.join(data,'numba-cache');fs.mkdirSync(cache,{recursive:true});
   const workArea=screen.getPrimaryDisplay().workAreaSize;
-  const edition=resolveEdition(process.env);
-  window=new BrowserWindow({width:Math.min(1440,workArea.width),height:Math.min(900,workArea.height),minWidth:Math.min(900,workArea.width),minHeight:Math.min(600,workArea.height),show:!process.env.ROV_DESKTOP_SMOKE,backgroundColor:'#081722',autoHideMenuBar:true,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:!process.env.ROV_DESKTOP_SMOKE,additionalArguments:[`--rov-edition=${edition}`],preload:path.join(__dirname,'preload.cjs')}});
+  const edition = editionConfig().id;
+  const launchArguments = [
+    `--rov-edition=${edition}`,
+    `--rov-product=${encodeURIComponent(productName())}`,
+  ];
+  window=new BrowserWindow({width:Math.min(1440,workArea.width),height:Math.min(900,workArea.height),minWidth:Math.min(900,workArea.width),minHeight:Math.min(600,workArea.height),show:!process.env.ROV_DESKTOP_SMOKE,backgroundColor:'#081722',autoHideMenuBar:true,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:!process.env.ROV_DESKTOP_SMOKE,additionalArguments:launchArguments,preload:path.join(__dirname,'preload.cjs')}});
   const nativeMenu = Menu.getApplicationMenu() || new Menu();
-  nativeMenu.append(new MenuItem({ label: 'ROV Solution', submenu: [
+  nativeMenu.append(new MenuItem({ label: productName(), submenu: [
     { label: strings.safe, click: () => restart(true) },
   ] }));
   Menu.setApplicationMenu(nativeMenu);
   window.on('unresponsive', () => failed('unresponsive'));
   window.webContents.on('render-process-gone', () => failed('renderer'));
   const splash = '<meta charset="utf-8"><body style="background:#081722;color:white;font:20px system-ui;' +
-    'display:grid;place-content:center;height:90vh"><h1>ROV Solution</h1><p>' + strings.starting +
+    'display:grid;place-content:center;height:90vh"><h1>' + productName() + '</h1><p>' + strings.starting +
     '</p><progress max="4" value="1"></progress>';
   const loading = window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash));
   let http, ws;
@@ -393,7 +401,7 @@ app.whenReady().then(async()=>{
   }
 }).catch(() => {
   if (reportStartupFailure) return reportStartupFailure();
-  dialog.showErrorBox('ROV Solution', nativeText(app.getLocale()).backend);
+  dialog.showErrorBox(productName(), nativeText(app.getLocale()).backend);
   app.quit();
 });
 app.on('before-quit',()=>{quitting = true; backend?.kill();});
