@@ -21,10 +21,14 @@ SITES = (
 )
 
 
-def base(env_name, default_port):
+def endpoint(http_env, ws_env, http_default, ws_default):
     import os
-    port = os.environ.get(env_name) or str(default_port)
-    return f'http://{host()}:{port}'
+    from urllib.parse import quote
+    http_port = os.environ.get(http_env) or str(http_default)
+    ws_port = os.environ.get(ws_env) or str(ws_default)
+    http = f'http://{host()}:{http_port}'
+    ws = quote(f'ws://{host()}:{ws_port}', safe='')
+    return http, ws
 
 
 def shoot(page, url, path):
@@ -44,8 +48,8 @@ def shoot(page, url, path):
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else 'output/y4-compare')
     out.mkdir(parents=True, exist_ok=True)
-    after = base('ROV_HTTP_PORT', 8080)
-    before = base('ROV_BEFORE_HTTP_PORT', 8081)
+    after, after_ws = endpoint('ROV_HTTP_PORT', 'ROV_WS_PORT', 8080, 8765)
+    before, before_ws = endpoint('ROV_BEFORE_HTTP_PORT', 'ROV_BEFORE_WS_PORT', 8081, 8766)
     shots = [('menu', '/?quality=medium&nointro')]
     for site in SITES:
         query = (f'/?play=1&nointro&nopip&scenario={site}&seed=1'
@@ -58,8 +62,8 @@ def main():
         for name, query in shots:
             left = out / f'{name}-main.png'
             right = out / f'{name}-y4.png'
-            shoot(page, before + query, left)
-            shoot(page, after + query, right)
+            shoot(page, f'{before}{query}&ws={before_ws}', left)
+            shoot(page, f'{after}{query}&ws={after_ws}', right)
             both = Image.new('RGB', (1280 * 2 + 8, 720), (20, 24, 28))
             both.paste(Image.open(left), (0, 0))
             both.paste(Image.open(right), (1280 + 8, 0))

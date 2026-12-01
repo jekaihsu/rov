@@ -184,16 +184,31 @@ def run_live():
     try:
         with sync_playwright() as playwright:
             browser = launch(playwright)
-            page = browser.new_page(viewport={'width': 1280, 'height': 720})
-            page.goto(http_base(8080) + '/', wait_until='domcontentloaded', timeout=timeout(30000))
-            page.wait_for_function('() => document.body && document.body.dataset.ready !== undefined || true',
-                                   timeout=timeout(5000))
-            page.wait_for_timeout(timeout(4000))
-            menu = summarize_live('menu', page.evaluate(LIVE), dims)
-            page.goto(http_base(8080) + '/?play=1&scenario=coral_reef&seed=1&quality=medium',
-                      wait_until='domcontentloaded', timeout=timeout(30000))
-            page.wait_for_timeout(timeout(8000))
-            dive = summarize_live('first dive coral_reef (intro on)', page.evaluate(LIVE), dims)
+            menu_url = http_base(8080) + '/'
+            dive_url = http_base(8080) + '/?play=1&scenario=coral_reef&seed=1&quality=medium'
+            ws = __import__('os').environ.get('ROV_WS_PORT')
+            if ws:
+                from urllib.parse import quote
+                token = 'ws=' + quote(f'ws://127.0.0.1:{ws}', safe='')
+                menu_url += '?' + token
+                dive_url += '&' + token
+
+            def once(url, ready):
+                context = browser.new_context(viewport={'width': 1280, 'height': 720})
+                page = context.new_page()
+                page.goto(url, wait_until='domcontentloaded', timeout=timeout(30000))
+                page.wait_for_function(ready, timeout=timeout(60000))
+                page.wait_for_timeout(timeout(1500))
+                payload = page.evaluate(LIVE)
+                context.close()
+                return payload
+
+            menu = summarize_live('menu', once(menu_url, 'window.__menu?.ready'), dims)
+            dive = summarize_live(
+                'first dive coral_reef (intro on)',
+                once(dive_url, 'window.__viewer?.W && window.__modelLoaded === true'),
+                dims,
+            )
             browser.close()
             return {'menu': menu, 'dive': dive}
     finally:
