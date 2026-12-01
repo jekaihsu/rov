@@ -1,5 +1,5 @@
 {
-  "basis": "ad62e04f994494c96bf782b709bcbcae04d73bcc, simulation regression only",
+  "basis": "ad62e04f994494c96bf782b709bcbcae04d73bcc physics; surge and coast read before yaw runaway. Simulation regression only.",
   "curve_peak_fraction": 0.05,
   "curve_abs_floor": 1e-08,
   "rationale": {
@@ -8,31 +8,33 @@
     "overshoot_pct": "Allow 0.5 percentage points for near-monotonic responses.",
     "final_error": "Small numerical residuals allow 1 mm or 0.001 radians.",
     "stability": "Unforced neutral surge can only lose kinetic energy. Allow roundoff of 1e-10 joule per tick and at most 1e-8 initial energy after 600 seconds.",
-    "timing": "Requested 2 ms budget applied to warmed mean thread CPU per full open_water step. Wall and CPU tails reported separately."
+    "timing": "Requested 2 ms budget applied to warmed mean thread CPU per full open_water step. Wall and CPU tails reported separately.",
+    "surge_coast": "Surge is the first 4 s of full thrust. Coast is the following 2 s. Yaw rate on current main exceeds 0.02 rad/s only after about 7 s, and the old 20 s glide_s tracked that phase. Half-width is 5 percent of the commissioning value, or one 100 Hz sample for times when that is wider. Reference BLAS and OpenBLAS at 1 and 4 threads matched these metrics to 12 significant figures, so the percent band is the cross-CPU allowance.",
+    "full_speed": "Sixty seconds at full surge. pitch_amp_deg is the maximum absolute pitch and must stay below 3 degrees. yaw_rate is the maximum absolute yaw rate and must stay below 0.02 rad/s. Current main fails both. The unit test is an expected failure noted 待 PA 修正. Do not widen these limits."
   },
   "cases": {
     "surge": {
-      "steady": [
-        2.198940353,
-        2.430407759
+      "speed_4s": [
+        2.191185143,
+        2.42183621
       ],
-      "rise63_s": [
-        0.323,
-        0.357
+      "t90_s": [
+        0.57,
+        0.63
       ]
     },
     "coast": {
-      "distance_m": [
-        2.170248638,
-        2.398695863
-      ],
-      "glide_s": [
-        1.700263211,
-        1.879238286
+      "decel_2s": [
+        0.956778467,
+        1.05749199
       ],
       "speed_1s": [
-        0.498678142,
-        0.551170578
+        0.546103765,
+        0.603588372
+      ],
+      "distance_2s": [
+        1.373724265,
+        1.518326819
       ]
     },
     "sway": {
@@ -217,6 +219,16 @@
       "mean_cpu_ms": [
         0,
         2
+      ]
+    },
+    "full_speed": {
+      "pitch_amp_deg": [
+        0,
+        3
+      ],
+      "yaw_rate": [
+        0,
+        0.02
       ]
     },
     "coupled_stability": {

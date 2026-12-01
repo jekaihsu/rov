@@ -19,6 +19,11 @@ def write_csv(path, columns, rows):
     np.savetxt(path, rows, delimiter=",", header=",".join(columns), comments="", fmt="%.17g")
 
 
+def _known_failure(name):
+    from .cases import EXPECTED_FAILURES
+    return name in EXPECTED_FAILURES
+
+
 def check(result):
     config = json.loads((HERE / "bands.json").read_text(encoding="utf8"))
     spec = config["cases"][result.name]
@@ -29,7 +34,9 @@ def check(result):
         low, high = spec[key]
         if not low <= value <= high:
             failures.append(f"{key}={value:.8g} outside [{low}, {high}]")
-    if result.name != "timing":
+    # The full-speed limit cycle is not a curve baseline. Its pass/fail is the
+    # pitch and yaw limits, which current main misses until PA.
+    if result.name != "timing" and not _known_failure(result.name):
         ref = np.loadtxt(REFERENCES / (result.name + ".csv"), delimiter=",", skiprows=1)
         samples = checkpoints(result)
         np.testing.assert_array_equal(samples[:, 0], ref[:, 0])
@@ -46,7 +53,7 @@ def render(result, out):
 
     write_csv(out / (result.name + ".csv"), result.columns, result.rows)
     ref = None
-    if result.name != "timing":
+    if result.name != "timing" and not _known_failure(result.name):
         ref = np.loadtxt(REFERENCES / (result.name + ".csv"), delimiter=",", skiprows=1)
     has_analogue = result.columns[-1].startswith("analogue_")
     columns = result.columns[1:-1] if has_analogue else result.columns[1:]

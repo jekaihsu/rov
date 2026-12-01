@@ -49,10 +49,10 @@ def scalar_response(endpoint, linear, quadratic, inertia, tau, seconds, dt=0.01,
 # External comparators in the metric's units. Run conditions are documented in bench.md.
 POOL_SOURCE = "https://doi.org/10.3390/jmse10121898"
 COMPARATORS = {
-    ("surge", "steady"): (.72, POOL_SOURCE, "Table 4, 85 N"),
+    ("surge", "speed_4s"): (.72, POOL_SOURCE, "Table 4, 85 N"),
     ("sway", "steady"): (.63, POOL_SOURCE, "Table 4, 85 N"),
     ("heave", "steady"): (.71, POOL_SOURCE, "Table 4, speed magnitude at 120 N"),
     ("yaw", "steady"): (3.6, POOL_SOURCE, "Table 4, maximum yaw rate"),
-    ("coast", "distance_m"): (.30, POOL_SOURCE, "derived from Table A1, release at 0.72 m/s with zero thrust"),
+    # The 2 s coast distance is not the literature glide from 0.72 m/s, so it is not compared here.
     ("bollard", "steady_N"): (9 * 9.81, "docs/reference/real-rov-research.md", "catalogue, 9 kgf forward"),
 }

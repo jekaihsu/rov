@@ -10,10 +10,21 @@ from qysim.physics import KNOT, Vehicle
 from qysim.sensors import SensorConfig
 from qysim.tether import Tether
 from qysim.world import CurrentProfile, Cylinder, World
-from .reference import glide_time, scalar_response
+from .reference import scalar_response
 
 DT = 0.01
 SEED = 1947
+# Yaw rate on current main crosses 0.02 rad/s just after 7 s of full surge.
+# Reading the step response after that point follows the limit-cycle phase.
+SURGE_WINDOW_S = 4.0
+COAST_WINDOW_S = 2.0
+FULL_SPEED_S = 60.0
+PITCH_LIMIT_DEG = 3.0
+YAW_RATE_LIMIT = 0.02
+# Spec limits above stay in bands.json. Current main exceeds them until PA.
+EXPECTED_FAILURES = {
+    "full_speed": "待 PA 修正",
+}
 
 
 @dataclass
@@ -42,11 +53,69 @@ def kinetic(v):
     return 0.5 * (v.M @ (v.s.vel ** 2) + v.I @ (v.s.omega ** 2))
 
 
+def surge_and_coast():
+    """Full surge for 4 s, then a 2 s coast, both before yaw runs away.
+
+    speed_4s is the mean forward speed over the last second of the window.
+    t90_s is the first sample at 90% of that mean. decel_2s is the mean
+    forward deceleration over the two seconds after the stick is released.
+    """
+    # von Benzon 2022 Table A1; Eq. 19 dominant pole approximation from Q2.
+    force, linear, quad, mass = 85, 13.7, 141, 19.86
+    vehicle = hull()
+    motors = vehicle.allocate(np.eye(6)[0])
+    analogue = scalar_response(force, linear, quad, mass, 0.076, SURGE_WINDOW_S, DT)
+    rows = []
+    for index, analogue_speed in enumerate(analogue):
+        vehicle.step(DT, motors)
+        rows.append(((index + 1) * DT, vehicle.s.vel[0], analogue_speed))
+    speed = np.asarray(rows)[:, 1]
+    speed_4s = float(speed[-100:].mean())
+    reached = np.flatnonzero(speed >= 0.9 * speed_4s)
+    if reached.size == 0:
+        raise ValueError("surge: did not reach 90% of the 4 s speed")
+    t90_s = (int(reached[0]) + 1) * DT
+    yield trace(
+        "surge",
+        ("time_s", "body_m_s", "analogue_m_s"),
+        rows,
+        speed_4s=speed_4s,
+        t90_s=t90_s,
+    )
+    yield coast_after(vehicle, motors)
+
+
+def coast_after(vehicle, motors):
+    """Coast from the vehicle state already reached at the end of the surge window."""
+    initial_speed = float(vehicle.s.vel[0])
+    origin = float(vehicle.s.pos[0])
+    zeros = np.zeros_like(motors)
+    count = int(round(COAST_WINDOW_S / DT))
+    rows = [(0.0, initial_speed, 0.0)]
+    for index in range(count):
+        vehicle.step(DT, zeros)
+        rows.append(((index + 1) * DT, vehicle.s.vel[0], vehicle.s.pos[0] - origin))
+    samples = np.asarray(rows)
+    speed = samples[:, 1]
+    distance = samples[:, 2]
+    decel_2s = (initial_speed - float(speed[-1])) / COAST_WINDOW_S
+    return trace(
+        "coast",
+        ("time_s", "speed_m_s", "distance_m"),
+        rows,
+        decel_2s=decel_2s,
+        speed_1s=float(speed[100]),
+        distance_2s=float(distance[-1]),
+    )
+
+
 def steps():
     # von Benzon 2022 Table A1; Eq. 19 dominant pole approximation from Q2.
+    yield from surge_and_coast()
     for axis, name, force, linear, quad, mass in (
-        (0, "surge", 85, 13.7, 141, 19.86), (1, "sway", 85, 0, 217, 20.62),
-        (2, "heave", 120, 33, 190, 32.18), (5, "yaw", 20, 0, 1.5, .592)
+        (1, "sway", 85, 0, 217, 20.62),
+        (2, "heave", 120, 33, 190, 32.18),
+        (5, "yaw", 20, 0, 1.5, .592),
     ):
         v = hull()
         motors = v.allocate(np.eye(6)[axis])
@@ -60,15 +129,6 @@ def steps():
         rise = (np.flatnonzero(values >= 0.632 * steady)[0] + 1) * DT
         unit = "rad_s" if axis == 5 else "m_s"
         yield trace(name, ("time_s", "body_" + unit, "analogue_" + unit), rows, steady=steady, rise63_s=rise)
-        if axis == 0:
-            x = v.s.pos[0]
-            coast = [(0., v.s.vel[0], 0.)]
-            for i in range(2000):
-                v.step(DT, np.zeros_like(motors))
-                coast.append(((i + 1) * DT, v.s.vel[0], v.s.pos[0] - x))
-            t, speed, distance = np.asarray(coast).T
-            yield trace("coast", ("time_s", "speed_m_s", "distance_m"), coast, distance_m=distance[-1],
-                        glide_s=glide_time(t, distance), speed_1s=speed[100])
 
 
 def controlled(name):
@@ -157,6 +217,7 @@ def cable(length, current):
 
 
 def impact(speed):
+    # PD (#151) has not merged. This still uses the penalty wrench in World.vehicle_contact.
     v = hull()
     w = World()
     w.obstacles = [Cylinder("pile", (1, 0, 0), (1, 0, 30), .4)]
@@ -232,6 +293,38 @@ def coupled_stability():
                  rows, peak_J=max(rows[:, 1]), max_excursion_m=max(rows[:, 3]), peak_N=max(rows[:, 4]))
 
 
+def full_speed():
+    """Hold full surge for 60 s and record pitch excursion and yaw rate.
+
+    pitch_amp_deg is the maximum absolute pitch. yaw_rate is the maximum
+    absolute yaw rate. Both must stay under PITCH_LIMIT_DEG and YAW_RATE_LIMIT.
+    Current main exceeds them; the limits are not widened.
+    """
+    vehicle = hull()
+    motors = vehicle.allocate(np.eye(6)[0])
+    count = int(round(FULL_SPEED_S / DT))
+    rows = np.empty((count, 4))
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        for index in range(count):
+            vehicle.step(DT, motors)
+            state = vehicle.s
+            if not np.isfinite(np.r_[state.pos, state.q, state.vel, state.omega]).all():
+                raise ValueError(f"non-finite full-speed state at step {index}")
+            rows[index, 0] = (index + 1) * DT
+            rows[index, 1] = vehicle.euler[1]
+            rows[index, 2] = state.omega[2]
+            rows[index, 3] = state.vel[0]
+    pitch_amp_deg = float(np.degrees(np.max(np.abs(rows[:, 1]))))
+    yaw_rate = float(np.max(np.abs(rows[:, 2])))
+    return trace(
+        "full_speed",
+        ("time_s", "pitch_rad", "yaw_rate_rad_s", "surge_m_s"),
+        rows,
+        pitch_amp_deg=pitch_amp_deg,
+        yaw_rate=yaw_rate,
+    )
+
+
 def timing():
     sim = open_water()
     for _ in range(100):
@@ -259,4 +352,5 @@ def cases():
         yield impact(speed)
     yield stability()
     yield coupled_stability()
+    yield full_speed()
     yield timing()

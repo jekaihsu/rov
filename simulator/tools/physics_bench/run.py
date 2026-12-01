@@ -7,7 +7,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.physics_bench.cases import cases
+from tools.physics_bench.cases import EXPECTED_FAILURES, cases
 from tools.physics_bench.reference import COMPARATORS
 from tools.physics_bench.report import HERE, check, render
 
@@ -25,7 +25,15 @@ def main():
                          "analogue_value", "source", "conditions", "evidence"))
         for result in cases():
             errors = check(result)
-            status = ", ".join(errors) or "PASS"
+            note = EXPECTED_FAILURES.get(result.name)
+            if note and errors:
+                status = "EXPECTED FAIL (" + note + "): " + ", ".join(errors)
+            elif note:
+                status = "UNEXPECTED PASS (" + note + ")"
+                success = False
+            else:
+                status = ", ".join(errors) or "PASS"
+                success = success and not errors
             render(result, out)
             for metric, value in result.metrics.items():
                 comparator = COMPARATORS.get((result.name, metric))
@@ -39,7 +47,6 @@ def main():
                     p95, p99 = np.percentile(costs, [95, 99])
                     print(f"  {label}: p95={p95:.3f}, p99={p99:.3f}, max={max(costs):.3f}, "
                           f">2 ms={sum(costs > 2)}/{len(costs)}, >10 ms={sum(costs > 10)}/{len(costs)}")
-            success &= not errors
     return int(not success)
 
 
