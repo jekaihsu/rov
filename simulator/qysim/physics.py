@@ -180,6 +180,7 @@ class Vehicle:
         self.B_pinv = np.zeros((len(self.thrusters), 6))
         self.B_pinv[:, controlled] = np.linalg.pinv(self.B[controlled, :])
         self.s = VehicleState(thrust=np.zeros(len(self.thrusters)))
+        self.trim_load = None               # optional density / ballast; None keeps the residual below
         self.current_ned = np.zeros(3)      # water current, world m/s
         self.current_accel_ned = np.zeros(3)  # water acceleration along the path, world m/s^2
         self.current_points = None          # optional (body points (k,3), world currents (k,3))
@@ -264,15 +265,24 @@ class Vehicle:
             F_drag = F_drag + F_shear
             M_drag = M_drag + M_shear
 
-        # net buoyancy acts up (world -z), righting moment from CB above CG
+        # net buoyancy acts up (world -z), righting moment from CB above CG.
+        # trim_load is optional. With none set, the residual and the centreline CB are unchanged.
         up_body = q_rot(q_inv, np.array([0.0, 0.0, -1.0]))
-        F_buoy = up_body * p.net_buoyancy
-        weight = p.mass * G
-        r_cb = np.array([0.0, 0.0, -p.gm])                   # CB above CG in body frame
-        M_right = cross3(r_cb, up_body * (weight + p.net_buoyancy))
+        load = self.trim_load
+        if load is None:
+            F_buoy = up_body * p.net_buoyancy
+            weight = p.mass * G
+            r_cb = np.array([0.0, 0.0, -p.gm])                   # CB above CG in body frame
+            M_right = cross3(r_cb, up_body * (weight + p.net_buoyancy))
+            body_mass = p.mass
+            displaced = p.mass + p.net_buoyancy / G
+            trans_mass = self.M
+        else:
+            F_buoy, M_right, displaced, body_mass = load.dynamics(up_body)
+            trans_mass = np.array([body_mass + a for a in p.added_mass])
 
         F_tot = F + F_drag + F_buoy
-        inertial = coriolis_wrench(p.mass, p.added_mass, self.I, s.vel, s.omega, v_rel)
+        inertial = coriolis_wrench(body_mass, p.added_mass, self.I, s.vel, s.omega, v_rel)
         F_tot += inertial[:3]
         # The locally frozen NED current still rotates in body coordinates:
         # M_A * d(v_c_body)/dt = -M_A * (omega x v_c_body).
@@ -280,9 +290,8 @@ class Vehicle:
         # Fluid acceleration (Froude-Krylov + added mass): (rho V + M_A) * dv_c/dt in body axes.
         # The engine supplies dv_c/dt along the vehicle path, filtered and bounded (flow.py).
         if np.any(self.current_accel_ned):
-            displaced = p.mass + p.net_buoyancy / G
             F_tot += (displaced + np.asarray(p.added_mass)) * q_rot(q_inv, self.current_accel_ned)
-        s.accel = F_tot / self.M
+        s.accel = F_tot / trans_mass
         s.vel = s.vel + s.accel * dt
         M_tot = Mt + M_drag + M_right + inertial[3:]
         s.omega = s.omega + M_tot / self.I * dt

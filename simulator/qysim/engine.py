@@ -139,6 +139,8 @@ class Simulator:
             self.world.visibility_m = sc.visibility_m
         self.geo = GeoFrame()
         self.vehicle = Vehicle(model_id=self.model_id)
+        from .trim import scenario_trim
+        self.vehicle.trim_load = scenario_trim(self.vehicle, sc)
         self._flow_accel = FlowAccelerometer()
         self._flow_points = hull_flow_points(self.vehicle.definition)
         self._flow_grid = None
@@ -1002,6 +1004,9 @@ class Simulator:
         # Optional: only a vehicle that opted into the deployment procedure reports it (PROTOCOL.md).
         if self.procedure.active:
             state["procedure"] = self.procedure.state()
+        # Optional trim. Absent unless a density, a tool or a ballast plan was actually applied.
+        if self.vehicle.trim_load is not None:
+            state["trim"] = self.vehicle.trim_load.public()
         return state
 
     def flow_field_state(self) -> dict:

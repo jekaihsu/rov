@@ -818,6 +818,34 @@ Recovery rate and wave modulation are provisional training approximations, not m
   (`leak.detected`) at 3 m; `connector_unlocked` degrades the link (severity 0.6: video lag, freeze episodes,
   lower telemetry rate) 8 s into the dive below 1 m. All timings and thresholds are training assumptions.
 
+### Optional trim and ballast (Y1)
+
+`begin` may include `trim:true`, and only together with `flow:"deck"`. The hands-on order becomes
+`walkaround, trim, power, thrusters, lights, camera`. Without `trim`, that order, the crew `trim` report and
+the buoyancy model are unchanged.
+
+Optional `water_density` (kg/m³, 900–1100) and `equipment` (a list of `gripper`, `camera`, `lamp`) may be sent
+on that `begin`, or authored on the scenario (`water_density`, `equipment`). Absent: density follows
+`scenario.water` (`fresh` → 997, otherwise 1025) and no extra tool is fitted. The published camera and lamps
+stay inside the baseline mass; `camera` and `lamp` here mean tools added on top of it.
+
+`ballast` with `plan` `"keel"` or `"block"` fits one of the two kits. During `checks` it completes the `trim`
+step. During `trim_adjust` it refits and stays on deck. The offer's matching plan is not sent to the client.
+`keel` at 1025 kg/m³ with no extra tool leaves the load unset, so the rigid-body step is the same path as before.
+
+After `water_check`, `trim_test` holds the vehicle level at about 2.5 m with thrust locked for 4 s, then appends
+one `crew` event: `trim_ok`, `trim_sink`, `trim_rise`, `trim_list` or `trim_heavy`. `return_deck` (from
+`water_check` or `trim_test`) goes to `trim_adjust` on the cradle. `lower` from `trim_adjust` puts the vehicle
+back in the water. `water_confirm` is also accepted during `trim_test`. `checks:"crew"` with `trim:true` fits
+the plan that matches the water and the tools, and still plants no defect.
+
+`state.procedure.trim` is present only when `trim` was begun: `density`, `water` (`fresh`, `salt` or `custom`),
+`gear` (`id`, `state`, optional `kg`), `choices` (`id`, `foam_l`, `lead_kg`), `selected`, `verdict`, `watching`.
+
+`state.trim` is present only after a kit that is not the published residual was applied: `density`, `plan`,
+`mass`, `net_buoyancy`, `cg`, `cb`, `level:"estimated"`. Masses, stations and the 4 s thresholds are
+provisional, not measurements of a specific vehicle.
+
 ## Optional start point (assisted presentation)
 
 `{"type":"start","point":"near_target"}` asks the host to move this vehicle to a spawn point a few metres short of
