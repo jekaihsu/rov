@@ -8,8 +8,8 @@
 |---|---|---|---|
 | mass | `30.0` | official | real-rov-research.md: X1 官方 ≤30 kg（此處取上限） |
 | net_buoyancy | `2.943` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
-| gm | `0.03` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
-| added_mass | `(15.0, 25.0, 30.0)` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
+| gm | `0.12` | estimated | 暫定：縱向槳在重心下 68 mm，全速來流使抵消俯仰的向量槳不平衡，殘矩約 1 N·m；0.12 m 讓 4.5 kn 配平俯仰小於 3°。待濕重與回復力矩實測 |
+| added_mass | `(15.0, 15.0, 15.0)` | estimated | 暫定三軸同值。先前 (15, 25, 30) 的勢流 Munk 力矩在 4.5 kn 約 80 N·m/rad，大於暫定復原力矩，開迴路俯仰發散並卷入偏航；開架分離流未支持該細長體各向異性。待脈衝實測 |
 | inertia | `(1.1, 1.6, 1.8)` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | thruster_max | `148.0` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | motor_tau | `0.05047196008277468` | estimated | 暫定：沿用原繫樁推力上升時間 0.08 s，以 T ∝ n² 換算槳軸時間常數；待同步記錄轉速／推力 |

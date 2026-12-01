@@ -1,9 +1,10 @@
 """Coupled kinetic energy, hydrostatic signs and installed-disk regressions."""
+import math
 import unittest
 
 import numpy as np
 
-from qysim.physics import G, Vehicle, momentum_coriolis, q_from_euler
+from qysim.physics import G, Vehicle, momentum_coriolis, q_from_euler, q_to_euler
 from qysim.vehicles import VEHICLE_DEFINITIONS
 
 
@@ -31,7 +32,13 @@ class VehicleHydroTests(unittest.TestCase):
         self.assertAlmostEqual(vehicle.added_matrix[1, 3], .015 * vehicle.p.added_mass[1])
         oblique = np.array([1., 2., 0., 0., 0., 0.])
         loads = -momentum_coriolis(vehicle.added_matrix @ oblique) @ oblique
-        self.assertAlmostEqual(loads[5], -2 * (25 - 15))
+        sway_minus_surge = vehicle.p.added_mass[1] - vehicle.p.added_mass[0]
+        self.assertAlmostEqual(loads[5], -2 * sway_minus_surge)
+        # Catalogue X1 added mass is provisionally isotropic. Keep the Munk product
+        # locked on an explicit anisotropic inertia.
+        anisotropic = np.diag((15., 25., 30., .2, .3, .4))
+        reference = -momentum_coriolis(anisotropic @ oblique) @ oblique
+        self.assertAlmostEqual(reference[5], -20.)
 
     def test_neutral_unpowered_energy_after_impulse(self):
         for model in VEHICLE_DEFINITIONS:
@@ -109,3 +116,35 @@ class VehicleHydroTests(unittest.TestCase):
         pair.s.pos[2] = 10
         pair.step(.01, solo + np.eye(6)[j])
         self.assertLess(pair.s.thrust[i], isolated)
+
+    def test_x1_full_ahead_stays_level_at_published_speed(self):
+        vehicle = Vehicle()
+        vehicle.s.pos[2] = 15
+        vehicle.seabed_depth = 200
+        command = vehicle.allocate(np.array([1., 0., 0., 0., 0., 0.]))
+        pitch = []
+        yaw_rate = []
+        for _ in range(6000):
+            vehicle.step(.01, command)
+            pitch.append(q_to_euler(vehicle.s.q)[1])
+            yaw_rate.append(vehicle.s.omega[2])
+        self.assertLess(max(abs(value) for value in pitch), math.radians(3))
+        self.assertLess(max(abs(value) for value in yaw_rate), 0.02)
+        target = 4.5 * 0.514444
+        self.assertLess(abs(vehicle.s.vel[0] / target - 1), 0.03)
+
+    def test_state_thrust_is_demand_and_delivered_is_installed(self):
+        from qysim.engine import Simulator
+
+        sim = Simulator()
+        sim.rc_physical.rc_lock = 0
+        sim.rc_physical.right_ud = 2000
+        for _ in range(80):
+            sim.step()
+        state = sim.viewer_state()
+        demand = [round(float(x), 3) for x in sim.vehicle.command_fraction()]
+        delivered = [round(float(x) / sim.vehicle.p.thruster_max, 3) for x in sim.vehicle.s.thrust]
+        self.assertEqual(state["thrust"], demand)
+        self.assertEqual(state["thrust_delivered"], delivered)
+        self.assertTrue(any(abs(value) > 0.05 for value in demand))
+        self.assertLess(max(abs(value) for value in delivered), max(abs(value) for value in demand))

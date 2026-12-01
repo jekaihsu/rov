@@ -96,12 +96,14 @@ def run(bridge, seconds: float = 30.0, dt: float = 0.1, standoff_m: float | None
     release_remote(bridge)
     final = get_status(bridge)
     mean_err = (sum(errors) / len(errors)) if errors else None
+    closest = min(errors) if errors else None
     return {
         "example": "standoff_inspect",
         "seconds": round(elapsed, 2),
         "initial_distance_m": round(distance0, 3),
         "standoff_m": round(standoff_m, 3),
         "final_distance_m": round(float(final["Distance"]), 3),
+        "closest_error_m": None if closest is None else round(closest, 3),
         "mean_error_m": None if mean_err is None else round(mean_err, 3),
         "events": events,
         "handled_no_echo": any(e["kind"] == "no_echo" for e in events),

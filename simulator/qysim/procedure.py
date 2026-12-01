@@ -479,5 +479,6 @@ class Procedure:
         sim.vehicle.s.vel[:] = 0
         if self.diagnostic_left > 0:
             sim.vehicle.s.thrust[self.diagnostic] = .05 * sim.vehicle.p.thruster_max
+            sim.vehicle.shaft[self.diagnostic] = math.sqrt(.05)
         sim.t += dt
         return True

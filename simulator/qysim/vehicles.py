@@ -58,10 +58,13 @@ X1_PARAMETERS = {'mass': {'value': 30.0, 'level': 'official', 'source': 'real-ro
  'net_buoyancy': {'value': 2.943,
                   'level': 'estimated',
                   'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
- 'gm': {'value': 0.03, 'level': 'estimated', 'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
- 'added_mass': {'value': (15.0, 25.0, 30.0),
+ 'gm': {'value': 0.12, 'level': 'estimated',
+        'source': '暫定：縱向槳在重心下 68 mm，全速來流使抵消俯仰的向量槳不平衡，殘矩約 1 N·m；'
+                  '0.12 m 讓 4.5 kn 配平俯仰小於 3°。待濕重與回復力矩實測'},
+ 'added_mass': {'value': (15.0, 15.0, 15.0),
                 'level': 'estimated',
-                'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
+                'source': '暫定三軸同值。先前 (15, 25, 30) 的勢流 Munk 力矩在 4.5 kn 約 80 N·m/rad，'
+                          '大於暫定復原力矩，開迴路俯仰發散並卷入偏航；開架分離流未支持該細長體各向異性。待脈衝實測'},
  'inertia': {'value': (1.1, 1.6, 1.8),
              'level': 'estimated',
              'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},

@@ -347,9 +347,12 @@ class Simulator:
                                                hull_spheres=[(centre, self.vehicle.definition.hull_radius)
                                                              for centre in self.vehicle.definition.hull_centres])
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
-        supply = self.power.voltage(self)
-        if supply is not None:
-            v.supply_voltage = supply
+        # The thrust map reads the loaded bus only. power.voltage() is the open-circuit
+        # estimate in state.power.voltage_v; using it here would stack that estimate on
+        # any command limit. apply() publishes bus_v when a supply model has one.
+        bus = getattr(self.power, "bus_v", None)
+        if bus is not None:
+            v.supply_voltage = float(bus)
         v.step(dt, thr, w_tether + w_contact + self.tool_wrench + operation_wrench)
         if update_world:
             self.world.step(dt, vehicles=[self.world_source()])
@@ -976,7 +979,8 @@ class Simulator:
             "euler": [round(math.degrees(roll), 1), round(math.degrees(pitch), 1), round(math.degrees(yaw) % 360, 1)],
             "vel": [round(float(x), 3) for x in s.vel],
             "speed_kn": round(float(np.linalg.norm(s.vel - q_rot(np.array([s.q[0], -s.q[1], -s.q[2], -s.q[3]]), cur))) / KNOT, 2),
-            "thrust": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
+            "thrust": [round(float(x), 3) for x in self.vehicle.command_fraction()],
+            "thrust_delivered": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
             "health": [round(float(h), 2) for h in self.health],
             "rc": rc.as_dict(), "remote_control": self.remote_control, "operation_mode": self.operation_mode,
             "ctrl_mode": ctrl_mode(rc), "locked": bool(rc.rc_lock), "keep_depth": bool(rc.keep_depth),

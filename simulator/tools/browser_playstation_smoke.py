@@ -250,6 +250,9 @@ def title_to_briefing(page, results):
     press_until(page, DOWN, 'entry-training')
     press(page, CROSS)
     screen(page, 'training')
+    # drills -> scenarios -> collection -> internal tools. The collection tab
+    # sits between scenario training and the internal tools.
+    press(page, R1)
     press(page, R1)
     press(page, R1)
     press_until(page, DOWN, 'openInternal')
