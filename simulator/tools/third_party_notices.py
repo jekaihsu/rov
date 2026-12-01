@@ -161,7 +161,7 @@ def collect_three(report: Report) -> None:
         three.license,
         'https://github.com/mrdoob/three.js',
         'three.js',
-        notes='Vendored under simulator/viewer/vendor/three (Water.js, Sky.js and core).',
+        notes='Vendored under simulator/viewer/vendor/three. Water.js and Sky.js are not imported and are not shipped.',
         allowed=True,
     )
     report.notices.append(notice)
@@ -237,7 +237,7 @@ def collect_audio(report: Report) -> None:
 def collect_models(report: Report) -> None:
     assets = [
         ('worker.glb', 'CC0 1.0', 'https://quaternius.com/packs/animatedmen.html'),
-        ('waternormals.jpg', 'MIT',
+        ('waternormals.webp', 'MIT',
          'https://github.com/mrdoob/three.js/tree/r160/examples/textures'),
         ('Fish Kit models (models/fish/)', 'CC0 1.0',
          'https://cda-social.github.io/fish/terms.html'),

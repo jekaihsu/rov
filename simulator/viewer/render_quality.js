@@ -1,6 +1,7 @@
 // Adjust only pixel workload; physics, controls and canvas CSS size stay fixed.
 const profiles=new WeakMap();
 let lastMode=null;
+const qualityListeners=[];
 const positive=value=>Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;
 const clean=value=>typeof value==='string'?value.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,256):'';
 
@@ -143,6 +144,7 @@ export function configureRenderQuality(renderer,mode='auto',{learn=false}={}){
     slowAtFloor: 0, learn};
   lastMode=mode;
   profiles.set(renderer,state);renderer.shadowMap.enabled=['medium','high','ultra'].includes(mode);renderer.setPixelRatio(ratio);
+  for (const listener of qualityListeners) listener(lastMode);
   return state;
 }
 
@@ -207,6 +209,19 @@ export function renderQualityState(renderer) {
 // Without an explicit mode it uses the last configured mode, else the same URL / stored choice the menus use.
 export function assetTextureTier(mode = lastMode ?? storedQualityMode()) {
   return ['high', 'ultra'].includes(mode) ? 'high' : 'standard';
+}
+
+export function currentQualityMode() {
+  return lastMode ?? storedQualityMode();
+}
+
+/** Subscribe to quality-mode changes. The returned function drops that listener. */
+export function onQualityMode(listener) {
+  qualityListeners.push(listener);
+  return function unsubscribeQualityMode() {
+    const index = qualityListeners.indexOf(listener);
+    if (index >= 0) qualityListeners.splice(index, 1);
+  };
 }
 
 // Whether the game canvas needs its own multisampling. The optics tiers draw the scene into the pipeline's

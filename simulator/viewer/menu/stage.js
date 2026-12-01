@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Environment } from '../environment.js';
 import { buildStructures } from '../structures.js';
 import { createVehicleModel } from '../vehicle_models.js';
+import { releaseLodQuality } from '../model_lod.js';
 import { placeSceneModelLow } from '../scene_models.js';
 import { applyVehicleSticker } from '../vehicle_stickers.js';
 import { automaticSceneDetail, configureRenderQuality, updateRenderQuality } from '../render_quality.js';
@@ -55,6 +56,7 @@ function fitScale(root) {
 }
 
 function disposeTree(group) {
+  releaseLodQuality(group);
   const geometries = new Set();
   const materials = new Set();
   group.traverse(function release(object) {
@@ -597,6 +599,11 @@ export function createStage(host, { quality = 'auto' } = {}) {
     }
     camera.position.copy(eye);
     camera.lookAt(look);
+    if (model?.ensureCover) {
+      const live = camera.position.distanceTo(model.root.position);
+      const aimed = targetEye.distanceTo(model.root.position);
+      model.ensureCover(Math.min(live, aimed));
+    }
     // Site overview cards need a longer fog reach than the hangar turntable.
     if (pose.site) {
       scene.fog.near = Math.max(4, siteExtent * 0.35);

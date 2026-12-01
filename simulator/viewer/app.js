@@ -44,6 +44,7 @@ import { obstacleDistance } from './structure_sdf.js';
 import { createFlowField } from './flow_field.js';
 import { PilotPiP } from './pilot_pip.js';
 import { createVehicleModel } from './vehicle_models.js';
+import { releaseLodQuality } from './model_lod.js';
 import { Fleet } from './fleet.js';
 import { installCockpit } from './cockpit.js';
 import { applyVehicleSticker } from './vehicle_stickers.js';
@@ -253,6 +254,7 @@ function buildWorld() {
   surfacePaint.update(null);
   for(const ring of wrapG.children){ring.geometry.dispose();ring.material.dispose();}wrapG.clear();
   fleet.reset(W);
+  releaseLodQuality(worldG);
   worldG.clear(); obstacleMeshes.clear();
   if (env) env.dispose();
   const detail = structureDetail(renderer);
