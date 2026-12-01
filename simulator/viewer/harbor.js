@@ -109,10 +109,11 @@ function colony(set, ob, seeded) {
 function pileSkin(set) {
   if (typeof document === 'undefined') return set.makeMaterial('pileConcrete');
   const loader = new THREE.TextureLoader();
-  const load = suffix => loader.load(new URL('./models/scan/harbor_growth_' + suffix + '.webp', import.meta.url).href);
-  const map = load('c');
+  const colorUrl = new URL('./models/scan/harbor_growth_c.webp', import.meta.url);
+  const normalUrl = new URL('./models/scan/harbor_growth_n.webp', import.meta.url);
+  const map = loader.load(colorUrl.href);
   map.colorSpace = THREE.SRGBColorSpace;
-  const normalMap = load('n');
+  const normalMap = loader.load(normalUrl.href);
   const material = new THREE.MeshStandardMaterial({map, normalMap, roughness: .84});
   material.userData.structureKind = 'pileConcrete';
   material.addEventListener('dispose', function releaseSkin() {

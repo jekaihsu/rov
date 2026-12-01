@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { loadGLTF } from './glb.js';
 import { genericVehicleUrl } from './asset_config.js';
+import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchLodQuality } from './model_lod.js';
 
 const point = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
 const defaults = {
@@ -39,6 +40,10 @@ function matchLegacyRotors(rotors, thrusters) {
 }
 
 function disposeTree(root) {
+  releaseLodQuality(root);
+  root.traverse((object) => {
+    object.userData.releaseLodStream?.();
+  });
   const geometries = new Set(), materials = new Set(), textures = new Set();
   root.traverse((o) => {
     if (o.geometry) geometries.add(o.geometry);
@@ -174,96 +179,162 @@ function disposeObject(object) {
   object.removeFromParent();
 }
 
-/**
- * Load training-X1 LOD files into a THREE.LOD. Spinning rotors are lifted out of
- * every level and kept at the nearest level's detail so app.js still sees six
- * thruster-mapped rotors. options.lod >= 1 skips nearer static levels so peer
- * vehicles start at LOD1 (and may still drop to LOD2 by distance).
- */
-async function loadTrainingX1Lod(minLod = 0) {
-  const start = Math.max(0, Math.min(minLod, TRAINING_X1_LODS.length - 1));
-  const candidates = TRAINING_X1_LODS.slice(start);
-  const loaded = [];
-  for (const level of candidates) {
-    try {
-      loaded.push({ level, gltf: await loadGLTF(level.url) });
-    } catch (error) {
-      // Sidecar LODs may be absent during packing / compare renders; keep going.
-      if (loaded.length === 0) throw error;
-      console.warn(`X1 LOD unavailable (${level.url}); using ${loaded.length} level(s)`, error);
-      break;
-    }
-  }
-  const wrap = new THREE.Group();
-  wrap.name = 'X1Visual';
-  const rotorRoot = new THREE.Group();
-  rotorRoot.name = 'X1Rotors';
-  wrap.add(rotorRoot);
+const ROTOR_LODS = {
+  falcon: FALCON_LOD,
+  bluerov2_heavy: HEAVY_LOD,
+};
 
-  const attachNearestRotors = (scene) => {
+// Metres. The title camera and the chase camera both sit near 4 m, where training X1 is already on LOD1.
+// Closer than the next authored switch (and only while the mesh is visible) pulls the finer file.
+const INITIAL_COVER_METRES = 4;
+
+function effectiveLodTable(levels, minLod) {
+  const start = Math.max(0, Math.min(minLod, levels.length - 1));
+  return levels.slice(start).map(function effectiveLevel(level, index) {
+    return {
+      url: level.url,
+      distance: index === 0 ? 0 : level.distance,
+    };
+  });
+}
+
+/**
+ * Load a rotor vehicle's LOD files into a THREE.LOD. Spinning rotors (and the
+ * falcon arm, when the file has one) are lifted out of every level and kept at
+ * the nearest loaded level's detail. options.lod >= 1 skips nearer static levels so
+ * peer vehicles start at LOD1 and may still drop to LOD2 by distance.
+ * Only the level that covers `coverMetres` is fetched up front. Further levels
+ * load when ensureCover (or a visible frame) asks for them.
+ * Quality mode scales the authored distances (model_lod.js).
+ */
+async function loadRotorLod(levels, minLod, label, coverMetres) {
+  const table = effectiveLodTable(levels, minLod);
+  const wrap = new THREE.Group();
+  wrap.name = label + 'Visual';
+  const rotorRoot = new THREE.Group();
+  rotorRoot.name = label + 'Rotors';
+  wrap.add(rotorRoot);
+  const lod = new THREE.LOD();
+  lod.name = label + 'LOD';
+  lod.frustumCulled = false;
+  wrap.add(lod);
+
+  const have = new Array(table.length).fill(false);
+  const pending = new Set();
+  let alive = true;
+  let rotorRank = Infinity;
+  const probe = new THREE.Vector3();
+
+  function attachNearestRotors(scene) {
     scene.updateMatrixWorld(true);
     for (const rotor of findRotorNodes(scene)) {
-      // Object3D.attach keeps the world transform while reparenting.
       rotorRoot.attach(rotor);
     }
-  };
+  }
 
-  const stripRotors = (scene) => {
+  function stripRotors(scene) {
     for (const rotor of findRotorNodes(scene)) disposeObject(rotor);
-  };
+  }
 
-  // The spinning rotors stay in one group (app.js turns them), so they cannot sit in the LOD levels. From the first
-  // coarser level on they draw that level's rotor geometry instead (a frame after the LOD switches): 6 x 9k
-  // triangles at LOD0, 6 x 1.2k at LOD1, where a rotor is a few pixels wide.
-  const coarseRotors = (scene, lod) => {
-    const fine = new Map(rotorRoot.children.map((rotor) => [rotor.name, rotor]));
-    for (const rotor of findRotorNodes(scene)) {
-      const near = fine.get(rotor.name);
+  function stripArm(scene) {
+    const arms = [];
+    scene.traverse(function findArm(object) {
+      if (object.name === 'arm_yaw') arms.push(object);
+    });
+    for (const arm of arms) disposeObject(arm);
+  }
+
+  function stealDetail(scene) {
+    const incoming = findRotorNodes(scene);
+    if (!rotorRoot.children.length) {
+      attachNearestRotors(scene);
+      return;
+    }
+    // Keep the rotor objects the rest of the viewer already holds. The finer file only
+    // contributes geometry; the first set becomes the coarse fallback.
+    const kept = new Map(rotorRoot.children.map(function byName(rotor) {
+      return [rotor.name, rotor];
+    }));
+    for (const rotor of incoming) {
+      const near = kept.get(rotor.name);
       const nearMeshes = [];
       const farMeshes = [];
-      near?.traverse((o) => { if (o.isMesh) nearMeshes.push(o); });
-      rotor.traverse((o) => { if (o.isMesh) farMeshes.push(o); });
-      if (!near || nearMeshes.length !== farMeshes.length) {
-        disposeObject(rotor);
-        continue;
-      }
-      nearMeshes.forEach((mesh, i) => {
-        const detailed = mesh.geometry;
-        const coarse = farMeshes[i].geometry;
+      near?.traverse(function collectNear(object) {
+        if (object.isMesh) nearMeshes.push(object);
+      });
+      rotor.traverse(function collectFar(object) {
+        if (object.isMesh) farMeshes.push(object);
+      });
+      if (!near || nearMeshes.length !== farMeshes.length) continue;
+      nearMeshes.forEach(function swap(mesh, i) {
+        const coarse = mesh.geometry;
+        const detailed = farMeshes[i].geometry;
         mesh.userData.levelGeometries = [coarse];
+        mesh.userData.detailedGeometry = detailed;
         mesh.onBeforeRender = function followLevel() {
-          this.geometry = lod.getCurrentLevel() === 0 ? detailed : coarse;
+          const detailedNow = lod.getCurrentLevel() === 0;
+          this.geometry = detailedNow ? this.userData.detailedGeometry : this.userData.levelGeometries[0];
         };
         farMeshes[i].geometry = null;
       });
-      rotor.traverse((o) => {
-        for (const material of [].concat(o.material || [])) material?.dispose?.();
-      });
-      rotor.removeFromParent();
     }
-  };
-
-  if (loaded.length === 1) {
-    const scene = loaded[0].gltf.scene;
-    attachNearestRotors(scene);
-    wrap.add(scene);
-    return wrap;
+    for (const rotor of incoming) disposeObject(rotor);
   }
 
-  const lod = new THREE.LOD();
-  lod.name = 'X1LOD';
-  loaded.forEach((entry, index) => {
-    const scene = entry.gltf.scene;
-    scene.name = `LOD${start + index}`;
-    if (index === 0) attachNearestRotors(scene);
-    else if (index === 1) coarseRotors(scene, lod);
-    else stripRotors(scene);
-    // Peer vehicles omit LOD0: their first entry is LOD1 at distance 0.
-    const distance = index === 0 ? 0 : entry.level.distance;
-    lod.addLevel(scene, distance);
-  });
-  wrap.add(lod);
+  function adopt(index, scene) {
+    scene.name = `LOD${index}`;
+    scene.userData.lodBaseDistance = table[index].distance;
+    const first = !have.some(Boolean);
+    if (first || index < rotorRank) {
+      if (!first) {
+        for (const level of lod.levels) stripArm(level.object);
+      }
+      stealDetail(scene);
+      rotorRank = index;
+    } else {
+      // Coarser body only. Rotors stay on the finest loaded level (LOD2 reuses LOD1 blades).
+      stripRotors(scene);
+      stripArm(scene);
+    }
+    lod.addLevel(scene, table[index].distance);
+    watchLodQuality(lod);
+    have[index] = true;
+  }
+
+  async function ensureCover(distanceMetres) {
+    if (!alive || !table.length) return;
+    const index = levelIndexForDistance(table, distanceMetres);
+    if (have[index] || pending.has(index)) return;
+    pending.add(index);
+    try {
+      const gltf = await loadGLTF(table[index].url);
+      if (!alive) return;
+      adopt(index, gltf.scene);
+    } catch (error) {
+      console.warn(`${label} LOD unavailable (${table[index].url})`, error);
+    } finally {
+      pending.delete(index);
+    }
+  }
+
+  wrap.onBeforeRender = function coverVisible(_renderer, _scene, camera) {
+    if (!wrap.visible) return;
+    wrap.getWorldPosition(probe);
+    ensureCover(camera.position.distanceTo(probe));
+  };
+  wrap.userData.ensureCover = ensureCover;
+  wrap.userData.releaseLodStream = function releaseLodStream() {
+    alive = false;
+  };
+
+  const initial = Number.isFinite(coverMetres) ? coverMetres : INITIAL_COVER_METRES;
+  await ensureCover(initial);
+  if (!have.some(Boolean)) throw new Error(`${label} LOD failed to load`);
   return wrap;
+}
+
+function loadTrainingX1Lod(minLod = 0, coverMetres) {
+  return loadRotorLod(TRAINING_X1_LODS, minLod, 'X1', coverMetres);
 }
 
 // Centre the pre-I1 rov.glb had under the loose (per-mesh) Box3: its sheared node scales inflated the box to
@@ -279,6 +350,7 @@ function legacyX1Centre(model, loadError) {
 /**
  * Load an independent vehicle instance. Lighting intentionally lives outside root.
  * options.assets ('training' | 'generic') overrides the ?assets= query; options.lod picks a LOD.
+ * options.coverDistance (metres) is the first level to fetch; omitted starts at 4 m (title and chase).
  */
 export async function createVehicleModel(definition='x1', options={}) {
   const id=typeof definition==='string'?definition:definition.id || 'x1';
@@ -288,9 +360,11 @@ export async function createVehicleModel(definition='x1', options={}) {
   // Generic visuals are authored about the CG with explicit thruster_index extras, like the fleet GLBs.
   const legacyX1 = id === 'x1' && !genericUrl;
   if (genericUrl) def.model = genericUrl;
+  const cover = Number.isFinite(options.coverDistance) ? options.coverDistance : undefined;
   let model, loadError=null;
   try {
-    if (legacyX1) model = await loadTrainingX1Lod(options.lod ?? 0);
+    if (legacyX1) model = await loadTrainingX1Lod(options.lod ?? 0, cover);
+    else if (ROTOR_LODS[id]) model = await loadRotorLod(ROTOR_LODS[id], options.lod ?? 0, id, cover);
     else model = (await loadGLTF(def.model)).scene;
   } catch (e) {
     loadError = e;
@@ -307,7 +381,9 @@ export async function createVehicleModel(definition='x1', options={}) {
   const lampAnchors=(def.lamp_body || []).map((p) => ({position:point(p),direction:new THREE.Vector3(0,-.055,1).normalize()}));
   const cameraGimbal = model.getObjectByName('camera_gimbal') || null;
   const lampPivots = [0, 1].map((i) => model.getObjectByName(`lamp_pivot_${i}`)).filter(Boolean);
+  const ensureCover = model.userData?.ensureCover || function coverAlreadyLoaded() {};
   return {root,model,rotors,arm,definition:def,loadError,lampAnchors,cameraGimbal,lampPivots,
     cameraAnchor:point(def.camera_body),tetherAnchor:point(def.gland_body),
+    ensureCover,
     updateArm:(state) => arm?.update(state), dispose:() => disposeTree(root)};
 }
