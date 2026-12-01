@@ -104,6 +104,8 @@ with sync_playwright() as playwright:
     press_until(page, DOWN, 'entry-training')
     press(page, A)
     screen(page, 'training')
+    # drills -> scenarios -> collection -> internal tools.
+    press(page, RB)
     press(page, RB)
     press(page, RB)
     press_until(page, DOWN, 'openInternal')

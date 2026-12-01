@@ -206,6 +206,9 @@ pos [n,e,d]      NED m                  q [w,x,y,z]   body→world
 euler [roll,pitch,yaw_0_360] deg        vel [u,v,w]   body m/s
 speed_kn         speed through water
 thrust [6]       -1..1 per thruster (order = world.thrusters)
+thrust_delivered [6]  optional. Hydrodynamic thrust / nominal forward bollard thrust, after
+                 inflow, hull and wake losses. `state.thrust` stays the lagged force demand
+                 and does not include those losses. Absent on older hosts.
 health [6]       0..1 thruster health (impact damage)
 rc {...}         active RC (SDK when remote_control) — same keys as the rc message, plus the
                  requested `assist` (0/1/2) and `profile` (optional additions; `state.assist`

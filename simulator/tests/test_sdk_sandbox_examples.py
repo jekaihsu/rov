@@ -57,11 +57,12 @@ class SdkSandboxExamplesTest(unittest.TestCase):
         result = mod.run(bridge, seconds=30.0, dt=0.1)
         self.assertEqual(result["example"], "standoff_inspect")
         self.assertGreater(result["seconds"], 29.0)
-        # The hull is ahead at the start: range readings are usable and the vehicle closes on the stand-off.
+        # The hull bow is ahead at the start. Usable ranges must close on the stand-off.
+        # Drag is fitted to installed thrust, so this PWM reaches the bow corner inside
+        # 30 s and the last sample can be the 50 m no-echo. The closest valid echo is the check.
         self.assertGreater(result["ok_samples"], 0)
         initial_error = abs(result["initial_distance_m"] - result["standoff_m"])
-        final_error = abs(result["final_distance_m"] - result["standoff_m"])
-        self.assertLess(final_error, 0.5 * initial_error)
+        self.assertLess(result["closest_error_m"], 0.5 * initial_error)
 
     def test_standoff_blind_and_no_echo_classification(self):
         mod = load_example("standoff_inspect")
