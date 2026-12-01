@@ -8,11 +8,12 @@
 // tender's hands; a short surface function check follows (lamps blink, thrusters twitch, only once the vehicle
 // is in the water: thrusters are not run in air); then the vehicle descends to its start position.
 // Assumptions (no public X1 launch procedure exists): A-frame launch of a ~30 kg vehicle, quick-release hook
-// worked from the pendant, a two-person deck crew.
+// worked from the pendant, with the four deck crew from crew/shots.json (supervisor, tender, deck, pilot).
 //
 // Models (see models/CREDITS.md): ROV support work boat (original, cad/build_support_vessel.py), deck crew
-// (Quaternius "Animated Men", CC0, dressed by cad/build_deck_crew.py). Sea, sky and sunlight come from the
-// viewer's shared daylight model (fx/daylight.js), the same as every other view above the water.
+// (Quaternius "Animated Men", CC0, one dressed GLB per person from cad/build_crew_characters.py). Sea, sky and
+// sunlight come from the viewer's shared daylight model (fx/daylight.js), the same as every other view above
+// the water.
 //
 //   const assets = await DeployIntro.loadAssets('models/');
 //   const intro = new DeployIntro(scene, { spool: [n,e,d], start: [n,e,d], seabed: 30, assets });
@@ -23,6 +24,7 @@
 import * as THREE from 'three';
 import { loadGLTF } from './glb.js';
 import { Humanoid } from './humanoid.js';
+import { guardCrewCamera, loadCrewLibs, loadCrewShots, placeShot, shotById, updateCast } from './crew/stage.js';
 import { Cable } from './cable.js';
 import { LaunchRig } from './launch_rig.js';
 import { IntroEffects } from './intro_effects.js';
@@ -230,18 +232,30 @@ export function placeWorkBoat(assets, spool, start) {
 }
 
 export class DeployIntro {
-  static async loadAssets(base = 'models/', { tier = assetTextureTier() } = {}) {
+  /** Boat, the shared worker and the storyboard. No per-character GLBs. */
+  static async loadBoatAssets(base = 'models/', { tier = assetTextureTier() } = {}) {
     const boatFile = tier === 'high' ? 'workboat_high.glb' : 'workboat.glb';
     const loadBoat = function loadBoat() {
       return loadGLTF(base + boatFile).catch(function standardBoat() {
         return loadGLTF(base + 'workboat.glb');
       });
     };
-    const [boat, human] = await Promise.all([
+    const [boat, human, shots] = await Promise.all([
       loadBoat().then((g) => g.scene).catch(() => null),
       Humanoid.load(base + 'worker.glb').catch(() => null),
+      loadCrewShots().catch(() => null),
     ]);
-    return { boat, human };
+    return { boat, human, shots };
+  }
+
+  static async loadAssets(base = 'models/', options = {}) {
+    const [boat, loaded] = await Promise.all([
+      DeployIntro.loadBoatAssets(base, options),
+      loadCrewLibs(base).catch(() => null),
+    ]);
+    return {
+      boat: boat.boat, human: loaded?.worker || boat.human, crew: loaded?.crew || null, shots: boat.shots,
+    };
   }
 
   constructor(scene, { spool, start, seabed = 30, assets = {} }) {
@@ -264,22 +278,34 @@ export class DeployIntro {
     this.effects = new IntroEffects();
     this._add(this.effects.group);
 
-    // deck crew: deck hand on the A-frame pendant (port side), tether tender beside the vehicle (starboard)
+    // Deck cast from the storyboard. Fang Qing works the pendant, Zhou Kai has the frame; Lin Cen and
+    // Ma Li stay on their marks. The shared worker is the fallback when a character file did not load.
+    this.people = [];
     this.deckhand = null;
     this.tender = null;
-    if (assets.human) {
+    const launch = shotById(assets.shots, 'deck-launch');
+    if (assets.crew && launch) {
+      this.people = placeShot(this.boat, assets.crew, launch, ud);
+      this.deckhand = this.people.find((member) => member.id === 'fang_qing')?.human || null;
+      this.tender = this.people.find((member) => member.id === 'zhou_kai')?.human || null;
+    }
+    if (!this.deckhand && assets.human) {
       this.deckhand = new Humanoid(assets.human, { shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13,
         helmet: 0xf4f4ef });
       this.deckhand.root.position.set(1.05, ud.deckY, ud.sternZ + 1.75);
       this.deckhand.root.rotation.y = Math.PI + 0.55;
       this.deckhand.play('Idle');
       this.boat.add(this.deckhand.root);
+    }
+    if (!this.tender && assets.human) {
       this.tender = new Humanoid(assets.human, { shirt: 0x5b6770, pants: 0x30343a, vest: 0xffc21a,
         helmet: 0xf4f4ef, height: 1.7 });
       this.tender.root.position.set(TENDER_X, ud.deckY, ud.sternZ + 0.78);
       this.tender.root.rotation.y = Math.PI / 2;
       this.tender.play('Idle', { at: 1.3 });
       this.boat.add(this.tender.root);
+    }
+    if (this.deckhand) {
       this.pendant = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.17, 0.05), material(0xe0a21a));
       this.boat.add(this.pendant);
     }
@@ -592,7 +618,16 @@ export class DeployIntro {
   }
 
   _crew(t, dt) {
-    if (!this.tender || !this.rov) return;
+    const driven = new Set();
+    if (this.tender && this.deckhand && this.rov && this.pendant) {
+      this._driveLaunchCrew(t, dt);
+      driven.add('fang_qing');
+      driven.add('zhou_kai');
+    }
+    updateCast(this.people, t, dt, driven);
+  }
+
+  _driveLaunchCrew(t, dt) {
     const rovPos = this.rov.position;
     // deck hand: both hands on the pendant, thumb work while the rig moves, eyes on the load
     const working = (t > T.hoist0 && t < T.wet) || (t > T.release - 0.2 && t < T.release + 0.3);
@@ -684,6 +719,7 @@ export class DeployIntro {
       cam.lookAt(shot.look);
       this._camPos = shot.pos.clone();
       this._camLook = shot.look.clone();
+      guardCrewCamera(cam, this._camLook, this.people);
       return;
     }
     const ud = this.boat.userData;
@@ -738,6 +774,7 @@ export class DeployIntro {
     this._camLook.lerp(look, Math.min(1, smooth * 2));
     cam.position.copy(this._camPos);
     cam.lookAt(this._camLook);
+    guardCrewCamera(cam, this._camLook, this.people);
   }
 
   dispose() {

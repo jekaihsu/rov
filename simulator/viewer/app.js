@@ -247,7 +247,7 @@ const objG = new THREE.Group(); scene.add(objG);
 let objMarkers = [];
 let structureSet = null;                // structures.js: detailed meshes drawn inside the collision shapes
 
-const spoolStation = new SpoolStation(scene, () => loadIntroAssets());
+const spoolStation = new SpoolStation(scene, () => loadBoatAssets());
 let env = null;
 function buildWorld() {
   surfacePaint.update(null);
@@ -1052,8 +1052,9 @@ function renderTether(dt) {
 }
 
 /* ═════════════════════════ deploy intro + pilot PiP ═════════════════════════ */
-let introAssetsP = null, intro = null, pip = null;
+let introAssetsP = null, boatAssetsP = null, intro = null, pip = null;
 const loadIntroAssets = () => (introAssetsP ||= DeployIntro.loadAssets('models/'));
+const loadBoatAssets = () => (boatAssetsP ||= DeployIntro.loadBoatAssets('models/'));
 function introActive() { return !!(intro && intro.playing); }
 function endIntroUI() {
   vp.classList.remove('intro'); $('skipIntro').hidden = true;
@@ -1103,7 +1104,8 @@ async function ensurePip() {
   if (!on || pip || ensurePip.loading) return;
   ensurePip.loading=true;
   const assets = await loadIntroAssets();
-  pip = new PilotPiP($('pip'), { mirror: renderer.domElement, human: assets.human, width: 300, height: 190 });
+  const pilot = assets.crew?.ma_li || assets.human;
+  pip = new PilotPiP($('pip'), { mirror: renderer.domElement, human: pilot, width: 300, height: 190 });
   ensurePip.loading=false;
   $('pip').hidden = !$('optPip').checked || params.has('nopip');
 }
