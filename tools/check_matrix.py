@@ -40,6 +40,7 @@ DEFAULT_CHECKS = (
     'browser_campaign_smoke',
     'browser_training_smoke',
     'browser_results_smoke',
+    'browser_between_missions_smoke',
     'browser_objective_card_smoke',
     # S1 small-fix: Esc opens pause on the deck checklist; first-dive guide is not duplicated.
     'browser_s1_smoke',
