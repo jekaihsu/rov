@@ -6,6 +6,10 @@ if (steamEdition) document.documentElement.dataset.edition = 'steam';
 await installSaves();
 
 const query = new URLSearchParams(location.search);
+if (query.has('voicelab')) {
+  const {installVoiceLab} = await import('./audio/voice_lab.js');
+  installVoiceLab();
+}
 if (query.get('play') === '1' || query.has('replay') || document.documentElement.dataset.replay || window.QYSIM_REPLAY) {
   document.documentElement.classList.add('in-game');
   await import('./app.js');

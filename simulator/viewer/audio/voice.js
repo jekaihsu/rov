@@ -1,7 +1,8 @@
-// Radio dialogue voice clips: play an Opus file when a line appears, duck music via the existing
-// radio UI hold, and fall back to text-only (plus ambient noise) when the clip is missing.
-// Clip playback is real crew radio. OS speechSynthesis fallback is a separate fidelity toggle (default off).
+// Radio dialogue: play a dry clip when a line appears, colour it live, and duck music.
+// Missing clips stay text-only (plus a short noise burst once any clip has been indexed).
+// OS speechSynthesis is a separate fidelity toggle and stays off by default.
 import {createHash} from './voice_hash.js';
+import {createRadioProcessor} from './radio_fx.js';
 import {getFidelity} from '../fidelity.js';
 import '../story/feel_settings.js';
 
@@ -11,45 +12,108 @@ const STRINGS = {
   missing: 'voice clip missing',
 };
 
+const LANGUAGE_ALIASES = {
+  'zh-Hant': ['zh-Hant', 'zh-TW'],
+  'zh-TW': ['zh-TW', 'zh-Hant'],
+  'zh-Hans': ['zh-Hans', 'zh-CN'],
+  'zh-CN': ['zh-CN', 'zh-Hans'],
+};
+
 let sharedVoice;
 let indexCache = null;
 let indexPromise = null;
+let catalogCache = null;
+let catalogPromise = null;
 
 export function lineId(language, speaker, text) {
   return createHash(`${language}\0${speaker}\0${text}`).slice(0, 20);
 }
 
-export function clipUrl(language, id, base = VOICE_BASE) {
-  return `${base}${encodeURIComponent(language)}/${encodeURIComponent(id)}.opus`;
+export function languageCandidates(language) {
+  return LANGUAGE_ALIASES[language] || [language];
 }
 
-// Pure resolve: known ids from index.json win; unknown ids are treated as missing without fetching.
-export function resolveClip(index, language, speaker, text) {
-  if (!language || !speaker || !text) return null;
-  const id = lineId(language, speaker, text);
+export function clipExtension(index, language) {
+  const ext = index?.ext?.[language];
+  if (ext === 'wav' || ext === 'opus') return ext;
+  return 'opus';
+}
+
+export function clipUrl(language, id, base = VOICE_BASE, extension = 'opus') {
+  const folder = encodeURIComponent(language);
+  const name = encodeURIComponent(id);
+  return `${base}${folder}/${name}.${extension}`;
+}
+
+function listed(index, language, id) {
   const list = index?.[language];
-  if (!Array.isArray(list) || !list.includes(id)) {
-    return {id, url: null, missing: true, reason: STRINGS.missing};
-  }
-  return {id, url: clipUrl(language, id), missing: false};
+  return Array.isArray(list) && list.includes(id);
 }
 
-async function loadIndex(base) {
-  if (indexCache) return indexCache;
-  if (indexPromise) return indexPromise;
-  indexPromise = fetch(new URL('index.json', base).href, {cache: 'no-cache'})
+function clipHit(index, folder, id, base) {
+  if (!listed(index, folder, id)) return null;
+  const extension = clipExtension(index, folder);
+  return {id, url: clipUrl(folder, id, base, extension), missing: false, language: folder};
+}
+
+// Known ids in index.json win. A catalog hash maps the on-screen sentence onto the stable line id.
+// Unknown ids are missing and are not fetched.
+export function resolveClip(index, language, speaker, text, editorialId = '', base = VOICE_BASE, catalog = null) {
+  const folders = languageCandidates(language);
+  if (editorialId) {
+    for (const folder of folders) {
+      const hit = clipHit(index, folder, editorialId, base);
+      if (hit) return hit;
+    }
+  }
+  if (!language || !speaker || !text) {
+    if (editorialId) return {id: editorialId, url: null, missing: true, reason: STRINGS.missing};
+    return null;
+  }
+  for (const folder of folders) {
+    const hash = lineId(folder, speaker, text);
+    const mapped = catalog?.byHash?.[folder]?.[hash];
+    if (mapped) {
+      const named = clipHit(index, folder, mapped, base);
+      if (named) return named;
+    }
+    const hashed = clipHit(index, folder, hash, base);
+    if (hashed) return hashed;
+  }
+  return {id: lineId(language, speaker, text), url: null, missing: true, reason: STRINGS.missing};
+}
+
+function fetchJson(url) {
+  return fetch(url, {cache: 'no-cache'})
     .then(function parse(response) {
       if (!response.ok) return {};
       return response.json();
     })
     .catch(function empty() {
       return {};
-    })
-    .then(function store(data) {
-      indexCache = data && typeof data === 'object' ? data : {};
-      return indexCache;
     });
-  return indexPromise;
+}
+
+async function loadIndex(base) {
+  if (indexCache && indexCache.base === base) return indexCache.data;
+  if (indexPromise && indexPromise.base === base) return indexPromise.promise;
+  const promise = fetchJson(new URL('index.json', base).href).then(function store(data) {
+    const payload = data && typeof data === 'object' ? data : {};
+    indexCache = {base, data: payload};
+    return payload;
+  });
+  indexPromise = {base, promise};
+  return promise;
+}
+
+async function loadCatalog() {
+  if (catalogCache) return catalogCache;
+  if (catalogPromise) return catalogPromise;
+  catalogPromise = fetchJson(new URL('./voice/catalog.json', import.meta.url).href).then(function store(data) {
+    catalogCache = data && typeof data === 'object' ? data : {};
+    return catalogCache;
+  });
+  return catalogPromise;
 }
 
 function playStaticFallback(engine) {
@@ -59,7 +123,9 @@ function playStaticFallback(engine) {
   const length = Math.floor(engine.ctx.sampleRate * 0.08);
   const buffer = engine.ctx.createBuffer(1, length, engine.ctx.sampleRate);
   const samples = buffer.getChannelData(0);
-  for (let i = 0; i < length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / length) * 0.2;
+  for (let i = 0; i < length; i++) {
+    samples[i] = (Math.random() * 2 - 1) * (1 - i / length) * 0.2;
+  }
   source.buffer = buffer;
   const filter = engine.ctx.createBiquadFilter();
   filter.type = 'bandpass';
@@ -69,7 +135,9 @@ function playStaticFallback(engine) {
   gain.gain.setValueAtTime(0.0001, at);
   gain.gain.linearRampToValueAtTime(0.12, at + 0.01);
   gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.08);
-  source.connect(filter).connect(gain).connect(engine.buses.voice);
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(engine.buses.voice);
   source.start(at);
   source.stop(at + 0.1);
   source.onended = function disconnect() {
@@ -86,15 +154,33 @@ function createController() {
   let element = null;
   let sourceNode = null;
   let gainNode = null;
+  let radio = null;
   let currentKey = '';
   let revision = 0;
   let utterance = null;
   let muteWatch = null;
+  let live = false;
+  let opened = false;
+  let endWaiter = null;
+  const boundEngines = new WeakSet();
 
   function voiceLevel() {
     if (!engine?.ctx || engine.ctx.state !== 'running' || engine.settings.mute || engine.forcedMute ||
         document.hidden || engine.isPaused()) return 0;
     return engine.settings.master * engine.settings.voice;
+  }
+
+  function finish(reason) {
+    if (!live) return;
+    live = false;
+    radio?.setTalking(false);
+    if (opened) {
+      opened = false;
+      radio?.click('close');
+    }
+    const resolve = endWaiter;
+    endWaiter = null;
+    if (resolve) resolve(reason);
   }
 
   function speakLocal(text, language, rate) {
@@ -126,11 +212,23 @@ function createController() {
     return true;
   }
 
-
   function bind(options = {}) {
-    if (options.engine) engine = options.engine;
+    if (options.engine) {
+      engine = options.engine;
+      if (!engine.settingListeners) engine.settingListeners = [];
+      if (!boundEngines.has(engine)) {
+        boundEngines.add(engine);
+        engine.settingListeners.push(function onAudioSettings() {
+          radio?.apply(engine.settings);
+        });
+      }
+    }
     if (options.music) music = options.music;
-    if (options.base) base = options.base;
+    if (options.base) {
+      base = options.base;
+      indexCache = null;
+      indexPromise = null;
+    }
   }
 
   function ensureGraph() {
@@ -141,12 +239,20 @@ function createController() {
     sourceNode = engine.ctx.createMediaElementSource(element);
     gainNode = engine.ctx.createGain();
     gainNode.gain.value = 1;
-    sourceNode.connect(gainNode).connect(engine.buses.voice);
+    radio = createRadioProcessor(engine.ctx);
+    radio.apply(engine.settings || {});
+    sourceNode.connect(radio.input);
+    radio.output.connect(gainNode);
+    gainNode.connect(engine.buses.voice);
+    element.onended = function clipEnded() {
+      finish('ended');
+    };
     return element;
   }
 
   function stop() {
     revision++;
+    finish('stopped');
     if (utterance) {
       clearInterval(muteWatch);
       utterance = null;
@@ -162,25 +268,33 @@ function createController() {
     currentKey = '';
   }
 
-  async function playLine({speaker, text, language = 'zh-TW', localRate = null} = {}) {
-    const key = `${language}|${speaker}|${text}`;
-    if (!speaker || !text) {
+  async function playLine({speaker, text, language = 'zh-TW', localRate = null, id = ''} = {}) {
+    const key = `${language}|${id}|${speaker}|${text}`;
+    if (!id && (!speaker || !text)) {
       stop();
       return {played: false, missing: true};
     }
     if (key === currentKey && element && !element.paused) {
-      return {played: true, missing: false, reused: true};
+      return {
+        played: true,
+        missing: false,
+        reused: true,
+        id: id || lineId(language, speaker, text),
+        duration: element.duration,
+      };
     }
     const request = ++revision;
-    const index = await loadIndex(base);
+    const index = indexCache?.base === base ? indexCache.data : await loadIndex(base);
+    const catalog = catalogCache || await loadCatalog();
     if (request !== revision) return {played: false, superseded: true};
-    const resolved = resolveClip(index, language, speaker, text);
+    const resolved = resolveClip(index, language, speaker, text, id, base, catalog);
     stop();
     currentKey = key;
-    if (resolved.missing || !resolved.url) {
+    if (!resolved || resolved.missing || !resolved.url) {
       if (localRate && speakLocal(text, language, localRate)) return {played: true, local: true};
-      // With no clips generated at all the game stays as it was: text only, no static.
-      if (Object.keys(index || {}).length) playStaticFallback(engine);
+      if (Object.keys(index || {}).some(name => name !== 'ext' && Array.isArray(index[name]) && index[name].length)) {
+        playStaticFallback(engine);
+      }
       return {played: false, missing: true, id: resolved?.id};
     }
     const audio = ensureGraph();
@@ -189,20 +303,36 @@ function createController() {
       return {played: false, missing: true, id: resolved.id, reason: 'no-audio-context'};
     }
     audio.src = resolved.url;
+    radio?.apply(engine.settings || {});
+    radio?.setTalking(true);
+    radio?.click('open');
+    opened = true;
+    live = true;
+    const ended = new Promise(function settle(resolve) {
+      endWaiter = resolve;
+    });
     music?.duck?.(4);
     try {
       await audio.play();
-      return {played: true, missing: false, id: resolved.id};
+      const duration = Number.isFinite(audio.duration) ? audio.duration : null;
+      return {played: true, missing: false, id: resolved.id, duration, ended};
     } catch {
+      finish('error');
       playStaticFallback(engine);
       return {played: false, missing: true, id: resolved.id};
     }
+  }
+
+  async function warm() {
+    await loadIndex(base);
+    await loadCatalog();
   }
 
   return {
     bind,
     playLine,
     stop,
+    warm,
     resolveClip,
     lineId,
     async debug() {
@@ -210,8 +340,12 @@ function createController() {
       return {
         currentKey,
         paused: !element || element.paused,
-        languages: Object.keys(index),
-        counts: Object.fromEntries(Object.entries(index).map(([lang, ids]) => [lang, ids.length])),
+        languages: Object.keys(index).filter(name => name !== 'ext'),
+        counts: Object.fromEntries(Object.entries(index)
+          .filter(([name, ids]) => name !== 'ext' && Array.isArray(ids))
+          .map(([lang, ids]) => [lang, ids.length])),
+        radio: radio ? radio.snapshot() : null,
+        duration: element && Number.isFinite(element.duration) ? element.duration : null,
       };
     },
   };
@@ -228,4 +362,6 @@ export function _resetVoiceForTests() {
   sharedVoice = undefined;
   indexCache = null;
   indexPromise = null;
+  catalogCache = null;
+  catalogPromise = null;
 }
