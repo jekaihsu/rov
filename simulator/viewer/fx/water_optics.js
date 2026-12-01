@@ -41,10 +41,36 @@ export const DAYLIGHT_PHASE = 0.015;
 const DAYLIGHT_SCATTER = Object.freeze({
   harbour: [0.58, 1, 0.48],
   shelf: [0.38, 0.46, 1],
+  // Deep shelf only (wreck, offshore below the thermocline). Dimmer and less blue than `shelf`,
+  // still light enough that a hull a few metres away separates from the haze.
+  shelfDeep: [0.44, 0.55, 0.80],
   oceanic: [0.18, 0.50, 1],
   fresh_clear: [0.42, 0.90, 1],
   coastal: [0.44, 0.93, 0.91]
 });
+const SHELF_DEEP_START = 16;
+const SHELF_DEEP_END = 22;
+
+function unitInterval(edge0, edge1, value) {
+  const span = edge1 - edge0;
+  const t = Math.min(1, Math.max(0, span === 0 ? 0 : (value - edge0) / span));
+  return t * t * (3 - 2 * t);
+}
+
+// Shallow shelf (pen, hull) and every named type other than shelf keep their fitted spectrum. Shelf water
+// below the thermocline eases onto shelfDeep so a wreck deck is not lit like a 4 m pen.
+function daylightScatter(type, depth) {
+  const shallow = DAYLIGHT_SCATTER[type] || DAYLIGHT_SCATTER.shelf;
+  const shelf = !type || type === 'shelf';
+  const mix = shelf ? unitInterval(SHELF_DEEP_START, SHELF_DEEP_END, depth) : 0;
+  if (mix <= 0) return shallow;
+  const deep = DAYLIGHT_SCATTER.shelfDeep;
+  return [
+    shallow[0] + (deep[0] - shallow[0]) * mix,
+    shallow[1] + (deep[1] - shallow[1]) * mix,
+    shallow[2] + (deep[2] - shallow[2]) * mix
+  ];
+}
 const LAMP_PHASE = 0.00025;
 // Daylight reaching the surface, as the radiance factor used by the in-scatter integral.
 const SURFACE_DAYLIGHT = new THREE.Color(0.93, 1.0, 1.0).multiplyScalar(3.1);
@@ -300,7 +326,8 @@ export function updateWaterOptics(scene, { beauty = false, camera = null } = {})
   waterUniforms.uWaterB.value.fromArray(water.b);
   waterUniforms.uWaterSun.value.set(SURFACE_DAYLIGHT.r, SURFACE_DAYLIGHT.g, SURFACE_DAYLIGHT.b)
     .multiplyScalar(DAYLIGHT_PHASE);
-  const spectrum = DAYLIGHT_SCATTER[scene.userData.waterType] || DAYLIGHT_SCATTER.shelf;
+  const depth = camera && camera.position.y < 0 ? -camera.position.y : 0;
+  const spectrum = daylightScatter(scene.userData.waterType, depth);
   waterUniforms.uDayScatter.value.fromArray(spectrum).multiply(waterUniforms.uWaterSun.value).multiplyScalar(0.5);
   waterUniforms.uWaterTime.value = performance.now() / 1000;
   waterUniforms.uWaterBeauty.value = beauty ? 1 : 0;

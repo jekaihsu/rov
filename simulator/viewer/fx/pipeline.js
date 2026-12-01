@@ -31,6 +31,25 @@ const ambientMetering = {
   maximum: EXPOSURE.maximum * 2,
   balance: 1
 };
+// Below the shelf thermocline the gain ceiling comes down so deep water is not lifted back to a bright
+// blue. Shallow scenes (under 16 m) keep the ceiling above.
+const DEEP_METER_START = 16;
+const DEEP_METER_END = 22;
+const frameMetering = {...ambientMetering};
+
+function meterBlend(edge0, edge1, value) {
+  const span = edge1 - edge0;
+  const t = Math.min(1, Math.max(0, span === 0 ? 0 : (value - edge0) / span));
+  return t * t * (3 - 2 * t);
+}
+
+function ambientMeterFor(camera) {
+  const depth = Math.max(0, -camera.position.y);
+  const mix = meterBlend(DEEP_METER_START, DEEP_METER_END, depth);
+  const deepCap = EXPOSURE.maximum * 1.65;
+  frameMetering.maximum = ambientMetering.maximum * (1 - mix) + deepCap * mix;
+  return frameMetering;
+}
 const pipelines = new WeakMap();
 const drawingSize = new THREE.Vector2();
 
@@ -89,7 +108,7 @@ function renderOptics(state, original, scene, camera) {
   if (!state.composer) buildComposer(state, renderer, scene, camera);
   // Above water the daylight camera model (fx/daylight.js) replaces the underwater metering.
   const daylight = camera.position.y > 0 ? scene.userData.daylightMetering : null;
-  state.exposurePass.metering = camera.position.y > 0 ? daylight : (lamps.length ? null : ambientMetering);
+  state.exposurePass.metering = camera.position.y > 0 ? daylight : (lamps.length ? null : ambientMeterFor(camera));
   state.gradePass.enabled = !!daylight;
   resizeComposer(state, renderer);
   state.renderPass.scene = scene;

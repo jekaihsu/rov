@@ -28,8 +28,29 @@ def forward_commands(viewer, host):
         host.close()
 
 
+# These two launches arm depth hold. Wait until that hold is actually flying, so a slow mesh load
+# cannot freeze the shutter on the still-locked pose.
+HOLD_KEYS = () if os.getenv('ROV_LOOKS_NO_HOLD') else ('hull_inspection', 'wreck_survey')
+
+
+def frame_ready(packet, key, seen):
+    # locked / keep_depth are static_once fields: later packets omit them when they have not changed.
+    if packet.get('type') != 'state':
+        return False
+    if 'locked' in packet:
+        seen['locked'] = bool(packet['locked'])
+    if 'keep_depth' in packet:
+        seen['keep_depth'] = bool(packet['keep_depth'])
+    if packet.get('t', 0) < 12:
+        return False
+    if key not in HOLD_KEYS:
+        return True
+    return seen['locked'] is False and seen['keep_depth'] is True
+
+
 def hold_frame(viewer, key):
-    """Forward the real host stream through the first snapshot at 12 s, then hold the shutter."""
+    """Forward the real host stream through the first settled snapshot, then hold the shutter."""
+    seen = {'locked': None, 'keep_depth': None}
     with connect(ws_base(), max_size=None) as host:
         commands = Thread(target=forward_commands, args=(viewer, host), daemon=True)
         commands.start()
@@ -42,7 +63,7 @@ def hold_frame(viewer, key):
             if packet['type'] == 'world':
                 selected = packet['scenario']['key'] == key and packet['scenario']['seed'] == 42
             viewer.send(message)
-            held = selected and packet['type'] == 'state' and packet['t'] >= 12
+            held = selected and frame_ready(packet, key, seen)
 
 
 def main():
@@ -64,15 +85,28 @@ def main():
                 page.goto(url, wait_until='domcontentloaded')
                 page.wait_for_function('key => window.__viewer?.W?.scenario?.key === key && !!window.__viewer.S',
                                        arg=key, timeout=timeout(90000))
-                page.wait_for_function('window.__viewer.S.t >= 12', timeout=timeout(90000))
+                if key in HOLD_KEYS:
+                    page.wait_for_function(
+                        '() => window.__viewer.S.t >= 12 && !window.__viewer.S.locked && window.__viewer.S.keep_depth',
+                        timeout=timeout(90000))
+                else:
+                    page.wait_for_function('window.__viewer.S.t >= 12', timeout=timeout(90000))
                 if key == 'open_water':
                     page.wait_for_function("!!window.__viewer.scene.getObjectByName('spool-station-boat')",
                                            timeout=timeout(90000))
                 if key == 'wreck_survey':
                     wreck_ready = "window.__viewer.scene.getObjectByName('WreckChenjiaoLOD')?.levels.length === 3"
                     page.wait_for_function(wreck_ready, timeout=timeout(90000))
+                page.evaluate('''() => new Promise((resolve) => {
+                  requestAnimationFrame(() => requestAnimationFrame(resolve));
+                })''')
                 state = page.evaluate('() => window.__viewer.S')
-                assert 12 <= state['t'] < 13, state['t']
+                assert state['t'] >= 12, state['t']
+                if key in HOLD_KEYS:
+                    assert state['t'] < 20, state['t']
+                    assert not state['locked'] and state['keep_depth']
+                else:
+                    assert state['t'] < 13, state['t']
                 assert state['rc']['right_switch'] == 0
                 page.screenshot(path=str(OUT / f'{key}-{tag}.jpg'), type='jpeg', quality=88, timeout=timeout(90000))
                 print(key, state['t'], state['pos'], state['euler'], flush=True)

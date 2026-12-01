@@ -84,7 +84,13 @@ class Scenario:
 
     # Preserve the seeded benthic layout when moving a launch point horizontally.
     habitat_origin: tuple | None = None
+    # Horizontal approach used by the assisted near-start. None uses start_pos. A launch that already
+    # sits beside the subject keeps the original surface approach so the near point stays in open water.
+    near_from: tuple | None = None
     start_pitch_deg: float = 0.0
+    # Arm depth hold on the spawn depth once the motors are free, and keep the launch attitude until the
+    # pilot moves heave, pitch or yaw. Presentation of the launch only: the depth loop itself is unchanged.
+    start_depth_hold: bool = False
 
     def summary(self) -> dict:
         from .aquaculture import layout
@@ -94,6 +100,7 @@ class Scenario:
                 "seabed_type": silt_seabed_type(self.biome, self.seabed_type),
                 "bnl_height_m": self.bnl_height_m, "bnl_mg_l": self.bnl_mg_l,
                 "water_type": water_type_for(self.biome, self.water_type, self.water),
+                **({"start_depth_hold": True} if self.start_depth_hold else {}),
                 **({"aquaculture": layout()[1]}
                    if is_pen_site(self.key) else {})}
 
@@ -233,7 +240,11 @@ def hull_inspection() -> Scenario:
     return Scenario(
         "hull_inspection", "船殼底部檢查", "80 m 貨輪吃水 8 m。從船底下穿過沿龍骨檢查，再繞到右舷。纜線可能卡在船底邊緣。",
         seabed_depth=sea, obstacles=hull, current=CurrentProfile(0.6, 0, 0.5, 10, 0.2, 20, TI_SHELTERED),
-        visibility_m=7.0, start_pos=(0, 0, 3),
+        visibility_m=7.0,
+        # Starboard midships, just outside the side plating: level enough to fill the frame with the
+        # shell, nose down so the bilge keel sits in the lower third. Depth hold keeps this pose.
+        start_pos=(49.0, 13.0, 5.6), start_heading_deg=270, start_pitch_deg=-12, start_depth_hold=True,
+        near_from=(0.0, 0.0, 3.0),
         spool_pos=(-5, 0, 0), tether_length=70.0,
         objectives=[Objective("checkpoint", f"船底 {i + 1}", p, radius=1.8) for i, p in enumerate(pts)])
 
@@ -263,7 +274,10 @@ def wreck_survey() -> Scenario:
         "wreck_survey", "沉船調查", "水深 30 m、能見度 4 m，繞沉船一圈拍攝四個面。碰到海床會揚起泥沙；注意桅桿。",
         seabed_depth=sea, obstacles=[wreck] + snag_features(wreck) + wreck_debris(25.0, 5.0, sea, yaw_deg=35.0),
         current=CurrentProfile(0.8, 200, 0.6, 210, 0.3, 220, TI_OFFSHORE),
-        visibility_m=4.0, start_pos=(0, 0, 3), start_heading_deg=11, start_pitch_deg=-22,
+        visibility_m=4.0,
+        # Off the starboard bow, at deck height, nose down so the stem crosses open water.
+        start_pos=(36.5, 19.5, 25.4), start_heading_deg=320, start_pitch_deg=-8, start_depth_hold=True,
+        near_from=(67.0, 20.5, 3.0),
         spool_pos=(-4, 0, 0), tether_length=80.0,
         seabed_type="silt", bnl_height_m=1.5, bnl_mg_l=1.0,      # provisional silted wreck site
         objectives=[Objective("checkpoint", n, p, radius=2.0) for n, p in zip(("艏", "左舷", "艉", "右舷"), pts)])

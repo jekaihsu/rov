@@ -7,9 +7,16 @@ from qysim.scenarios import aquaculture_pen, harbor_inspection, hull_inspection,
 
 class LaunchLayoutTest(unittest.TestCase):
     def test_inspections_launch_from_the_original_tether_layout(self):
-        for site, spool, length in ((hull_inspection(), (-5, 0, 0), 70), (wreck_survey(), (-4, 0, 0), 80)):
+        framed = (
+            (hull_inspection(), (-5, 0, 0), 70, (49.0, 13.0, 5.6), 270, -12),
+            (wreck_survey(), (-4, 0, 0), 80, (36.5, 19.5, 25.4), 320, -8),
+        )
+        for site, spool, length, pos, heading, pitch in framed:
             with self.subTest(site=site.key):
-                self.assertEqual(site.start_pos, (0, 0, 3))
+                self.assertEqual(site.start_pos, pos)
+                self.assertEqual(site.start_heading_deg, heading)
+                self.assertEqual(site.start_pitch_deg, pitch)
+                self.assertTrue(site.start_depth_hold)
                 self.assertEqual(site.spool_pos, spool)
                 self.assertEqual(site.tether_length, length)
 
