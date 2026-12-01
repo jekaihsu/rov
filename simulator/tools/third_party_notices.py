@@ -237,6 +237,8 @@ def collect_audio(report: Report) -> None:
 def collect_models(report: Report) -> None:
     assets = [
         ('worker.glb', 'CC0 1.0', 'https://quaternius.com/packs/animatedmen.html'),
+        ('crew/*.glb (derived from worker.glb)', 'CC0 1.0',
+         'https://quaternius.com/packs/animatedmen.html'),
         ('waternormals.jpg', 'MIT',
          'https://github.com/mrdoob/three.js/tree/r160/examples/textures'),
         ('Fish Kit models (models/fish/)', 'CC0 1.0',

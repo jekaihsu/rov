@@ -6,6 +6,8 @@
 //
 //   const lib = await Humanoid.load('models/worker.glb');
 //   const h = new Humanoid(lib, { shirt: 0xf26b1d, helmet: 0xffffff });
+// Named characters (crew/stage.js) use the same bones. Pass showVest / showHelmet when the GLB
+// already carries its own colors; omit them and pass vest / helmet colors for the shared worker.
 //   scene.add(h.root); h.play('Idle');
 //   each frame: h.update(dt, { pelvis:[0,-.3,0], bend:.6, handL:v3, handR:v3, head:[yaw,pitch] })
 import * as THREE from 'three';
@@ -110,18 +112,29 @@ export class Humanoid {
     return { scene: g.scene, animations: g.animations };
   }
 
-  constructor(lib, { height = 1.75, shirt = null, pants = null, skin = null, helmet = null, vest = null } = {}) {
+  constructor(lib, {
+    height = 1.75, shirt = null, pants = null, skin = null, helmet = null, vest = null,
+    hair = null, gloves = null, eyes = null, tape = null, vestTape = null,
+    showVest = null, showHelmet = null, animations = null,
+  } = {}) {
     this.root = new THREE.Group();
     this.model = SkeletonUtils.clone(lib.scene);
     this.model.scale.setScalar(height / MODEL_HEIGHT);
     this.root.add(this.model);
-    const tint = { Shirt: shirt, Pants: pants, Skin: skin, Vest: vest, Helmet: helmet };
-    const ppe = dressModel(this.model, tint, { vest: vest != null, helmet: helmet != null });
+    const tint = {
+      Shirt: shirt, Pants: pants, Skin: skin, Vest: vest, Helmet: helmet,
+      Hair: hair, Gloves: gloves, Eyes: eyes, Tape: tape, VestTape: vestTape,
+    };
+    const ppe = dressModel(this.model, tint, {
+      vest: showVest != null ? showVest : vest != null,
+      helmet: showHelmet != null ? showHelmet : helmet != null,
+    });
     const b = (this.b = {});
     this.model.traverse((o) => { if (o.isBone) b[o.name] = o; });
     this.mixer = new THREE.AnimationMixer(this.model);
     this.clips = {};
-    for (const c of lib.animations) this.clips[c.name.replace(/^.*Man_/, '')] = c;
+    const clips = animations || lib.animations || [];
+    for (const c of clips) this.clips[c.name.replace(/^.*Man_/, '')] = c.clone();
     this.action = null;
     this.rest = Object.values(b).map((o) => [o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]);
     this.unit = height / MODEL_HEIGHT;          // metres per model unit
