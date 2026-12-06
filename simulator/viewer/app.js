@@ -67,6 +67,7 @@ import {drawROVAttitude} from './attitude_indicator.js';
 import { installUnderwaterPipeline } from './fx/pipeline.js';
 import { applyUnderwaterLighting } from './underwater_lighting.js';
 import { SiltRenderer } from './fx/silt.js';
+import {installLampTint, REAL_LAMP_COLOR, REAL_GLOW_COLOR} from './fx/lamp_tint.js';
 import { createDaylight } from './fx/daylight.js';
 import { readReplay } from './replay_store.js';
 import { installDebrief } from './debrief/install.js';
@@ -153,7 +154,7 @@ let rotorOf = [];             // physics thruster index → rotor
 const leds = [], beams = [];
 // LED lamps: spotlights that light the scene, a visible beam (backscatter in the water) and a glow
 const beamMat = new THREE.ShaderMaterial({
-  uniforms: { uI: { value: 0 }, uColor: { value: new THREE.Color(0xfff2dc) } },
+  uniforms: { uI: { value: 0 }, uColor: { value: new THREE.Color(REAL_LAMP_COLOR) } },
   vertexShader: `varying float vT; varying vec3 vN; varying vec3 vV;
     void main() { vT = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0);
       vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
@@ -171,7 +172,7 @@ const glowTex = (() => {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
 })();
 for (const x of [0.12, -0.12]) {
-  const l = new THREE.SpotLight(0xfff2dc, 0, 22, BEAM_HALF, 0.55, 1.3);
+  const l = new THREE.SpotLight(REAL_LAMP_COLOR, 0, 22, BEAM_HALF, 0.55, 1.3);
   l.position.set(x, -0.02, noseZ); l.target.position.set(x * 3, -0.4, 6);
   lightRig.add(l); lightRig.add(l.target); leds.push(l);
   // cone with its apex at the lamp, opening along the lamp's aim
@@ -180,7 +181,10 @@ for (const x of [0.12, -0.12]) {
   const cone = new THREE.Mesh(geo, beamMat);
   cone.userData.legacyBeam = true;  // fx/water_optics.js draws the scattered beam itself in the optics tiers
   cone.renderOrder = 5; cone.frustumCulled = false; cone.visible = false;
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff4e6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, color: REAL_GLOW_COLOR, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }));
   glow.scale.setScalar(0.35); glow.visible = false;
   lightRig.add(cone, glow);
   beams.push({ l, cone, glow });
@@ -193,6 +197,7 @@ function aimBeams() {
   }
 }
 aimBeams();
+installLampTint({lights: leds, beamMaterial: beamMat, beams});
 
 // top-view marker: arrow on the ROV pointing along the nose (scaled with view height)
 const topMark = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, .9), new THREE.Vector2(.5, -.5), new THREE.Vector2(0, -.2), new THREE.Vector2(-.5, -.5)])),
