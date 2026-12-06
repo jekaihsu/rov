@@ -101,12 +101,17 @@ export function createDevices(database, custom) {
 function maskRestingAxes(pad, snapshot, offRest) {
   const key = pad.index;
   if (!offRest.has(key) || offRest.get(key).id !== pad.id) {
-    const axes = snapshot.axes.map(function offCentre(value, index) {
-      return Math.abs(value) > 0.5 ? index : -1;
-    }).filter(function kept(index) {
-      return index >= 0;
+    const axes = new Set();
+    snapshot.axes.forEach(function offCentre(value, index) {
+      if (Math.abs(value) > 0.5) axes.add(index);
     });
     offRest.set(key, { id: pad.id, axes });
   }
-  for (const index of offRest.get(key).axes) snapshot.axes[index] = 0;
+  snapshot.rawAxes = [...snapshot.axes];
+  const masked = offRest.get(key).axes;
+  for (const index of [...masked]) {
+    // An axis that comes back to centre is a real stick; until then it does not drive anything.
+    if (Math.abs(snapshot.axes[index]) < 0.15) masked.delete(index);
+    else snapshot.axes[index] = 0;
+  }
 }

@@ -194,4 +194,8 @@ test('unmapped raw pad never flies on an axis that rests off centre', () => {
   assert.deepEqual(devices.poll().snapshot.axes, [0, 0, 0, 0]);
   pad.axes = [0.6, 0, 1, 0];
   assert.deepEqual(devices.poll().snapshot.axes, [0.6, 0, 0, 0]);
+  pad.axes = [0, 0, 0, 0];
+  devices.poll();
+  pad.axes = [0, 0, 0.7, 0];
+  assert.deepEqual(devices.poll().snapshot.axes, [0, 0, 0.7, 0]);
 });
