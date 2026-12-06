@@ -149,7 +149,8 @@ try {
   throw error;
 }
 setLoading(0.35, STRINGS.loading.scene);
-const stage = new URLSearchParams(location.search).has('safe') ? staticStage() : createStage(menu, { quality: choice.quality });
+const safeStage = new URLSearchParams(location.search).has('safe');
+const stage = safeStage ? staticStage() : createStage(menu, { quality: choice.quality });
 // The game-rendered site picture that covers the stage while it switches site (big_picture.js).
 const backdrop = createBackdrop(menu, shade);
 // Player-facing YX fleet names come from fleet_names.js; ?assets=generic keeps the name of the art variant

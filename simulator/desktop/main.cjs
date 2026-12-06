@@ -87,7 +87,24 @@ app.whenReady().then(async()=>{
     `--rov-edition=${edition}`,
     `--rov-product=${encodeURIComponent(productName())}`,
   ];
-  window=new BrowserWindow({width:Math.min(1440,workArea.width),height:Math.min(900,workArea.height),minWidth:Math.min(900,workArea.width),minHeight:Math.min(600,workArea.height),show:!process.env.ROV_DESKTOP_SMOKE,backgroundColor:'#081722',autoHideMenuBar:true,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:!process.env.ROV_DESKTOP_SMOKE,additionalArguments:launchArguments,preload:path.join(__dirname,'preload.cjs')}});
+  const smoke = Boolean(process.env.ROV_DESKTOP_SMOKE);
+  window = new BrowserWindow({
+    width: Math.min(1440, workArea.width),
+    height: Math.min(900, workArea.height),
+    minWidth: Math.min(900, workArea.width),
+    minHeight: Math.min(600, workArea.height),
+    show: !smoke,
+    backgroundColor: '#081722',
+    autoHideMenuBar: true,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: !smoke,
+      additionalArguments: launchArguments,
+      preload: path.join(__dirname, 'preload.cjs'),
+    },
+  });
   const nativeMenu = Menu.getApplicationMenu() || new Menu();
   nativeMenu.append(new MenuItem({ label: productName(), submenu: [
     { label: strings.safe, click: () => restart(true) },
@@ -323,7 +340,9 @@ app.whenReady().then(async()=>{
   // The launch menu decides the cinematic per dive (下水動畫 setting and the briefing switch); a ?nointro here would
   // turn it, and the pre-dive procedure, off for every desktop dive.
   try {
-    await window.loadURL(`http://127.0.0.1:${http}/?ws=${encodeURIComponent(`ws://127.0.0.1:${ws}`)}&model=${preferredModel}&quality=${preferredQuality}${recoveryQuery}`);
+    const wsAddress = encodeURIComponent(`ws://127.0.0.1:${ws}`);
+    const query = `?ws=${wsAddress}&model=${preferredModel}&quality=${preferredQuality}${recoveryQuery}`;
+    await window.loadURL(`http://127.0.0.1:${http}/${query}`);
   } catch {
     await failed('timeout');
     return;
