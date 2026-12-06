@@ -150,7 +150,7 @@ export function installColdOpen({
   let speaking = null;
   let ended = false;
   let lampsSet = false;
-  let unlockedOnce = false;
+  let handedOver = false;
   let cineMode = false;
   let cutAt = -Infinity;
   let hintSignature = '';
@@ -307,7 +307,7 @@ export function installColdOpen({
   // not move; the one hint then says how to unlock, with the player's own control.
   function relockHint(next) {
     const flying = ['approach', 'payoff', 'transit', 'incident'].includes(next.beat);
-    return flying && unlockedOnce && state?.locked ? 'unlock' : null;
+    return flying && handedOver && state?.locked ? 'unlock' : null;
   }
   const tensionMeter = createTensionMeter(tension, STRINGS.tension, TIMING.pullTension);
   // Mid-job state at the handover; asserted until the server echoes it once, then left to the player.
@@ -319,10 +319,12 @@ export function installColdOpen({
       else rc.right_switch = 2;
     }
     // Until the handover the cutscene owns the controls (a failsafe relock is undone); afterwards the player does.
+    // The player owns them only once a flying beat has seen the vehicle unlocked: a failsafe lock taken during the
+    // cutscene stays latched until the server sees a locked packet, which can land after the beat has moved on.
     const cutscene = !view || ['black', 'establish', 'handover'].includes(view.beat);
-    if (unlockedOnce && !cutscene) return;
+    if (handedOver) return;
     if (!s.locked && s.keep_depth) {
-      unlockedOnce = true;
+      handedOver = !cutscene;
       return;
     }
     rc.keep_depth = 1;
