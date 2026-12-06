@@ -472,6 +472,7 @@ export function installInput({ blocked, camera, tick, preferred, gain, setMode, 
     feedback,
     hudState,
     registerActions,
+    padSnapshot: () => frame.snapshot,
     observeController(listener) {
       connectionObserver = listener;
     },
