@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "Hold position without bottom lock",
+  "holdWithoutLockHelp": "Hold position through a loss of bottom lock, so a first flight stays still. Turn it off to go back to manual thrust; the vehicle then drifts with the current."
+}

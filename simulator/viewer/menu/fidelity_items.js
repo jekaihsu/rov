@@ -3,6 +3,7 @@
 // its module here with a side-effect import; nothing else in the menu needs to change. The core items
 // (assist, profile, video delay, view, gimbal, third person, HUD) are registered by fidelity.js itself.
 import '../procedure/fidelity_item.js';
+import '../flight/hold_without_lock.js';
 import '../hud/sensor_view.js';
 import '../tether_reel.js';
 import '../fx/silt.js';

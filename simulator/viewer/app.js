@@ -20,6 +20,7 @@ import { pilotReadings, showsTruth, formatKnots } from './hud/sensor_view.js';
 import {installTetherReel} from './tether_reel.js';
 import {thrusterLabel} from './hud/thruster_names.js';
 import {installStartPresentation} from './start_presentation.js';
+import './flight/hold_without_lock.js';
 import {installSpawnHold, installSpawnLoadPause, primeSpawnHold} from './spawn_hold.js';
 import {objectiveFade, objectiveNearFade} from './hud/objective_fade.js';
 import {installFlightFeedback} from './story/flight_feedback.js';

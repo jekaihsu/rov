@@ -96,6 +96,8 @@ test("legacy RC omits auxiliary fields until an assist object is advertised", ()
   }
   assert.deepEqual(assistFields({ assist: {} }, controls), controls);
   assert.deepEqual(assistFields({ assist: { level: 1 } }, controls), controls);
+  assert.deepEqual(assistFields({ assist: {} }, { ...controls, hold_lost: 1 }), { ...controls, hold_lost: 1 });
+  assert.deepEqual(assistFields({ assist: {} }, { ...controls, hold_lost: 0 }), controls);
 });
 test("HUD consumes semantic directions without polling a device", () => {
   Object.defineProperty(globalThis, "navigator", {

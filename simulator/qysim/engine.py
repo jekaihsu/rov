@@ -158,6 +158,8 @@ class Simulator:
         self.input_latched = False
         self.control_generation = getattr(self, "control_generation", 0) + 1
         self.remote_control = False
+        # Training station-keep without Doppler bottom lock. Omitted RC packets leave this off.
+        self.hold_lost = False
         self.operation_mode = "ROV_USA"
         self.shaping = Shaping()
         self.camera = CameraState()
@@ -351,9 +353,12 @@ class Simulator:
 
         heading = None
         assist = 0 if self.remote_control else rc.assist
+        # Remote control, the failsafe and an active route own the sticks. The training hold stays out.
+        station_ok = bool(self.hold_lost) and not self.remote_control
         failsafe = self.link.failsafe_command(self)
         if failsafe is not None:
             locked, mode, assist, keep_depth = False, "A", 0, True
+            station_ok = False
             pilot = {k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
             pilot["heave"] = failsafe["heave"]
             if failsafe["depth"] is not None:
@@ -365,6 +370,7 @@ class Simulator:
                 out = self.nav.step(dt, measured.pos, measured.yaw, measured.vel_world, pilot, v.p.vmax[0])
             if out is not None:
                 assist = 0
+                station_ok = False
                 pilot = {**{k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}, **out.cmd}
                 heading = out.heading
                 if out.depth is not None:
@@ -388,7 +394,8 @@ class Simulator:
         if measured is not None:
             dvl_valid = measured.dvl_valid
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured,
+                                     hold_lost=station_ok) * self.health
         thr = self.power.apply(self, thr, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity())
         n_events = len(self.world.events)
@@ -1125,6 +1132,12 @@ class Simulator:
         profile = msg.get("profile", default_profile)
         valid_profile = isinstance(profile, str) and profile in ("cine", "normal", "sport")
         self.rc_physical.profile = profile if valid_profile else "normal"
+        # Complete packets that omit the field keep today's loss-of-lock fallback.
+        # Partial USB and bridge packets keep the value already selected.
+        if "hold_lost" in msg:
+            self.hold_lost = bool(int(msg["hold_lost"]))
+        elif not partial:
+            self.hold_lost = False
         for k, val in msg.items():
             if k in ("left_ud", "left_lr", "right_ud", "right_lr", "left_wave", "right_wave"):
                 self.rc_physical.set_channel(k, val)

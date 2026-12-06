@@ -745,7 +745,7 @@ class SimHost:
                     values["rc_lock"] = 1
             # Assistance metadata is packet-scoped, not a button edge.
             # Keep it even when unchanged buttons were removed above.
-            for key in ("assist", "profile"):
+            for key in ("assist", "profile", "hold_lost"):
                 if key in msg.get("rc", {}):
                     values[key] = msg["rc"][key]
             sim.apply_viewer_rc(values, partial=controller_bridge)

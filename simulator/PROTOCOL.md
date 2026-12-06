@@ -439,6 +439,16 @@ capture a position. Any translation stick outside that threshold releases it.
 The simulator currently assumes bottom lock only at 0.1–100 m bottom altitude
 with finite ground velocity. Outside this window assistance falls back to manual,
 clears history, and reacquires only when the simulated lock is valid again.
+Optional RC field `hold_lost` (`0` or `1`) is the training exception. Omitted on a
+complete packet, or `0`, keeps that fallback. `1` keeps velocity and position
+assistance through the loss, and a released manual stick (`assist` 0) holds
+position as well, so a first flight can stay still. While bottom lock is lost,
+or while that option is holding a manual release, the position loop reads
+simulator truth instead of the frozen dead-reckoning estimate. Remote control,
+an active navigation command and the failsafe ignore it. A partial USB or bridge
+packet leaves the previous value. Clients send it as a finite number, and only
+when `state.assist` is an object. `state.assist.hold_lost` is present and true
+only while the option is in effect.
 This common simulated window is provisional: it is not a calibrated model of
 any vehicle's sensor, bottom material, DVL drift, or hardware loss-of-lock policy.
 That window is the ideal-sensor path. With the default realistic sensor layer the lock
@@ -512,7 +522,8 @@ Existing fields keep their meaning: `pos`, `q`, `euler`, `vel`, `speed_kn`, `cur
 `current_kn` remain physics truth (they drive rendering and replay). The viewer's real fidelity preset
 shows `state.sensors` instead of them; the `truthTelemetry` fidelity item (exceeds the real vehicle, on in
 `assisted`) restores the truth presentation. Position and velocity assistance require DVL bottom lock:
-while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window.
+while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window,
+unless the RC packet sets `hold_lost` to `1` (see "Optional flight assistance").
 
 SDK telemetry with the realistic layer (shapes unchanged): `Depth`, `Compass`, attitude `Yaw`, the
 50 Hz quaternion and depth, the 10 Hz velocity, latitude/longitude and yaw, and `get_rov_data` /

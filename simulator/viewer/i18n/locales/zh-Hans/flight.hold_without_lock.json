@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "失锁仍定点",
+  "holdWithoutLockHelp": "DVL 失去底锁时仍保持位置，让第一次飞行停在原地。关闭后回到手动推力，载具会随流漂移。"
+}

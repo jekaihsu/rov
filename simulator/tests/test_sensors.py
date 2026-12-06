@@ -316,6 +316,52 @@ class SensorModelTests(unittest.TestCase):
         self.assertGreater(drift, 0.3)
         self.assertLess(drift, 1.0)
 
+    def test_training_hold_keeps_station_after_bottom_lock_is_lost(self):
+        sim = Simulator("jacket_inspection", 3)
+        calm(sim)
+        for layer in ("surface_kn", "mid_kn", "bottom_kn"):
+            setattr(sim.world.current, layer, 0.5)
+        relocate(sim, [0.0, -8.0, 26.0])
+        hover(sim)
+        sim.apply_viewer_rc({"assist": 2, "rc_lock": 0, "hold_lost": 1, "keep_depth": 1})
+        for _ in range(400):
+            sim.step()
+        self.assertEqual(sim.viewer_state()["sensors"]["dvl"]["status"], "locked")
+        sim.sensors.set_fault("dvl", 1.0)
+        for _ in range(200):
+            sim.step()
+        self.assertEqual(sim.viewer_state()["sensors"]["dvl"]["status"], "lost")
+        self.assertEqual(sim.viewer_state()["assist"]["level"], 2)
+        anchor = sim.vehicle.s.pos.copy()
+        for _ in range(300):
+            sim.step()
+        drift = float(np.linalg.norm(sim.vehicle.s.pos[:2] - anchor[:2]))
+        self.assertLess(drift, 0.2)
+        self.assertTrue(sim.viewer_state()["assist"]["holding"])
+        self.assertTrue(sim.viewer_state()["assist"]["hold_lost"])
+
+    def test_real_mode_hold_keeps_the_first_flight_still(self):
+        def coast(hold):
+            sim = Simulator("open_water", 4)
+            origin = sim.vehicle.s.pos.copy()
+            packet = {"rc_lock": 0, "assist": 0}
+            if hold:
+                packet["hold_lost"] = 1
+            sim.apply_viewer_rc(packet)
+            for _ in range(800):
+                sim.step()
+            drift = float(np.linalg.norm(sim.vehicle.s.pos[:2] - origin[:2]))
+            return drift, sim
+
+        held, sim = coast(True)
+        drifted, _ = coast(False)
+        self.assertLess(held, 0.45)
+        self.assertGreater(drifted, held + 0.3)
+        state = sim.viewer_state()
+        self.assertEqual(state["assist"]["level"], 0)
+        self.assertTrue(state["assist"]["holding"])
+        self.assertTrue(state["assist"]["hold_lost"])
+
     def test_dvl_reacquire_needs_a_climb_after_too_low(self):
         sim = Simulator("open_water", 3)
         calm(sim)

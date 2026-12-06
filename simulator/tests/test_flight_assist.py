@@ -291,3 +291,47 @@ class TestFlightAssist(unittest.TestCase):
             v.step(.01, motors)
         self.assertLess(np.linalg.norm(v.s.pos - origin), .15)
         self.assertTrue(c.assist_state()['holding'])
+
+    def test_training_hold_keeps_a_released_stick_still_without_bottom_lock(self):
+        def coast(hold):
+            vehicle = Vehicle()
+            vehicle.s.pos[2] = 5
+            origin = vehicle.s.pos.copy()
+            vehicle.current_ned = np.array([.25, 0, 0])
+            controller = FlightController(vehicle)
+            for _ in range(600):
+                motors = controller.update(
+                    .01, {}, 'A', False, True, assist=0, dvl_valid=False, hold_lost=hold)
+                vehicle.step(.01, motors)
+            drift = float(np.linalg.norm(vehicle.s.pos[:2] - origin[:2]))
+            return drift, controller
+
+        held, controller = coast(True)
+        drifted, plain = coast(False)
+        self.assertLess(held, .2)
+        self.assertGreater(drifted, held + .4)
+        self.assertTrue(controller.assist_state()['holding'])
+        self.assertTrue(controller.assist_state()['hold_lost'])
+        self.assertEqual(controller.assist_state()['level'], 0)
+        self.assertFalse(plain.assist_state()['holding'])
+        self.assertNotIn('hold_lost', plain.assist_state())
+        controller.update(.01, {'surge': .8}, 'A', False, True, assist=0, dvl_valid=False, hold_lost=True)
+        self.assertFalse(controller.assist_state()['holding'])
+        self.assertGreater(controller.last_wrench[0], .2)
+
+    def test_hold_lost_packet_is_optional_and_survives_a_partial_update(self):
+        from qysim.engine import Simulator
+        from qysim.server import SimHost
+
+        host = SimHost(Simulator())
+        host.handle_viewer({'type': 'rc', 'rc': {'hold_lost': 1, 'assist': 0, 'rc_lock': 0}})
+        self.assertTrue(host.sim.hold_lost)
+        host.handle_viewer({'type': 'rc', 'rc': {'right_ud': 1500}})
+        self.assertFalse(host.sim.hold_lost)
+        host.handle_viewer({'type': 'rc', 'rc': {'hold_lost': 1, 'right_ud': 1500}})
+        host.handle_viewer({'type': 'rc', 'rc': {'right_ud': 1600}}, controller_bridge=True)
+        self.assertTrue(host.sim.hold_lost)
+        host.sim._sdk_QYRovControllerManage__set_remote_control_status('ON')
+        host.sim.step()
+        self.assertNotIn('hold_lost', host.sim.controller.assist_state())
+        self.assertEqual(host.sim.controller.assist_state()['level'], 0)
