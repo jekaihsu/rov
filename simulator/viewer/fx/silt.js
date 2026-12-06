@@ -7,6 +7,7 @@
 // are then only used by the legacy look. The silt puff sprites are made exposure-neutral there.
 import * as THREE from 'three';
 import {registerFidelityItem, getFidelity} from '../fidelity.js';
+import {presentedLampColour} from './lamp_amber.js';
 import {addMediumContributor} from './water_optics.js';
 import {lampBackscatter, presentedVisibility, siltExtinction, siltOpticsAt, SILT_OPTICS} from './silt_field.js';
 
@@ -17,7 +18,6 @@ const STRINGS = {
   siltVisibilityFloorHelp: '輔助：揚沙最濃時仍保留基本能見度的 25%。真機揚沙可完全看不見。'
 };
 const MAX_PUFFS = 64;
-const LAMP_COLOUR = new THREE.Color(0xfff2dc);
 const SILT_COLOUR = new THREE.Color('#3b3a26');
 const SPRITE_DAY_COLOUR = new THREE.Color('#8c8466');
 const LAMP_HALF_ANGLE_COS = Math.cos(0.5);
@@ -102,6 +102,7 @@ export class SiltRenderer {
     this.visibilityM = 12;
     this.seabed = 30;
     this._colour = new THREE.Color();
+    this._lampColour = new THREE.Color();
     this._lamp = new THREE.Vector3();
     this._lampDir = new THREE.Vector3();
     this._point = new THREE.Vector3();
@@ -141,6 +142,8 @@ export class SiltRenderer {
    * `real` selects the physical exponential fog; otherwise the caller's display fog distances are used.
    */
   update({camera, state, world, waterColour, real, displayFar, lampLevel = 0, rov}) {
+    // Lamp scatter follows the amber training tint; off keeps the warm white the lamps are built with.
+    this._lampColour.setHex(presentedLampColour());
     const scene = this.scene;
     const environment = state?.environment;
     const modern = !!environment?.turbidity;
@@ -170,7 +173,7 @@ export class SiltRenderer {
     waterColour.lerp(SILT_COLOUR, Math.min(0.7, share * 0.7));
     if (this.optics.veil > 0) {
       // Footage of real silt-outs stays dark brown-green with lamps on: the veil lifts the fog only partly.
-      this._colour.copy(LAMP_COLOUR).multiplyScalar(0.45);
+      this._colour.copy(this._lampColour).multiplyScalar(0.45);
       waterColour.lerp(this._colour, this.optics.veil * 0.35);
     }
     scene.background.copy(waterColour);
@@ -226,9 +229,9 @@ export class SiltRenderer {
       if (alpha < 0.01) continue;
       const lamp = this._lampLight(point, lampLevel, k * peak);
       this._colour.copy(SPRITE_DAY_COLOUR).multiplyScalar(ambient).lerp(waterColour, 0.35);
-      this._colour.r += LAMP_COLOUR.r * lamp;
-      this._colour.g += LAMP_COLOUR.g * lamp;
-      this._colour.b += LAMP_COLOUR.b * lamp;
+      this._colour.r += this._lampColour.r * lamp;
+      this._colour.g += this._lampColour.g * lamp;
+      this._colour.b += this._lampColour.b * lamp;
       // Same exponential extinction as the scene fog: far puffs fade into the water colour.
       this._colour.lerp(waterColour, 1 - Math.exp(-attenuation * distance));
       centre.set([point.x, point.y, point.z], count * 3);

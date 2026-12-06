@@ -3,6 +3,7 @@
 // lamp glow used for the surface function check. All effects are plain three.js objects added to the scene by
 // the caller; update(dt) advances them and dispose() frees their GPU resources.
 import * as THREE from 'three';
+import {installLampTint} from './fx/lamp_amber.js';
 
 const RING_COUNT = 6;
 const GRAVITY = -9.81;
@@ -117,6 +118,12 @@ export class IntroEffects {
     }
     this.lampLight = new THREE.PointLight(0xfff2dc, 0, 6, 1.6);
     this.group.add(this.lampLight);
+    this.releaseLampTint = installLampTint({
+      lights: [this.lampLight],
+      beams: this.lamps.map(function beam(sprite) {
+        return {glow: sprite};
+      }),
+    });
     this._velocity = new THREE.Vector3();
     this._point = new THREE.Vector3();
   }
@@ -207,6 +214,7 @@ export class IntroEffects {
   }
 
   dispose() {
+    this.releaseLampTint?.();
     this.group.traverse(function free(o) {
       if (o.geometry) o.geometry.dispose();
       if (o.material) o.material.dispose();

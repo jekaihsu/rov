@@ -13,6 +13,7 @@
 // Vehicle frame of the viewer model: +z forward, +x port, +y up (three = (-east, -down, north)).
 import * as THREE from 'three';
 import {installAudio} from '../audio/engine.js';
+import {installLampTint} from '../fx/lamp_amber.js';
 import {deckShot} from './deck_flow.js';
 import { localize } from '../i18n/index.js';
 
@@ -114,6 +115,7 @@ export function createDeckStage({getIntro, rov, getRotors}) {
   let motor = null;
   let frame = 0;
   let last = 0;
+  let releaseLampTint = function release() {};
   const camera = {pivot: V(0, 0, 0), azimuth: .9, elevation: .45, distance: 2.2, ready: false};
   const shotPos = V(0, 0, 0);
   const shotLook = V(0, 0, 0);
@@ -150,6 +152,8 @@ export function createDeckStage({getIntro, rov, getRotors}) {
       cone.position.copy(point);
       lampGroup.add(lamp, lamp.target, halo, cone);
     }
+    releaseLampTint();
+    releaseLampTint = installLampTint({root: lampGroup});
   }
 
   /** Vehicle-frame position of thruster ``index``: the model's rotor node, or the intro's estimate. */
