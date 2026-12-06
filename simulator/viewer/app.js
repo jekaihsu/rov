@@ -56,6 +56,7 @@ import {prologueControlsBlocked} from './story/prologue.js';
 import {installCampaign} from './story/campaign.js';
 import {installColdOpen} from './story/cold_open.js';
 import {installTrainingSession} from './training/session.js';
+import {holdWithoutLockField} from './training/hold_without_lock.js';
 import {installChapterCards} from './brand/chapter_card.js';
 import {installMissionPanel} from './mission_panel.js';
 import {installCollectionPanel} from './collection_panel.js';
@@ -720,7 +721,7 @@ function rcMessage() {
   const m = {};
   for (const c of CH) m[c] = cockpit.armMode ? 1500 : Math.round(1500 + 500 * out[c]);
   m.rc_lock = rc.rc_lock; m.keep_depth = rc.keep_depth; m.left_switch = rc.left_switch; m.right_switch = rc.right_switch;
-  Object.assign(m, assistFields(S, rc));
+  Object.assign(m, assistFields(S, rc), holdWithoutLockField(S));
   m.photo = 0; m.record = collectionOpen?0:hold.record.size ? 1 : 0;
   if(collectionOpen){CH.forEach(c=>m[c]=1500);m.rc_lock=1;}
   return m;

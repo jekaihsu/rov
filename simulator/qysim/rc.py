@@ -107,3 +107,22 @@ def pilot_command(rc: RCState, operation_mode: str, shaping: Shaping) -> dict:
 
 def ctrl_mode(rc: RCState) -> str:
     return CTRL_MODES[max(0, min(2, int(rc.left_switch)))]
+
+
+def optional_flag(value):
+    """Parse an optional 0/1 RC flag. None means the value cannot be used."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    return None
+
+
+def next_hold_flag(current: bool, message: dict, partial: bool) -> bool:
+    """Resolve optional ``hold_without_dvl``. A full packet that omits it stays off."""
+    if "hold_without_dvl" not in message:
+        return bool(current) if partial else False
+    parsed = optional_flag(message["hold_without_dvl"])
+    if parsed is None:
+        return bool(current) if partial else False
+    return parsed

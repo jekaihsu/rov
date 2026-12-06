@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "無底鎖仍定點",
+  "holdWithoutLockHelp": "訓練選項。解鎖後、移動前會停在原地；DVL 沒有底鎖時也保持位置。關閉後，失去底鎖會隨流漂移。"
+}

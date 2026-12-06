@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "Hold without bottom lock",
+  "holdWithoutLockHelp": "Training option. Stays put after unlock until you move, and keeps position when the Doppler velocity log has no bottom lock. Turn it off to drift when the lock is lost."
+}

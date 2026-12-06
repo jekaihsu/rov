@@ -190,6 +190,8 @@ The viewer takes both from its fidelity profile (`viewer/fidelity.js`): the `rea
 the default for internal training builds and the acceptance baseline, sends `assist:0`
 (manual, stick is thrust) with `profile:"normal"`; only the optional `assisted` preset defaults to
 `assist:2`. Clients MUST omit both fields unless the received `state.assist` is an object.
+The same gate applies to optional `hold_without_dvl` (`0` or `1`). Omitted means `0`. The `real`
+and `assisted` presets both send `1`.
 A host with flight assistance never rejects a packet because of these two fields: an `assist` that
 is not 0, 1 or 2, or a `profile` that is not one of the three strings (including non-string values),
 falls back to `0` / `"normal"` and the rest of the packet is applied. All other RC values must
@@ -439,6 +441,12 @@ capture a position. Any translation stick outside that threshold releases it.
 The simulator currently assumes bottom lock only at 0.1–100 m bottom altitude
 with finite ground velocity. Outside this window assistance falls back to manual,
 clears history, and reacquires only when the simulated lock is valid again.
+Optional `hold_without_dvl: 1` is a training hold and does not reject the packet when missing or
+unusable. While it is on, centred sticks keep the vehicle still until a translation stick moves,
+including while the motors are locked and before bottom lock exists. After the pilot flies, position
+and velocity assistance keep working with no bottom lock: that loop then uses true position and
+ground velocity, and `state.assist` may include `"hold_without_dvl": true`. `0` restores the
+loss-of-lock fallback to manual thrust. Remote control, failsafe and navigation do not use the hold.
 This common simulated window is provisional: it is not a calibrated model of
 any vehicle's sensor, bottom material, DVL drift, or hardware loss-of-lock policy.
 That window is the ideal-sensor path. With the default realistic sensor layer the lock
@@ -511,8 +519,9 @@ faults [kind]           active instructor sensor faults
 Existing fields keep their meaning: `pos`, `q`, `euler`, `vel`, `speed_kn`, `current_here` and
 `current_kn` remain physics truth (they drive rendering and replay). The viewer's real fidelity preset
 shows `state.sensors` instead of them; the `truthTelemetry` fidelity item (exceeds the real vehicle, on in
-`assisted`) restores the truth presentation. Position and velocity assistance require DVL bottom lock:
-while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window.
+`assisted`) restores the truth presentation. Position and velocity assistance require DVL bottom lock unless `hold_without_dvl` is `1`:
+while `dvl.status` is `lost` and the training hold is off, the controller falls back to manual
+exactly as with the old window.
 
 SDK telemetry with the realistic layer (shapes unchanged): `Depth`, `Compass`, attitude `Yaw`, the
 50 Hz quaternion and depth, the 10 Hz velocity, latitude/longitude and yaw, and `get_rov_data` /

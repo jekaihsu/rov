@@ -56,6 +56,9 @@ export function assistPill(state, requested) {
   const reported = state?.assist;
   if (level === 0) {
     if (reported?.level > 0 && !state.locked) return result(STRINGS.levels[0], STRINGS.manualOverride, 'pending');
+    if (reported?.hold_without_dvl && reported.holding && !state.locked) {
+      return result(STRINGS.levels[0], STRINGS.holding, 'ok');
+    }
     return result(STRINGS.levels[0]);
   }
   const text = `${STRINGS.levels[level]} · ${profile}`;

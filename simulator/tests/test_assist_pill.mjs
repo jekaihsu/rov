@@ -62,6 +62,17 @@ test("an inactive assist names the DVL reason in player words", () => {
   assert.equal(assistPill(locked, hold).status, "未生效");
 });
 
+test("the training hold says it is holding while manual sticks stay centred", () => {
+  const manual = { level: 0, profile: "normal" };
+  const held = assistPill({
+    locked: false,
+    assist: serverAssist(0, { holding: true, hold_without_dvl: true }),
+  }, manual);
+  assert.equal(held.text, "手動");
+  assert.equal(held.status, "定點中");
+  assert.equal(held.tone, "ok");
+});
+
 test("manual shows no profile and no status in the real preset", () => {
   const manual = { level: 0, profile: "normal" };
   assert.deepEqual(assistPill({ locked: true, assist: serverAssist(0) }, manual), {

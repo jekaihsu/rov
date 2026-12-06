@@ -22,7 +22,7 @@ from . import scenarios as sc_mod
 from .controller import FlightController
 from .navigation import GeoFrame, Navigator, wrap_pi
 from .physics import KNOT, THRUSTERS, Vehicle, q_from_euler, q_matrix, q_rot
-from .rc import OPERATION_MODES, RCState, Shaping, ctrl_mode, pilot_command
+from .rc import OPERATION_MODES, RCState, Shaping, ctrl_mode, next_hold_flag, pilot_command
 from .tether import GLAND_BODY, Tether, TetherParams
 from .tether_ops import TetherOperations
 from .flow import FlowAccelerometer
@@ -242,6 +242,28 @@ class Simulator:
         state.pos[:] = np.asarray(self.scenario.start_pos, float)
         state.vel[:] = 0.0
 
+    def _pose_before_drift(self, locked: bool, hold_without_dvl: bool):
+        """Pose to restore while motors are locked and the pilot has not flown yet.
+
+        A framed launch already pins itself. This covers every other first flight so passive
+        buoyancy and current do not walk the vehicle away before the sticks move.
+        """
+        if not locked or not hold_without_dvl or self.controller.training_flown:
+            return None
+        if getattr(self.scenario, "start_depth_hold", False) and not self._spawn_framing_released:
+            return None
+        state = self.vehicle.s
+        return (state.pos.copy(), state.q.copy())
+
+    def _restore_pinned_pose(self, pose) -> None:
+        if pose is None:
+            return
+        state = self.vehicle.s
+        state.pos[:] = pose[0]
+        state.q[:] = pose[1]
+        state.vel[:] = 0.0
+        state.omega[:] = 0.0
+
     def _prewrap(self, cfg: dict) -> None:
         """Lay the cable around a pile: spool -> helix (~``turns``) -> ROV, ending on the ROV's side
         of the pile so the last run never passes through it."""
@@ -351,9 +373,11 @@ class Simulator:
 
         heading = None
         assist = 0 if self.remote_control else rc.assist
+        hold_without_dvl = False if self.remote_control else bool(getattr(rc, "hold_without_dvl", False))
         failsafe = self.link.failsafe_command(self)
         if failsafe is not None:
             locked, mode, assist, keep_depth = False, "A", 0, True
+            hold_without_dvl = False
             pilot = {k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
             pilot["heave"] = failsafe["heave"]
             if failsafe["depth"] is not None:
@@ -365,6 +389,7 @@ class Simulator:
                 out = self.nav.step(dt, measured.pos, measured.yaw, measured.vel_world, pilot, v.p.vmax[0])
             if out is not None:
                 assist = 0
+                hold_without_dvl = False
                 pilot = {**{k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}, **out.cmd}
                 heading = out.heading
                 if out.depth is not None:
@@ -388,8 +413,10 @@ class Simulator:
         if measured is not None:
             dvl_valid = measured.dvl_valid
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured,
+                                     hold_without_dvl=hold_without_dvl) * self.health
         thr = self.power.apply(self, thr, rc)
+        pinned = self._pose_before_drift(locked, hold_without_dvl)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity())
         n_events = len(self.world.events)
         w_contact = self.world.vehicle_contact(self.t, s.pos, s.q, s.vel, s.omega,
@@ -399,6 +426,7 @@ class Simulator:
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
         v.step(dt, thr, w_tether + w_contact + self.tool_wrench + operation_wrench)
         self._freeze_spawn_pose(locked, keep_depth)
+        self._restore_pinned_pose(pinned)
         if update_world:
             self.world.step(dt, vehicles=[self.world_source()])
             from .operations import step_objects
@@ -1125,6 +1153,8 @@ class Simulator:
         profile = msg.get("profile", default_profile)
         valid_profile = isinstance(profile, str) and profile in ("cine", "normal", "sport")
         self.rc_physical.profile = profile if valid_profile else "normal"
+        current_hold = bool(getattr(self.rc_physical, "hold_without_dvl", False))
+        self.rc_physical.hold_without_dvl = next_hold_flag(current_hold, msg, partial)
         for k, val in msg.items():
             if k in ("left_ud", "left_lr", "right_ud", "right_lr", "left_wave", "right_wave"):
                 self.rc_physical.set_channel(k, val)
