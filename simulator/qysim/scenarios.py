@@ -76,6 +76,9 @@ class Scenario:
     bnl_height_m: float = 0.0           # e-folding height of the near-bed turbid layer
     bnl_mg_l: float = 0.0               # extra suspended sediment at the bed, mg/L
     water: str = "salt"                  # "salt" or "fresh": pressure-to-depth density of the site
+    # Optional trim inputs. Absent: buoyancy stays the published residual. See qysim/trim.py.
+    water_density: float | None = None   # kg/m³; None does not change physics
+    equipment: tuple = ()                # extra tools: gripper, camera, lamp
     enclosed: bool = False               # walled pool or tank: DVL beams reverberate off the walls
     # Optical water type for the viewer's colour (oceanic / coastal / shelf / harbour / fresh_clear);
     # None: from the biome (water_type_for). Presentation only; it does not change physics or visibility_m.

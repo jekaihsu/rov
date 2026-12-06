@@ -1,0 +1,39 @@
+{
+  "kicker": "潛前檢查",
+  "title": "配平",
+  "adjustTitle": "回甲板調整",
+  "watchTitle": "配平測試",
+  "rule": "海水、只有相機和燈：維持龍骨配重。淡水，或多了夾爪、相機或燈：用另一組。",
+  "adjustNote": "換一組，再放下水。",
+  "watchNote": "鬆桿。看它往上、往下，還是歪向一邊。",
+  "water": {
+    "fresh": "淡水 {density} kg/m³",
+    "salt": "海水 {density} kg/m³",
+    "custom": "水密度 {density} kg/m³"
+  },
+  "gear": {
+    "camera": "相機",
+    "lamps": "燈",
+    "gripper": "夾爪",
+    "lamp": "燈"
+  },
+  "baseline": "{name}：已含在基準質量",
+  "off": "{name}：未加裝（{kg} kg）",
+  "extra": "{name}：加裝 {kg} kg",
+  "keel": "維持龍骨配重",
+  "both": "浮力塊 {foam} L，配重 {lead} kg",
+  "foam": "浮力塊 {foam} L",
+  "lead": "配重 {lead} kg",
+  "test": "配平測試",
+  "back": "回甲板調整",
+  "start": "開始作業",
+  "anyway": "仍要開始作業",
+  "again": "再緩放入水",
+  "verdicts": {
+    "ok": "這組可以用",
+    "sink": "往下沉",
+    "rise": "浮得太快",
+    "list": "機身歪了",
+    "heavy": "又沉又歪"
+  }
+}
