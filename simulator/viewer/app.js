@@ -20,6 +20,7 @@ import { pilotReadings, showsTruth, formatKnots } from './hud/sensor_view.js';
 import {installTetherReel} from './tether_reel.js';
 import {thrusterLabel} from './hud/thruster_names.js';
 import {installStartPresentation} from './start_presentation.js';
+import {installSpawnHold, installSpawnLoadPause, primeSpawnHold} from './spawn_hold.js';
 import {objectiveFade, objectiveNearFade} from './hud/objective_fade.js';
 import {installFlightFeedback} from './story/flight_feedback.js';
 import {installPhotoFeedback} from './hud/photo_feedback.js';
@@ -257,6 +258,7 @@ function buildWorld() {
   structureSet?.dispose();
   structureSet = buildStructures(W, {detail});
   worldG.add(structureSet.group);
+  scene.userData.armourRocks = structureSet.rocks;
   for (const [name, entry] of structureSet.entries) obstacleMeshes.set(name, entry);
   for (const ob of W.obstacles || []) if (ob.type === 'model') placeSceneModel(ob, worldG, P, detail);
   spoolStation.build(W, startPresentation?.introStart(W, S?.pos || [0, 0, 3]) || W.start_pos || [0, 0, 3]);
@@ -315,7 +317,7 @@ brokenLine.frustumCulled = false; brokenLine.visible = false; scene.add(brokenLi
 const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: 0 });
 const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
 let tetherTarget = [], tetherDisp = [], tetherInfo = null;
-const cable = new Cable(tubeMat);
+const cable = new Cable(tubeMat, {fadeNearCamera: true});
 scene.add(cable.mesh);
 const cableTube = installCableTubeGate(cable, renderer);
 const contactMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff4757 }), 256);
@@ -487,6 +489,7 @@ const missionPanel=installMissionPanel({send,getState:()=>S,readOnly:!!REPLAY});
 const expeditionPanel=installExpeditionPanel({send,getSession:()=>session,takePhoto:()=>photoClient.takePhoto(),openCollection:()=>collectionPanel.open(),setOnboard:()=>setCam('onboard'),readOnly:!!REPLAY});
 const pilotGuide=installPilotGuide({getState:()=>S,getWorld:()=>W,readOnly:!!REPLAY});
 let startPresentation=null;
+let spawnHold=null;
 installDisplayPrefs();
 const skipFrame = createFrameGate();
 const careerDive = installCareerDive({send, getWorld: () => W, getCamMode: () => camMode, readOnly: !!REPLAY,
@@ -570,6 +573,8 @@ function onWorld(m) {
   const firstOrNew = !W || W.scenario?.key !== m.scenario?.key || W.scenario?.seed !== m.scenario?.seed;
   W = m;
   loadModel(m.vehicle);
+  primeSpawnHold({rc, world: m, readOnly: !!REPLAY, generation: S?.controller?.generation,
+    offer: generation => rcPump.offer(rcMessage(), {live: !!wsOpen, generation})});
   buildWorld();
   missionSignature='';
   $('scnName').textContent = m.scenario?.name || '—';
@@ -615,6 +620,7 @@ function onState(m) {
     rc.rc_lock = m.rc.rc_lock; rc.keep_depth = m.rc.keep_depth; rc.left_switch = m.rc.left_switch; rc.right_switch = m.rc.right_switch;
     needResync = false;
   }
+  spawnHold?.update(m, W);
   setConn('run', rep ? '回放 · 錄製的訓練飛行' : m.paused ? '已連線 · 暫停' : '已連線');
   if (W) connectionNotice.connected();
   target.pos = P(m.pos, target.pos); Q(m.q, target.q);
@@ -673,6 +679,16 @@ const input = installInput({blocked: () => freeDive?.blocked || prologueControls
   arm: () => { $('armMode').click(); }});
 const {rc, hold, keys, touch, out, toggleLock, toggleDepth, cycleMode, cycleLed} = input;
 startPresentation = installStartPresentation({send, rc, readOnly: !!REPLAY});
+spawnHold = installSpawnHold({rc, readOnly: !!REPLAY});
+installSpawnLoadPause({
+  send, readOnly: !!REPLAY,
+  holdsLaunch: () => !!(W?.scenario?.start_depth_hold && (S == null || S.t < 20)),
+  alreadyPaused: () => !!S?.paused,
+  onResumed: () => primeSpawnHold({
+    rc, world: W, readOnly: !!REPLAY, generation: S?.controller?.generation,
+    offer: generation => rcPump.offer(rcMessage(), {live: !!wsOpen, generation}),
+  }),
+});
 const onboarding = installOnboarding({input, readOnly: !!REPLAY});
 const pauseMenu = installPauseMenu({input, send, state: () => S, replay: !!REPLAY, tutorial: onboarding,
   extraActions: () => [...(freeDive?.pauseActions() ?? procedurePanel.pauseActions()), ...careerDive.pauseActions()]});
@@ -998,7 +1014,7 @@ function updateUI() {
   const bn = $('banner');
   if (sc.failed) { bn.className = 'banner fail'; bn.innerHTML = `任務失敗<small>${esc(sc.failed)}</small>`; bn.hidden = false; }
   else if (t.broken) { bn.className = 'banner fail'; bn.innerHTML = '纜線斷裂<small>ROV 失去連線，請重置情境</small>'; bn.hidden = false; }
-  else if (sc.finished) { bn.className = 'banner win'; bn.innerHTML = `任務完成 · ${sc.score} 分<small>用時 ${fmtT(sc.elapsed)}，扣分 ${sc.penalty_total || 0}</small>`; bn.hidden = false; }
+  else if (sc.finished && objs.length) { bn.className = 'banner win'; bn.innerHTML = `任務完成 · ${sc.score} 分<small>用時 ${fmtT(sc.elapsed)}，扣分 ${sc.penalty_total || 0}</small>`; bn.hidden = false; }
   else if (t.warn) { bn.className = 'banner warn'; bn.innerHTML = `纜線張力 ${Math.round(t.tension_max || 0)} N<small>減少拉扯、檢查纏繞</small>`; bn.hidden = false; }
   else bn.hidden = true;
   drawProfile();
