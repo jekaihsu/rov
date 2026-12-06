@@ -18,6 +18,7 @@
   "limited": "Thrust saturated",
   "limitedHelp": "Insufficient thrust to maintain the command, for example in strong currents.",
   "holding": "Holding position",
+  "holdWithoutLock": "Holding without bottom lock",
   "manualOverride": "Simulator still reports active assist",
   "dvl": {
     "too_high": [

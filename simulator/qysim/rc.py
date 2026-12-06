@@ -56,6 +56,7 @@ class RCState:
     right_wave: int = 1500
     assist: int = 0
     profile: str = "normal"
+    hold_without_lock: int = 0   # training option: station-keep even without DVL bottom lock
     rc_lock: int = 1           # 1 = motors locked, 0 = unlocked
     keep_depth: int = 0
     record: int = 0

@@ -18,6 +18,7 @@
   "limited": "推力飽和",
   "limitedHelp": "強い潮流などにより、指令を維持する推力が不足しています。",
   "holding": "定点保持中",
+  "holdWithoutLock": "底ロックなしで定点",
   "manualOverride": "シミュレーターはアシスト作動中と報告",
   "dvl": {
     "too_high": [

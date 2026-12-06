@@ -387,8 +387,12 @@ class Simulator:
         dvl_valid = bool(0.1 <= altitude <= 100.0 and np.all(np.isfinite(v.world_velocity())))
         if measured is not None:
             dvl_valid = measured.dvl_valid
+        hold_without_lock = bool(getattr(rc, "hold_without_lock", 0))
+        if self.remote_control or failsafe is not None or heading is not None:
+            hold_without_lock = False
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured,
+                                     hold_without_lock=hold_without_lock) * self.health
         thr = self.power.apply(self, thr, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity())
         n_events = len(self.world.events)
@@ -1119,12 +1123,16 @@ class Simulator:
         # Each packet must opt in, so old clients retain manual semantics.
         default_assist = self.rc_physical.assist if partial else 0
         default_profile = self.rc_physical.profile if partial else "normal"
+        default_hold = self.rc_physical.hold_without_lock if partial else 0
         assist = msg.get("assist", default_assist)
         valid_assist = isinstance(assist, (int, float)) and assist in (0, 1, 2)
         self.rc_physical.assist = int(assist) if valid_assist else 0
         profile = msg.get("profile", default_profile)
         valid_profile = isinstance(profile, str) and profile in ("cine", "normal", "sport")
         self.rc_physical.profile = profile if valid_profile else "normal"
+        raw_hold = msg.get("hold_without_lock", default_hold)
+        # 1 keeps position without DVL bottom lock. Anything else, including omission on a full packet, is off.
+        self.rc_physical.hold_without_lock = 1 if raw_hold == 1 else 0
         for k, val in msg.items():
             if k in ("left_ud", "left_lr", "right_ud", "right_lr", "left_wave", "right_wave"):
                 self.rc_physical.set_channel(k, val)

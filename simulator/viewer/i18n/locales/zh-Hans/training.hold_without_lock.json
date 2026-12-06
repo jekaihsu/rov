@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "失锁仍定点",
+  "holdWithoutLockHelp": "松杆时保持位置。DVL 没有底锁时仍定点，不随流漂移。真实模式默认开启，让第一次飞行停在原地。"
+}

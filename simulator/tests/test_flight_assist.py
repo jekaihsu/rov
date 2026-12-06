@@ -186,11 +186,12 @@ class TestFlightAssist(unittest.TestCase):
         # Repeated metadata must survive the USB/button edge filtering path.
         host.qirc_enabled = True
         previous = {}
-        packet = {'type': 'rc', 'rc': {'assist': 2, 'profile': 'cine'}}
+        packet = {'type': 'rc', 'rc': {'assist': 2, 'profile': 'cine', 'hold_without_lock': 1}}
         host.handle_viewer(packet, button_values=previous)
         host.handle_viewer(packet, button_values=previous)
         self.assertEqual(host.sim.rc_physical.assist, 2)
         self.assertEqual(host.sim.rc_physical.profile, 'cine')
+        self.assertEqual(host.sim.rc_physical.hold_without_lock, 1)
 
     def test_integral_and_reference_remain_in_world_frame(self):
         from qysim.physics import q_rot
@@ -291,3 +292,59 @@ class TestFlightAssist(unittest.TestCase):
             v.step(.01, motors)
         self.assertLess(np.linalg.norm(v.s.pos - origin), .15)
         self.assertTrue(c.assist_state()['holding'])
+
+    def test_training_hold_keeps_the_first_flight_still_without_bottom_lock(self):
+        from qysim.engine import Simulator
+
+        def coast(hold, fault=False, assist=0, surge=1500, steps=500):
+            sim = Simulator("open_water", 1)
+            sim.rc_physical.rc_lock = 0
+            sim.rc_physical.assist = assist
+            sim.rc_physical.hold_without_lock = int(hold)
+            sim.rc_physical.right_ud = surge
+            if fault:
+                sim.sensors.set_fault("dvl", 1.0)
+            origin = sim.vehicle.s.pos.copy()
+            for _ in range(steps):
+                sim.step()
+            moved = float(np.linalg.norm(sim.vehicle.s.pos[:2] - origin[:2]))
+            return moved, sim.viewer_state()
+
+        held, state = coast(True, fault=True)
+        self.assertEqual(state["sensors"]["dvl"]["status"], "lost")
+        self.assertLess(held, 0.3)
+        self.assertTrue(state["assist"]["holding"])
+        self.assertEqual(state["assist"]["level"], 0)
+        self.assertTrue(state["assist"]["hold_without_lock"])
+
+        loose, loose_state = coast(False, fault=True)
+        self.assertGreater(loose, 0.4)
+        self.assertFalse(loose_state["assist"]["holding"])
+        self.assertNotIn("hold_without_lock", loose_state["assist"])
+
+        first, first_state = coast(True, fault=False)
+        self.assertEqual(first_state["sensors"]["dvl"]["status"], "locked")
+        self.assertLess(first, 0.3)
+        self.assertTrue(first_state["assist"]["holding"])
+
+        assisted, assisted_state = coast(True, fault=True, assist=2)
+        self.assertLess(assisted, 0.3)
+        self.assertEqual(assisted_state["assist"]["level"], 2)
+        self.assertTrue(assisted_state["assist"]["holding"])
+
+        flown, flown_state = coast(True, fault=True, surge=1800, steps=200)
+        self.assertGreater(flown, 0.4)
+        self.assertFalse(flown_state["assist"]["holding"])
+
+        sim = Simulator()
+        sim.apply_viewer_rc({"hold_without_lock": 1, "rc_lock": 0})
+        self.assertEqual(sim.rc_physical.hold_without_lock, 1)
+        sim.apply_viewer_rc({"right_ud": 1600})
+        self.assertEqual(sim.rc_physical.hold_without_lock, 0)
+        self.assertEqual(sim.rc_physical.right_ud, 1600)
+        sim.apply_viewer_rc({"hold_without_lock": 1})
+        sim.apply_viewer_rc({"right_ud": 1700}, partial=True)
+        self.assertEqual(sim.rc_physical.hold_without_lock, 1)
+        sim.apply_viewer_rc({"hold_without_lock": "yes", "right_ud": 1650})
+        self.assertEqual(sim.rc_physical.hold_without_lock, 0)
+        self.assertEqual(sim.rc_physical.right_ud, 1650)

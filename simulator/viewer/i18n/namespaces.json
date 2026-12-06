@@ -57,6 +57,7 @@
   "trailer.recording",
   "training.export",
   "training.fidelity_guard",
+  "training.hold_without_lock",
   "training.map",
   "training.session",
   "play.connection_notice",

@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "Hold without bottom lock",
+  "holdWithoutLockHelp": "Hold position with the sticks centred. Keeps station when the DVL has no bottom lock, instead of drifting with the current. On in the real-vehicle preset so a first flight stays still."
+}

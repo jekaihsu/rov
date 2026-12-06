@@ -189,12 +189,15 @@ Input-layer RC clients also send optional `assist` (0 manual, 1 velocity, 2 posi
 The viewer takes both from its fidelity profile (`viewer/fidelity.js`): the `real` preset, which is
 the default for internal training builds and the acceptance baseline, sends `assist:0`
 (manual, stick is thrust) with `profile:"normal"`; only the optional `assisted` preset defaults to
-`assist:2`. Clients MUST omit both fields unless the received `state.assist` is an object.
-A host with flight assistance never rejects a packet because of these two fields: an `assist` that
-is not 0, 1 or 2, or a `profile` that is not one of the three strings (including non-string values),
-falls back to `0` / `"normal"` and the rest of the packet is applied. All other RC values must
-still be finite numbers. Legacy hosts without `state.assist` reject string-valued RC fields,
-including `profile`; the input layer does not modify physical PWM channel meanings.
+`assist:2`. The same presets send optional `hold_without_lock:1` (see below) so a first flight
+stays still when the DVL has no bottom lock. Clients MUST omit `assist`, `profile` and
+`hold_without_lock` unless the received `state.assist` is an object.
+A host with flight assistance never rejects a packet because of these fields: an `assist` that
+is not 0, 1 or 2, a `profile` that is not one of the three strings (including non-string values),
+or a `hold_without_lock` other than 0 or 1, falls back to `0` / `"normal"` / `0` and the rest of
+the packet is applied. All other RC values must still be finite numbers. Legacy hosts without
+`state.assist` reject string-valued RC fields, including `profile`; the input layer does not
+modify physical PWM channel meanings.
 
 Stick meaning depends on `operation_mode` (see `qysim/rc.py`); the viewer only sends raw channels.
 
@@ -438,13 +441,23 @@ All translation sticks must be within 0.02 and ground speed below 0.05 m/s to
 capture a position. Any translation stick outside that threshold releases it.
 The simulator currently assumes bottom lock only at 0.1–100 m bottom altitude
 with finite ground velocity. Outside this window assistance falls back to manual,
-clears history, and reacquires only when the simulated lock is valid again.
+clears history, and reacquires only when the simulated lock is valid again,
+unless the packet sets `hold_without_lock` to 1.
 This common simulated window is provisional: it is not a calibrated model of
 any vehicle's sensor, bottom material, DVL drift, or hardware loss-of-lock policy.
 That window is the ideal-sensor path. With the default realistic sensor layer the lock
 comes from the DVL model instead (see "Optional sensor layer"), and position and velocity
 feedback use the DVL-derived estimates rather than truth.
 Lock, failsafe, disconnect and remote takeover clear assistance history.
+Optional `hold_without_lock` (`0` or `1`, omitted means `0` on a complete packet; a partial
+USB or bridge packet keeps the previous value) is a training station-keep. With `1`, centred
+translation sticks hold position even when `assist` is `0`, including when the DVL has no
+bottom lock. The loop then closes on simulator truth, because a lost DVL reports zero velocity
+and freezes dead reckoning and cannot see the drift. A non-zero `assist` is not forced back to
+manual while the lock is lost; it keeps the requested level on that same truth. Moving a
+translation stick releases the manual hold and the stick is thrust again. Remote control,
+failsafe and navigation do not use the option. `state.assist` adds `hold_without_lock: true`
+while the option is on. The viewer's real preset, the default, sends `1`, as does `assisted`.
 
 `state.assist` contains `level`, `profile`, `holding`, `limited`, `speed_limit`
 ([surge, sway, heave], m/s) and `yaw_rate_limit` (degrees/s). `limited` reports
@@ -512,7 +525,9 @@ Existing fields keep their meaning: `pos`, `q`, `euler`, `vel`, `speed_kn`, `cur
 `current_kn` remain physics truth (they drive rendering and replay). The viewer's real fidelity preset
 shows `state.sensors` instead of them; the `truthTelemetry` fidelity item (exceeds the real vehicle, on in
 `assisted`) restores the truth presentation. Position and velocity assistance require DVL bottom lock:
-while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window.
+while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window,
+unless RC `hold_without_lock` is 1. That training option holds position anyway and is on in the
+viewer's default real preset.
 
 SDK telemetry with the realistic layer (shapes unchanged): `Depth`, `Compass`, attitude `Yaw`, the
 50 Hz quaternion and depth, the 10 Hz velocity, latitude/longitude and yaw, and `get_rov_data` /

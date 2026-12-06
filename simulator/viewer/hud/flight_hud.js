@@ -414,11 +414,12 @@ export function updateFlightHUD(s, w, dt, input = {}) {
   missionKey = nextMissionKey;
   peerCount = nextPeerCount;
   operationMode = s.operation_mode;
+  const trainingHold = !!(s.assist?.hold_without_lock && s.assist?.holding);
   const warning = s.tether?.broken ? STRINGS.danger : nearDanger ? STRINGS.obstacleDanger
     : s.tether?.warn ? STRINGS.warn
     : alt != null && alt < 1 || range != null && range < 1 ? STRINGS.near
       : batteryApplies(s) && s.battery < 20 ? STRINGS.lowBattery
-        : sensed.dvlLost && s.rc?.assist ? dvlWarning(s) : '';
+        : sensed.dvlLost && s.rc?.assist && !trainingHold ? dvlWarning(s) : '';
   setText($('flightWarning'), warning);
   setData($('flightWarning'), 'level', danger ? 'danger'
     : warning === STRINGS.lowBattery ? 'info' : 'warning');
