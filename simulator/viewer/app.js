@@ -68,6 +68,7 @@ import { installUnderwaterPipeline } from './fx/pipeline.js';
 import { applyUnderwaterLighting } from './underwater_lighting.js';
 import { SiltRenderer } from './fx/silt.js';
 import { createDaylight } from './fx/daylight.js';
+import {installLampTint} from './fx/lamp_tint.js';
 import { readReplay } from './replay_store.js';
 import { installDebrief } from './debrief/install.js';
 import {storedControlLayout, rememberControlLayout} from './control_layout.js';
@@ -193,6 +194,7 @@ function aimBeams() {
   }
 }
 aimBeams();
+installLampTint(lightRig);
 
 // top-view marker: arrow on the ROV pointing along the nose (scaled with view height)
 const topMark = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, .9), new THREE.Vector2(.5, -.5), new THREE.Vector2(0, -.2), new THREE.Vector2(-.5, -.5)])),
