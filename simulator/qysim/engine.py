@@ -155,6 +155,8 @@ class Simulator:
         self.nav = Navigator(self.geo)
         self.rc_physical = RCState()
         self.rc_sdk = RCState()
+        # Training station-keep. Absent from a complete RC packet, so old clients still drift without a lock.
+        self.hold_without_dvl = getattr(self, "hold_without_dvl", False)
         self.input_latched = False
         self.control_generation = getattr(self, "control_generation", 0) + 1
         self.remote_control = False
@@ -387,8 +389,11 @@ class Simulator:
         dvl_valid = bool(0.1 <= altitude <= 100.0 and np.all(np.isfinite(v.world_velocity())))
         if measured is not None:
             dvl_valid = measured.dvl_valid
+        training_hold = (self.hold_without_dvl and not self.remote_control
+                         and failsafe is None and heading is None)
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured,
+                                     hold_without_dvl=training_hold) * self.health
         thr = self.power.apply(self, thr, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity())
         n_events = len(self.world.events)
@@ -1125,6 +1130,10 @@ class Simulator:
         profile = msg.get("profile", default_profile)
         valid_profile = isinstance(profile, str) and profile in ("cine", "normal", "sport")
         self.rc_physical.profile = profile if valid_profile else "normal"
+        if "hold_without_dvl" in msg:
+            self.hold_without_dvl = bool(msg["hold_without_dvl"])
+        elif not partial:
+            self.hold_without_dvl = False
         for k, val in msg.items():
             if k in ("left_ud", "left_lr", "right_ud", "right_lr", "left_wave", "right_wave"):
                 self.rc_physical.set_channel(k, val)

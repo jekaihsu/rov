@@ -15,6 +15,7 @@ import {installVision} from './vision/overlay.js';
 import { installCameraLook } from './onboard/camera_look.js';
 import {installInput} from './input/index.js';
 import {assistFields} from './input/actions.js';
+import {holdWithoutDvlField} from './flight/hold_without_dvl.js';
 import { updateFlightHUD } from './hud/flight_hud.js';
 import { pilotReadings, showsTruth, formatKnots } from './hud/sensor_view.js';
 import {installTetherReel} from './tether_reel.js';
@@ -721,6 +722,7 @@ function rcMessage() {
   for (const c of CH) m[c] = cockpit.armMode ? 1500 : Math.round(1500 + 500 * out[c]);
   m.rc_lock = rc.rc_lock; m.keep_depth = rc.keep_depth; m.left_switch = rc.left_switch; m.right_switch = rc.right_switch;
   Object.assign(m, assistFields(S, rc));
+  Object.assign(m, holdWithoutDvlField(S));
   m.photo = 0; m.record = collectionOpen?0:hold.record.size ? 1 : 0;
   if(collectionOpen){CH.forEach(c=>m[c]=1500);m.rc_lock=1;}
   return m;

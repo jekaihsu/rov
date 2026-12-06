@@ -1,0 +1,4 @@
+{
+  "holdWithoutDvl": "Hold without bottom lock",
+  "holdWithoutDvlHelp": "Keep station when the DVL has lost bottom lock, and stay put with the sticks centred. On in the real-vehicle preset so a first flight does not drift; off, loss of lock falls back to manual and the vehicle drifts."
+}

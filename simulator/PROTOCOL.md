@@ -439,6 +439,13 @@ capture a position. Any translation stick outside that threshold releases it.
 The simulator currently assumes bottom lock only at 0.1–100 m bottom altitude
 with finite ground velocity. Outside this window assistance falls back to manual,
 clears history, and reacquires only when the simulated lock is valid again.
+An optional RC field `hold_without_dvl` (`0` or `1`) is a training station-keep.
+When it is `1`, centred sticks hold position even with no bottom lock: that
+translation loop reads simulator truth, because a lost DVL freezes its estimate,
+and a requested assist level is not forced back to manual. A complete packet that
+omits the field means `0` and keeps the fallback above. Partial USB and controller
+bridge packets leave the previous value. The viewer's real and assisted fidelity
+presets send `1` (`holdWithoutDvl`, on by default) so a first flight stays still.
 This common simulated window is provisional: it is not a calibrated model of
 any vehicle's sensor, bottom material, DVL drift, or hardware loss-of-lock policy.
 That window is the ideal-sensor path. With the default realistic sensor layer the lock
@@ -512,7 +519,8 @@ Existing fields keep their meaning: `pos`, `q`, `euler`, `vel`, `speed_kn`, `cur
 `current_kn` remain physics truth (they drive rendering and replay). The viewer's real fidelity preset
 shows `state.sensors` instead of them; the `truthTelemetry` fidelity item (exceeds the real vehicle, on in
 `assisted`) restores the truth presentation. Position and velocity assistance require DVL bottom lock:
-while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window.
+while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window,
+unless the RC packet sets `hold_without_dvl` to `1` (see "Optional flight assistance").
 
 SDK telemetry with the realistic layer (shapes unchanged): `Depth`, `Compass`, attitude `Yaw`, the
 50 Hz quaternion and depth, the 10 Hz velocity, latitude/longitude and yaw, and `get_rov_data` /
