@@ -80,11 +80,13 @@
   "procedure.deck_steps",
   "procedure.fidelity_item",
   "procedure.index",
+  "recovery",
   "story.campaign",
   "story.cold_open",
   "story.cold_open_menu",
   "story.feel_settings",
   "story.flight_feedback",
   "story.prologue_copy",
+  "story.wind_copy",
   "vision.overlay"
 ]
