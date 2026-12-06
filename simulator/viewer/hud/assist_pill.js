@@ -55,6 +55,9 @@ export function assistPill(state, requested) {
   const profile = STRINGS.profiles[requested.profile] || requested.profile;
   const reported = state?.assist;
   if (level === 0) {
+    if (reported?.hold_without_dvl && reported.holding && !state.locked) {
+      return result(STRINGS.levels[0], STRINGS.holding, 'ok');
+    }
     if (reported?.level > 0 && !state.locked) return result(STRINGS.levels[0], STRINGS.manualOverride, 'pending');
     return result(STRINGS.levels[0]);
   }

@@ -19,6 +19,7 @@ import { createHaptics } from "./haptics.js";
 import { migratePadHapticsFromInput } from "./haptics_fidelity.js";
 import { installSettings } from "./settings.js";
 import { getFidelity } from "../fidelity.js";
+import { HOLD_WITHOUT_LOCK } from "../training/hold_without_lock.js";
 import { inputPreferences as settings, saveInputPreferences as save } from './preferences.js';
 const database = await fetch(new URL("./controller-db.json", import.meta.url)).then((r) => r.json());
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -53,6 +54,7 @@ export function installInput({ blocked, camera, tick, preferred, gain, setMode, 
   function mirrorFidelity() {
     rc.assist = fidelity.get("assistLevel");
     rc.profile = fidelity.get("flightProfile");
+    rc.holdWithoutBottomLock = fidelity.get(HOLD_WITHOUT_LOCK) === true;
   }
   mirrorFidelity();
   fidelity.subscribe(mirrorFidelity);

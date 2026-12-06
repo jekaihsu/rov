@@ -44,6 +44,7 @@ class FlightController:
         self.q_hold = vehicle.s.q.copy()
         self.depth_hold: float | None = None
         self.last_wrench = np.zeros(6)
+        self.hold_without_dvl = False
         self.reset_assist()
 
     def reset_assist(self) -> None:
@@ -60,7 +61,7 @@ class FlightController:
 
     def assist_state(self) -> dict:
         speed, _, _, yaw, _ = PROFILES[self.profile]
-        return {
+        state = {
             "level": self.assist_level,
             "profile": self.profile,
             "holding": self.position_hold is not None,
@@ -68,19 +69,31 @@ class FlightController:
             "speed_limit": (np.asarray(self.v.p.vmax) * speed).tolist(),
             "yaw_rate_limit": math.degrees(self.v.p.wmax[2] * yaw),
         }
+        # Present only while the training option is on, so the default state stays unchanged.
+        if self.hold_without_dvl:
+            state["hold_without_dvl"] = True
+        return state
 
-    def assist_force(self, dt, c, mode, keep_depth, measured=None):
+    def assist_force(self, dt, c, mode, keep_depth, measured=None, level=None, truth_position=False):
         """Ground velocity PI in a heading-aligned (A/C) or body (S) frame.
 
         The reference is a critically damped, acceleration/jerk bounded filter.
         Conditional integration and bounded integrators prevent allocation windup.
         ``measured`` (a sensors.SensorFrame) supplies attitude, ground velocity and position estimates;
         ``None`` reads physics truth, the pre-sensor-layer behaviour.
+        ``level`` overrides the stored assist level for this step (the training hold flies level 2
+        while the pilot's request stays manual). ``truth_position`` closes the position loop on
+        physics truth while the DVL estimate is frozen.
         """
         v = self.v
+        if level is None:
+            level = self.assist_level
         q_now = v.s.q if measured is None else measured.q
         ground_velocity = v.world_velocity() if measured is None else measured.vel_world
         position = v.s.pos if measured is None else measured.pos
+        if truth_position:
+            ground_velocity = v.world_velocity()
+            position = v.s.pos
         speed, accel, jerk, _, exponent = PROFILES[self.profile]
         limits = np.asarray(v.p.vmax) * speed
         amax = v.authority[:3] / v.M * accel
@@ -95,7 +108,7 @@ class FlightController:
         sticks = np.array([c["surge"], c["sway"], -c["heave"]])
         target = np.sign(sticks) * np.abs(sticks) ** exponent * limits
         active = np.any(np.abs(sticks) > ACTIVE)
-        if active or self.assist_level != 2:
+        if active or level != 2:
             self.position_hold = None
             self.position_integral[:] = 0
         elif self.position_hold is None and np.linalg.norm(ground_velocity) < 0.05:
@@ -140,15 +153,18 @@ class FlightController:
 
     def update(self, dt: float, cmd: dict, mode: str, locked: bool, keep_depth: bool,
                heading_target: float | None = None, assist: int = 0, profile: str = "normal",
-               dvl_valid: bool = True, measured=None) -> np.ndarray:
+               dvl_valid: bool = True, measured=None, hold_without_dvl: bool = False) -> np.ndarray:
         """Return thruster commands in [-1, 1]. ``cmd`` holds surge/sway/heave/roll/pitch/yaw.
 
         ``measured`` is the sensor layer's frame. Heading, depth and position hold then servo on estimates,
         so sensor errors move the real vehicle. ``None`` reads truth exactly as before the layer existed.
+        ``hold_without_dvl`` is the training option: keep station without bottom lock, and hold a centred
+        stick so a first flight stays still. Off, loss of lock falls back to manual thrust.
         """
         s = self.v.s
         q_now = s.q if measured is None else measured.q
-        if not dvl_valid:
+        self.hold_without_dvl = bool(hold_without_dvl)
+        if not dvl_valid and not self.hold_without_dvl:
             assist = 0
         if locked:
             self.reset_holds(q_now)
@@ -160,8 +176,11 @@ class FlightController:
             self.reset_assist()
         self.assist_level = assist
         self.profile = profile if profile in PROFILES else "normal"
-        if not assist:
+        # Manual mode normally clears the assist integrators every step. The training hold keeps them
+        # so a centred stick can station-keep without changing the reported assist level.
+        if not assist and not self.hold_without_dvl:
             self.reset_assist()
+            self.hold_without_dvl = bool(hold_without_dvl)
             self.profile = profile if profile in PROFILES else "normal"
         roll, pitch, yaw = q_to_euler(q_now)
         c = {k: float(cmd.get(k, 0.0)) for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
@@ -231,8 +250,23 @@ class FlightController:
             force += np.divide(body_force, self.v.authority[:3],
                                out=np.zeros(3), where=self.v.authority[:3] > 1e-9)
 
-        if assist:
-            assisted, old_integral = self.assist_force(dt, c, mode, keep_depth, measured)
+        effective = assist
+        truth_position = False
+        if self.hold_without_dvl:
+            translating = any(abs(c[name]) > ACTIVE for name in ("surge", "sway", "heave"))
+            if assist == 0 and translating:
+                self.position_hold = None
+                self.position_integral[:] = 0
+                self.velocity_integral[:] = 0
+                self.velocity_target[:] = 0
+                self.acceleration[:] = 0
+            elif assist == 0:
+                effective = 2
+            if not dvl_valid:
+                truth_position = True
+        if effective:
+            assisted, old_integral = self.assist_force(
+                dt, c, mode, keep_depth, measured, effective, truth_position)
             if keep_depth:
                 vertical_newtons = heave_world * self.v.authority[2]
                 depth_force = q_rot(q_conj(q_now), np.array([0.0, 0.0, vertical_newtons]))

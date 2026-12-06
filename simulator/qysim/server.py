@@ -745,7 +745,7 @@ class SimHost:
                     values["rc_lock"] = 1
             # Assistance metadata is packet-scoped, not a button edge.
             # Keep it even when unchanged buttons were removed above.
-            for key in ("assist", "profile"):
+            for key in ASSIST_FIELDS:
                 if key in msg.get("rc", {}):
                     values[key] = msg["rc"][key]
             sim.apply_viewer_rc(values, partial=controller_bridge)
@@ -859,7 +859,7 @@ MAX_HOST_TURBULENCE = 0.3
 MAX_HOST_KNOTS = 5.0
 
 # Optional flight-assist metadata carried inside an RC packet (see PROTOCOL.md).
-ASSIST_FIELDS = ("assist", "profile")
+ASSIST_FIELDS = ("assist", "profile", "hold_without_dvl")
 
 # While an instructor supervises a room (or an injected override is running) pilots may not
 # change the shared scene. Everything a pilot does to their own vehicle keeps working.

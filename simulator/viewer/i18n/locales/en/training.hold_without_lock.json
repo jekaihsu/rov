@@ -1,0 +1,4 @@
+{
+  "holdWithoutBottomLock": "Hold without bottom lock",
+  "holdWithoutBottomLockHelp": "Keep station when the Doppler velocity log has no bottom lock, and stay put with the sticks centred, so a first flight does not drift. Off matches the real vehicle: loss of lock returns to manual thrust and a centred stick drifts."
+}

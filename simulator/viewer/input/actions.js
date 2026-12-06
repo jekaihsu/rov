@@ -50,8 +50,13 @@ export function shapeStick(x, y, {inner, outer, expo, invert}) {
 }
 
 // Capability is advertised by telemetry, never inferred from the client defaults.
+// The training hold rides along as a number; hosts that predate it ignore the extra field.
 export function assistFields(state, controls) {
   const assist = state?.assist;
   if (!assist || typeof assist !== "object" || Array.isArray(assist)) return {};
-  return { assist: controls.assist, profile: controls.profile };
+  const fields = { assist: controls.assist, profile: controls.profile };
+  if (Object.hasOwn(controls, "holdWithoutBottomLock")) {
+    fields.hold_without_dvl = controls.holdWithoutBottomLock ? 1 : 0;
+  }
+  return fields;
 }

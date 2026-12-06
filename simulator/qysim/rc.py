@@ -62,6 +62,8 @@ class RCState:
     photo: int = 0
     left_switch: int = 0       # 0 A, 1 S, 2 C
     right_switch: int = 0      # LED 0 off, 1, 2
+    # Training hold. Omitted from the wire when off so older clients see the same RC object.
+    hold_without_dvl: bool = False
 
     def set_channel(self, name: str, value) -> None:
         if name not in CHANNELS:
@@ -73,7 +75,19 @@ class RCState:
             setattr(self, c, 1500)
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        if not self.hold_without_dvl:
+            data.pop("hold_without_dvl", None)
+        return data
+
+
+def hold_without_dvl_flag(value) -> bool:
+    """Parse the optional training flag. True or 1 enables it; anything else does not."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(int(value))
+    return False
 
 
 @dataclass

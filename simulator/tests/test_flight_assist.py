@@ -291,3 +291,64 @@ class TestFlightAssist(unittest.TestCase):
             v.step(.01, motors)
         self.assertLess(np.linalg.norm(v.s.pos - origin), .15)
         self.assertTrue(c.assist_state()['holding'])
+
+    def test_training_hold_keeps_station_without_bottom_lock(self):
+        from qysim.engine import Simulator
+        from qysim.rc import RCState
+
+        self.assertNotIn('hold_without_dvl', RCState().as_dict())
+        marked = RCState()
+        marked.hold_without_dvl = True
+        self.assertTrue(marked.as_dict()['hold_without_dvl'])
+
+        def fly(flag, assist, command, dvl_valid, seconds=4.0):
+            vehicle = Vehicle()
+            vehicle.s.pos[2] = 20
+            vehicle.current_ned = np.array([.25, -.15, 0])
+            controller = FlightController(vehicle)
+            origin = vehicle.s.pos.copy()
+            steps = int(seconds / .01)
+            for _ in range(steps):
+                motors = controller.update(
+                    .01, command, 'A', False, False, assist=assist, dvl_valid=dvl_valid,
+                    hold_without_dvl=flag)
+                vehicle.step(.01, motors)
+            return vehicle, controller, origin
+
+        held, controller, origin = fly(True, 0, {}, False)
+        self.assertLess(np.linalg.norm(held.s.pos - origin), .2)
+        self.assertEqual(controller.assist_state()['level'], 0)
+        self.assertTrue(controller.assist_state()['holding'])
+        self.assertTrue(controller.assist_state()['hold_without_dvl'])
+        assisted, assisted_controller, assisted_origin = fly(True, 2, {}, False)
+        self.assertLess(np.linalg.norm(assisted.s.pos - assisted_origin), .2)
+        self.assertEqual(assisted_controller.assist_state()['level'], 2)
+        self.assertTrue(assisted_controller.assist_state()['holding'])
+        released, _, released_origin = fly(True, 0, {'surge': 1}, False, seconds=2.0)
+        self.assertGreater(released.s.pos[0] - released_origin[0], .3)
+        drifting, drift_controller, drift_origin = fly(False, 2, {}, False, seconds=3.0)
+        self.assertGreater(np.linalg.norm(drifting.s.pos - drift_origin), .3)
+        self.assertEqual(drift_controller.assist_state()['level'], 0)
+        self.assertFalse(drift_controller.assist_state()['holding'])
+
+        sim = Simulator('open_water', 1)
+        sim.apply_viewer_rc({'assist': 0, 'hold_without_dvl': 1, 'rc_lock': 0})
+        self.assertTrue(sim.rc_physical.hold_without_dvl)
+        for _ in range(400):
+            sim.step()
+        stayed = sim.vehicle.s.pos.copy()
+        self.assertLess(np.linalg.norm(stayed - np.array(sim.scenario.start_pos, float)), .25)
+        sim.sensors.set_fault('dvl', 1.0)
+        for _ in range(400):
+            sim.step()
+        self.assertEqual(sim.viewer_state()['sensors']['dvl']['status'], 'lost')
+        self.assertLess(np.linalg.norm(sim.vehicle.s.pos - stayed), .25)
+        self.assertTrue(sim.controller.assist_state()['holding'])
+        self.assertEqual(sim.controller.assist_state()['level'], 0)
+        sim.apply_viewer_rc({'right_ud': 1700, 'assist': 0, 'rc_lock': 0})
+        self.assertFalse(sim.rc_physical.hold_without_dvl)
+        sim.apply_viewer_rc({'hold_without_dvl': 'yes', 'assist': 0})
+        self.assertFalse(sim.rc_physical.hold_without_dvl)
+        sim.apply_viewer_rc({'hold_without_dvl': 1}, partial=True)
+        sim.apply_viewer_rc({'right_ud': 1500}, partial=True)
+        self.assertTrue(sim.rc_physical.hold_without_dvl)

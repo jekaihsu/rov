@@ -1,0 +1,4 @@
+{
+  "holdWithoutBottomLock": "失锁仍定点",
+  "holdWithoutBottomLockHelp": "多普勒速度仪没有底锁时仍保持位置，摇杆回中也停在原地，所以第一次飞行不会被流走。关闭后与真机相同：没有底锁就回到手动，松杆会漂。"
+}
