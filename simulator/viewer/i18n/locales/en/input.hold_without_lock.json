@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "Hold without bottom lock",
+  "holdWithoutLockHelp": "Training option. Centred sticks hold position, including when the DVL has no bottom lock, so a first flight stays still. Off, loss of lock returns to manual thrust and the vehicle drifts with the current."
+}

@@ -13,6 +13,7 @@ import '../audio/fidelity.js';
 import '../story/feel_settings.js';
 import '../audio/music_fidelity.js';
 import '../input/haptics_fidelity.js';
+import '../input/hold_without_lock.js';
 import '../start_presentation.js';
 import '../input/keyboard_layout.js';
 import '../prefs/camera_items.js';

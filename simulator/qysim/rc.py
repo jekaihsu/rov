@@ -46,6 +46,15 @@ def clamp_pwm(v) -> int:
     return int(max(1000, min(2000, round(float(v)))))
 
 
+def optional_flag(value, default: int = 0) -> int:
+    """Read a 0/1 training flag. Booleans and 0/1 pass; anything else uses ``default``."""
+    if isinstance(value, bool):
+        return int(value)
+    if type(value) in (int, float) and (value == 0 or value == 1):
+        return int(value)
+    return default
+
+
 @dataclass
 class RCState:
     left_ud: int = 1500
@@ -56,6 +65,9 @@ class RCState:
     right_wave: int = 1500
     assist: int = 0
     profile: str = "normal"
+    # Training option. 0: losing DVL bottom lock cancels velocity and position assist.
+    # 1: centred sticks hold position anyway, including without bottom lock.
+    hold_without_lock: int = 0
     rc_lock: int = 1           # 1 = motors locked, 0 = unlocked
     keep_depth: int = 0
     record: int = 0

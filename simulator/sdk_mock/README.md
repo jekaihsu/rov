@@ -76,7 +76,7 @@ PYTHONPATH=. python examples/vision_ai_detect.py --host 127.0.0.1 --ws-port 8765
 | `get_sim_detections()` | 讀取最近一次 viewer 上報的 `vision_results` | 報告 1 秒後失效 | **模擬器擴充，非原廠 SDK** |
 
 物理真值（`state.pos`／`q`／`vel` 等）仍驅動渲染與回放；真實擬真預設下駕駛儀表顯示 `state.sensors`。
-定點／速度輔助在 DVL `lost` 時退回手動，與舊高度窗行為一致。
+定點／速度輔助在 DVL `lost` 時退回手動，與舊高度窗行為一致。RC 選填 `hold_without_lock` 為訓練用，省略時行為不變。
 
 ### 哪些依真機資料、哪些是假設
 

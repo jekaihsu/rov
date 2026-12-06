@@ -37,6 +37,7 @@
   "i18n.index",
   "input.bindings",
   "input.hints",
+  "input.hold_without_lock",
   "input.settings",
   "menu.big_picture",
   "menu.cards",

@@ -439,6 +439,18 @@ capture a position. Any translation stick outside that threshold releases it.
 The simulator currently assumes bottom lock only at 0.1–100 m bottom altitude
 with finite ground velocity. Outside this window assistance falls back to manual,
 clears history, and reacquires only when the simulated lock is valid again.
+Optional `hold_without_lock` (boolean or 0/1) is a training option. Omitted, false,
+or any other value keeps that fallback and does not reject the packet. When it is
+true, centred translation sticks hold position even in manual mode, and a requested
+velocity or position assist is not cancelled when bottom lock drops, so a first
+flight stays still. While the lock is lost that hold servos on simulator truth:
+the DVL position estimate is frozen and its velocity reads zero. It is a training
+aid, not a real sensor and not a claim about vehicle defaults. Remote control,
+failsafe and active navigation ignore it. Partial USB or bridge packets keep the
+previous value when the field is omitted. `state.rc.hold_without_lock` echoes the
+request (0 when unset), which is how a client learns the server accepts the field.
+`state.assist.training_hold` is present and true only while this option is holding
+the vehicle in a way the pilot's assist level alone would not.
 This common simulated window is provisional: it is not a calibrated model of
 any vehicle's sensor, bottom material, DVL drift, or hardware loss-of-lock policy.
 That window is the ideal-sensor path. With the default realistic sensor layer the lock
