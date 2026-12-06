@@ -58,6 +58,7 @@ test("resend stops for the cases that must not keep a hold alive", () => {
   assert.equal(rcResendLive({...piloting, hidden: true}), false);
   assert.equal(rcResendLive({...piloting, collectionOpen: true}), false);
   assert.equal(rcResendLive({...piloting, replay: true}), false);
+  assert.equal(rcResendLive({...piloting, photoMode: true}), false);
   assert.equal(rcResendLive({...piloting, needResync: true}), false);
   assert.equal(rcResendLive({...piloting, session: false}), false);
 });

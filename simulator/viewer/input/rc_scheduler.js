@@ -191,9 +191,10 @@ export function createRcWire({ openSocket, emit, timing = RC_TIMING }) {
 }
 
 // The worker may repeat a packet only while the page is piloting.
-// A hidden tab, an open collection, replay, and a resync all stop that repeat.
+// A hidden tab, an open collection, replay, photo mode, and a resync all stop that repeat.
 export function rcResendLive(flags) {
   if (flags.replay) return false;
+  if (flags.photoMode) return false;
   if (flags.hidden) return false;
   if (!flags.session) return false;
   if (flags.needResync) return false;
