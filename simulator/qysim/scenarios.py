@@ -182,16 +182,23 @@ def _inspect_leg(ob: Cylinder, depth: float, cx: float, cy: float, label: str) -
 
 
 # ── scenario library ───────────────────────────────────────────────────────
+def route_post(name: str, north: float, east: float, reach: float = 7.0) -> Cylinder:
+    """A slim pile that breaks the surface beside a lane. No snag_hold: it is a landmark, not a trap."""
+    return Cylinder(name, (north, east, -0.5), (north, east, reach), 0.16, "pile")
+
+
 def open_water() -> Scenario:
-    pts = [(10, 0, 6), (10, 10, 10), (0, 10, 14), (0, 0, 8)]
+    # One circuit: out along the west side, back along the east side, each leg under 12 m.
+    # Fish mark the points. A post here would put a wake into the empty-water current.
+    pts = [(9, 0, 4), (17, 5, 5), (10, 11, 5), (1, 6, 4)]
     return Scenario(
-        "open_water", "開放水域熟悉", "無結構物，微弱洋流。依序通過 4 個檢查點，熟悉搖桿、A/S 模式和定深。",
+        "open_water", "開放水域熟悉", "四個檢查點圍成一圈，每段不到十二公尺。出去走西側，回來走東側，不要原路折返。",
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
-        water_type="oceanic", start_pos=(0, 0, 2), start_heading_deg=-140,
-        fish_schools=[{"home": (-5, 4, 2.3), "count": 18}, {"home": (-4, -4, 3), "count": 12}],
+        water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
         tether_length=30.0,
-        objectives=[Objective("checkpoint", f"檢查點 {i + 1}", p, radius=1.5) for i, p in enumerate(pts)]
-                   + [Objective("surface", "回到投放點上浮", (-2, 0, 0.5), radius=3.0)])
+        fish_schools=[{"home": p, "count": 12} for p in pts],
+        objectives=[Objective("checkpoint", f"檢查點 {i + 1}", p, radius=2.2) for i, p in enumerate(pts)]
+                   + [Objective("surface", "回到投放點上浮", (-2, 0, 0.8), radius=3.5)])
 
 
 def jacket_inspection() -> Scenario:
@@ -465,29 +472,40 @@ def harbor_obstacles(sea: float) -> list:
 
 def harbor_inspection() -> Scenario:
     sea = 18.
-    return Scenario("harbor_inspection", "港灣協作巡檢", "在港樁與碼頭邊分工巡檢，留意橫流、纜線與低能見度。",
+    # Launch faces A1 from the south-west, outside the piles. The inspection lane stays on that
+    # outer face, crosses between bays (not through a pile), and comes back on the inboard face of B.
+    posts = [route_post("Lane post south", 24, -17.2, 6),
+             route_post("Lane post cross", 30.2, -2.0, 8),
+             route_post("Lane post north", 36, 4.0, 8)]
+    return Scenario("harbor_inspection", "港灣協作巡檢", "沿 A 列外側北上，從樁間空隙橫渡到 B 列，再南下回收。",
                     seabed_depth=sea, biome="harbor", visibility_m=7, seabed_type="mud",
                     # Provisional near-bed turbid layer: about half the mid-water visibility at 0.5 m altitude.
                     bnl_height_m=2.0, bnl_mg_l=2.0,
-                    obstacles=harbor_obstacles(sea),
+                    obstacles=harbor_obstacles(sea) + posts,
                     fish_schools=[{"home": home, "count": count} for home, count in
-                                  [((7, -2, 4), 15), ((14, -7, 6), 12), ((24, -8, 8), 18), ((37, 3, 5), 14)]],
+                                  [((24, -17, 5), 12), ((30, -2, 6), 14), ((36, 4, 6), 12), ((21, 8, 6), 10)]],
                     current=CurrentProfile(.8, 90, .55, 95, .15, 110, TI_SHELTERED, tide=Tide()),
-                    start_pos=(0.9, -1.8, 5), start_heading_deg=-47, start_pitch_deg=-5,
-                    habitat_origin=(0, 0, 3), tether_length=75,
-                    objectives=[Objective("inspect", "港樁 A", (18, -10, 8), 1.5, hold_s=6, face_point=(21,-10,8)),
-                                Objective("inspect", "港樁 B", (18, 10, 8), 1.5, hold_s=6, face_point=(21,10,8)),
-                                Objective("inspect", "碼頭壁面", (39, 0, 10), 1.5, hold_s=6, face_point=(42,0,10)),
-                                Objective("surface", "返回投放區", (-2, 0, .5), 3)])
+                    start_pos=(14, -18, 5), start_heading_deg=42, spool_pos=(10, -21, 0), tether_length=90,
+                    start_pitch_deg=-5, habitat_origin=(0, 0, 3),
+                    objectives=[Objective("inspect", "港樁 A1", (19, -14, 6), 1.6, hold_s=4, face_point=(21, -10, 6)),
+                                Objective("inspect", "港樁 A3", (31, -14.5, 6), 1.6, hold_s=4, face_point=(33, -10, 6)),
+                                Objective("checkpoint", "外側轉彎", (33.5, -12, 6), radius=2.2),
+                                Objective("checkpoint", "樁間橫渡", (33.5, -2, 6), radius=2.2),
+                                Objective("inspect", "港樁 B3", (33.5, 7.4, 6), 1.6, hold_s=4, face_point=(33, 10, 6)),
+                                Objective("surface", "在 B 列外側上浮", (20, 4, 1), 3.2)])
 
 
 def sonar_search() -> Scenario:
-    """Low visibility acoustic approach training; parameters are illustrative."""
-    return Scenario("sonar_search", "聲納搜尋", "坐底掃描、讀方位、轉向零度，再接近回波並以攝影機確認。",
-                    seabed_depth=15, visibility_m=0.8, start_pos=(0, 0, 13), spool_pos=(-3, 0, 0),
-                    tether_length=60,
+    """Low visibility acoustic approach training; parameters are illustrative.
+
+    The instrument stays inside the silt cloud (visibility 0.8 m). The launch is eight metres
+    short of it, on the same heading, so the search is one straight creep instead of a blind 17 m run.
+    """
+    return Scenario("sonar_search", "聲納搜尋", "坐底掃描、讀方位、轉向，再沿同一條線接近回波並以攝影機確認。",
+                    seabed_depth=15, visibility_m=0.8, start_pos=(9, 2.5, 12.5), start_heading_deg=20,
+                    spool_pos=(5, 1, 0), tether_length=40,
                     obstacles=[Box("搜尋目標", (18, 5, 13), (1, 1, 2))],
-                    objectives=[Objective("checkpoint", "接近並確認目標", (16, 5, 13), radius=1.5)])
+                    objectives=[Objective("checkpoint", "接近並確認目標", (16, 5, 13), radius=2.2)])
 
 
 def tutorial_pool() -> Scenario:
@@ -633,11 +651,88 @@ def aquaculture_pen_inside() -> Scenario:
     sc = aquaculture_pen_slack()
     sc.key = "aquaculture_pen_inside"
     sc.name, sc.brief = PEN_VARIANT_STRINGS["inside_name"], PEN_VARIANT_STRINGS["inside_brief"]
-    sc.start_pos = (16., 0., 4.)
-    sc.spool_pos = (16., 0., 0.)
-    sc.tether_length = 60.
+    # Just above the nearest dead fish, looking down at it, still inside the net.
+    sc.start_pos = (11., 0.4, 10.)
+    sc.start_heading_deg = 196.
+    sc.spool_pos = (11., 0.4, 0.)
+    sc.tether_length = 40.
     sc.objectives = [o for o in sc.objectives if o.kind == "pen_recover"]
     return sc
+
+
+def _variant(base: Scenario, key: str, name: str, brief: str, start, heading, spool, tether,
+             visibility=None) -> Scenario:
+    """Same site and physics, a different launch so each work order starts facing its own first target."""
+    base.key = key
+    base.name = name
+    base.brief = brief
+    base.start_pos = start
+    base.start_heading_deg = heading
+    base.spool_pos = spool
+    base.tether_length = tether
+    if visibility is not None:
+        base.visibility_m = visibility
+    return base
+
+
+def harbor_growth() -> Scenario:
+    """Level II launch: already on A3, the first thickness station, spool still outside the south-west corner."""
+    sc = harbor_inspection()
+    return _variant(sc, "harbor_growth", "碼頭海生物量測",
+                    "人在 A3 外側，先量這一根，再換樁，纜盤留在西南角。",
+                    (30, -17, 4), 67, (10, -21, 0), 90, visibility=9)
+
+
+def harbor_quay() -> Scenario:
+    """CP and sign-off launches: already on the quay face, heading along it, spool astern of the run."""
+    sc = harbor_inspection()
+    return _variant(sc, "harbor_quay", "碼頭壁抽測",
+                    "人已經在碼頭壁南端，沿壁面往北，纜盤在身後。",
+                    (38, -20, 6), 81, (34, -23, 0), 70, visibility=14)
+
+
+def harbor_signoff() -> Scenario:
+    """Sign-off launch: already outside A2, so the crack is the first thing ahead."""
+    sc = harbor_inspection()
+    return _variant(sc, "harbor_signoff", "碼頭複查",
+                    "人在 A2 外側。先拍裂痕，橫渡到 B3，再沿碼頭壁往南，在壁端上浮。",
+                    (22, -16, 9), 50, (18, -20, 0), 80, visibility=14)
+
+
+def hull_quarter() -> Scenario:
+    """Stern-quarter fouling run. The vehicle never crosses under the hull; the side change is astern of the rudder."""
+    sc = hull_inspection()
+    sc.obstacles = list(sc.obstacles) + [route_post("Stern post", 8, 10.5, 6)]
+    return _variant(sc, "hull_quarter", "船尾附著評級",
+                    "從船尾開始，右舷、繞過舵後方到左舷，再看螺槳與舵。",
+                    (12, 16, 6), -51, (8, 18, 0), 80, visibility=16)
+
+
+def hull_sides() -> Scenario:
+    """UT spots along the starboard side, around the stern in open water, then the port side. No path under the keel."""
+    sc = hull_inspection()
+    sc.obstacles = list(sc.obstacles) + [route_post("Stern quarter post", 16, 14, 5)]
+    return _variant(sc, "hull_sides", "舷側測厚",
+                    "右舷兩點、船尾開放水域繞到左舷兩點。不要從船底橫穿。",
+                    (52, 15, 4), 215, (56, 18, 0), 90, visibility=16)
+
+
+def aquaculture_pen_net() -> Scenario:
+    """Slack-water net round, launched just outside the damaged panels so the holes are the first thing in view."""
+    sc = aquaculture_pen_slack()
+    return _variant(sc, "aquaculture_pen_net", "箱網外側巡檢",
+                    "從破洞那一側下水，先拍洞，再順時針繞網，回到同一側回收。",
+                    (1.2, 0, 6), 12, (-4, 0, 0), 120, visibility=20)
+
+
+def aquaculture_pen_mooring() -> Scenario:
+    """Slack-water mooring run. The tender sits on the south-east buoy; the south lane joins the two ropes."""
+    sc = aquaculture_pen_slack()
+    sc.obstacles = list(sc.obstacles) + [route_post("South lane post", -2, 0, 6),
+                                         route_post("South-west post", -2, -16, 6)]
+    return _variant(sc, "aquaculture_pen_mooring", "錨繩巡檢",
+                    "先沿東南錨繩看到錨，再經南側導標換到西南錨繩，不要橫穿網箱。",
+                    (2, 18, 4), 100, (-2, 16, 0), 140, visibility=20)
 
 
 def cold_open_jacket() -> Scenario:
@@ -668,9 +763,16 @@ LIBRARY = {
     "coral_reef": coral_reef,
     "seagrass_meadow": seagrass_meadow,
     "harbor_inspection": harbor_inspection,
+    "harbor_quay": harbor_quay,
+    "harbor_growth": harbor_growth,
+    "harbor_signoff": harbor_signoff,
+    "hull_quarter": hull_quarter,
+    "hull_sides": hull_sides,
     "aquaculture_pen": aquaculture_pen,
     "aquaculture_pen_slack": aquaculture_pen_slack,
     "aquaculture_pen_inside": aquaculture_pen_inside,
+    "aquaculture_pen_net": aquaculture_pen_net,
+    "aquaculture_pen_mooring": aquaculture_pen_mooring,
     "cold_open_jacket": cold_open_jacket,
 }
 
