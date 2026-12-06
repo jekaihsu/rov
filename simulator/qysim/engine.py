@@ -438,11 +438,27 @@ class Simulator:
     def world_source(self) -> dict:
         return vehicle_world_source(self)
 
+    def flow_query_points(self) -> np.ndarray:
+        """World points for ``_sample_flow``: the CG, then the hull extremes.
+
+        The room samples this array once per tick together with the tether and the loose objects.
+        """
+        s = self.vehicle.s
+        body = self._flow_points
+        world = s.pos + body @ q_matrix(s.q).T
+        query = np.vstack([s.pos, world])
+        self._hull_flow_query = query
+        return query
+
     def _sample_flow(self, s) -> np.ndarray:
         """Local flow at the CG plus hull points (uneven flow gives torque, see Vehicle)."""
         body = self._flow_points
-        world = s.pos + body @ q_matrix(s.q).T
-        flows = self.world.current_at_many(np.vstack([s.pos, world]), self.t)
+        query = getattr(self, "_hull_flow_query", None)
+        self._hull_flow_query = None
+        if query is None:
+            world = s.pos + body @ q_matrix(s.q).T
+            query = np.vstack([s.pos, world])
+        flows = self.world.current_at_many(query, self.t)
         self.vehicle.current_points = (body, flows[1:])
         return flows[0]
 
