@@ -342,7 +342,7 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
     if (replay || selection === 'keyboard') return;
     if (disconnectedPad !== null) {
       if (frame.pad?.id === disconnectedPad && !document.hidden &&
-          frame.snapshot.axes.slice(0, 4).every(v => Math.abs(v) < 0.15) &&
+          (frame.snapshot.rawAxes || frame.snapshot.axes).slice(0, 4).every(v => Math.abs(v) < 0.15) &&
           frame.snapshot.buttons.every(v => v < 0.1)) hide();
       return;
     }
