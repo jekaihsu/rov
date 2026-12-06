@@ -132,7 +132,8 @@ class Simulator:
             self.world.obstacles = list(sc.obstacles)
             self.world.current = sc.current
             self.world.current.reseed(sc.seed or 0)
-            clear = [sc.start_pos, sc.spool_pos] + [o.point for o in sc.objectives if o.point is not None]
+            clear = [sc.habitat_origin or sc.start_pos, sc.spool_pos]
+            clear.extend(o.point for o in sc.objectives if o.point is not None)
             self.world.configure_habitat(getattr(sc, "biome", "temperate"), sc.seed or 0, keep_clear=clear,
                                          schools=getattr(sc, "fish_schools", None))
             self.world.configure_silt(sc_mod.silt_seabed_type(sc.biome, sc.seabed_type), sc.bnl_height_m, sc.bnl_mg_l)
@@ -147,7 +148,8 @@ class Simulator:
         self._flow_grid_seq = getattr(self, "_flow_grid_seq", 0)
         self.vehicle.seabed_depth = sc.seabed_depth
         self.vehicle.s.pos = np.array(sc.start_pos, float)
-        self.vehicle.s.q = q_from_euler(0.0, 0.0, math.radians(sc.start_heading_deg))
+        self.vehicle.s.q = q_from_euler(0.0, math.radians(sc.start_pitch_deg), math.radians(sc.start_heading_deg))
+        self._spawn_framing_released = False
         self.health = np.ones(len(self.vehicle.thrusters))
         self.controller = FlightController(self.vehicle)
         self.nav = Navigator(self.geo)
@@ -194,6 +196,51 @@ class Simulator:
         if not hasattr(self.world, "mission_run"):
             self.world.mission_run = MissionRun(self, mission_mode)
         self._log("scenario", f"載入情境 {sc.name}")
+
+    def _hold_spawn_framing(self, locked: bool, keep_depth: bool, pilot: dict, heading: float | None) -> None:
+        """Keep a depth-hold launch looking at its subject until the pilot flies away from that pose.
+
+        The motors still start locked. Once depth hold is on and the sticks are centred, the existing
+        attitude and depth loops servo the spawn quaternion and the spawn depth. Nothing here changes
+        the controller or the vehicle model; it only refreshes set-points the loops already track.
+        """
+        scenario = self.scenario
+        if not getattr(scenario, "start_depth_hold", False) or self._spawn_framing_released:
+            return
+        if self.remote_control or heading is not None:
+            self._spawn_framing_released = True
+            return
+        moved = any(abs(float(pilot.get(axis, 0.0))) > 0.02 for axis in ("heave", "pitch", "yaw", "roll"))
+        if moved:
+            self._spawn_framing_released = True
+            return
+        offset = self.vehicle.s.pos - np.asarray(scenario.start_pos, float)
+        if float(np.linalg.norm(offset[:2])) > 3.0:
+            self._spawn_framing_released = True
+            return
+        if locked or not keep_depth:
+            return
+        self.controller.depth_hold = float(scenario.start_pos[2])
+        self.controller.q_hold = q_from_euler(
+            0.0, math.radians(scenario.start_pitch_deg), math.radians(scenario.start_heading_deg))
+
+    def _freeze_spawn_pose(self, locked: bool, keep_depth: bool) -> None:
+        """Hold the launch pose through the motor lock, before depth hold is armed.
+
+        Thrusters stay at zero while locked. Without this, a hitch that delays the unlock lets buoyancy
+        and the righting moment erase the framing before the existing loops can track it. Once depth hold
+        is on, those loops take over and this does nothing.
+        """
+        if self._spawn_framing_released or not getattr(self.scenario, "start_depth_hold", False):
+            return
+        if self.remote_control or (not locked and keep_depth):
+            return
+        state = self.vehicle.s
+        state.q = q_from_euler(
+            0.0, math.radians(self.scenario.start_pitch_deg), math.radians(self.scenario.start_heading_deg))
+        state.omega[:] = 0.0
+        state.pos[:] = np.asarray(self.scenario.start_pos, float)
+        state.vel[:] = 0.0
 
     def _prewrap(self, cfg: dict) -> None:
         """Lay the cable around a pile: spool -> helix (~``turns``) -> ROV, ending on the ROV's side
@@ -326,6 +373,7 @@ class Simulator:
                     pilot["heave"] = 0.0
                 mode = "A"
 
+        self._hold_spawn_framing(locked, keep_depth, pilot, heading)
         self.last_pilot = pilot                    # final command (pilot or autopilot), for recordings
         if update_world:
             self.world.current.step_gust(dt, self.current_rng)
@@ -350,6 +398,7 @@ class Simulator:
                                                              for centre in self.vehicle.definition.hull_centres])
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
         v.step(dt, thr, w_tether + w_contact + self.tool_wrench + operation_wrench)
+        self._freeze_spawn_pose(locked, keep_depth)
         if update_world:
             self.world.step(dt, vehicles=[self.world_source()])
             from .operations import step_objects
