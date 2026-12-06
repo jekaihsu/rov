@@ -200,11 +200,7 @@
           "id": "hover",
           "kind": "station_keep",
           "label": "原地懸停 6 秒（人已經在圈裡）",
-          "point": [
-            0,
-            0,
-            3
-          ],
+          "point": [2, -1.7, 4.2],
           "radius": 2.2,
           "hold_s": 6
         },
