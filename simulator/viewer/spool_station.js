@@ -7,7 +7,7 @@
 // the tether reel. It is presentation only: the server has no boat collider, so the hull must stay clear of
 // where the vehicle surfaces (see docs/design/wind-farm/README.md).
 //
-//   const station = new SpoolStation(scene, loadIntroAssets);
+//   const station = new SpoolStation(scene, loadIntroAssets, renderer);   // renderer optional: pre-uploads maps
 //   station.build(world, startNed);          // after every world (re)build
 //   each frame: station.update(dt, introBoatShown, camera)   // camera: hide it while the water hides it
 //   station.labelPosition(world)             // where the "spool" label sits: the boat's stern
@@ -26,7 +26,7 @@ const LABEL_LIFT = 1.2;
 const stationMaterials = new WeakMap();
 const stationMaps = new WeakMap();
 
-function stationMap(source) {
+function stationMap(source, renderer) {
   if (stationMaps.has(source)) return stationMaps.get(source);
   const image = source.image;
   const scale = 128 / Math.max(image?.width || 0, image?.height || 0);
@@ -38,17 +38,19 @@ function stationMap(source) {
   const map = source.clone();
   map.source = new THREE.Source(canvas);
   map.needsUpdate = true;
+  // Upload once so a world rebuild does not stall on the first frame that shows the boat.
+  renderer?.initTexture(map);
   stationMaps.set(source, map);
   return map;
 }
 
-function stationMaterial(source) {
+function stationMaterial(source, renderer) {
   if (stationMaterials.has(source)) return stationMaterials.get(source);
   const material = source.clone();
   // Three copies userData but not onBeforeCompile. The clone needs its own water shader.
   delete material.userData.waterLighting;
   for (const key of Object.keys(material)) {
-    if (material[key]?.isTexture) material[key] = stationMap(material[key]);
+    if (material[key]?.isTexture) material[key] = stationMap(material[key], renderer);
   }
   stationMaterials.set(source, material);
   return material;
@@ -87,7 +89,8 @@ function batchFarDeck(level) {
 }
 
 export class SpoolStation {
-  constructor(scene, loadAssets) {
+  constructor(scene, loadAssets, renderer = null) {
+    this.renderer = renderer;
     this.scene = scene;
     this.loadAssets = loadAssets;
     this.boat = null;
@@ -126,10 +129,12 @@ export class SpoolStation {
         levels[2].distance = 4;
         this.batches = batchFarDeck(levels[2].object);
       }
+      const renderer = this.renderer;
       boat.traverse(function reduceStationMaterial(mesh) {
         if (!mesh.isMesh) return;
         mesh.material = Array.isArray(mesh.material)
-          ? mesh.material.map(stationMaterial) : stationMaterial(mesh.material);
+          ? mesh.material.map(material => stationMaterial(material, renderer))
+          : stationMaterial(mesh.material, renderer);
       });
     }
     this.boat = boat;
