@@ -66,7 +66,7 @@ const STRINGS = localize('career.copy', {
       title: "水池檢查潛",
       clientName: "YX 海事服務 · 訓練",
       summary: "水池檢查潛：解鎖、懸停、三面池壁各拍一張、回投放點。約 15–20 分。",
-      brief: "工單 YX-TR-001。載具 YX Model R。完成預潛檢查表後入水；解鎖推進器，池中央懸停 20 秒，北、東、南三面池壁各拍一張帶疊字照片，最後回投放點等回收。水面外禁止解鎖。",
+      brief: "工單 YX-TR-001。載具 YX Model R。完成預潛檢查表後入水；解鎖推進器，人已經在圈裡，原地懸停 6 秒，再依序拍北、東、南三面池壁，最後回投放點。水面外禁止解鎖。",
       radio: {
         speaker: "林岑",
         start: "入水。人離甲板再解鎖。",
@@ -75,7 +75,7 @@ const STRINGS = localize('career.copy', {
       },
       deliverables: {
         unlock: "解鎖推進器",
-        hover: "池中央懸停 20 秒（偏移 < 0.6 m）",
+        hover: "原地懸停 6 秒（人已經在圈裡）",
         photo_north: "北池壁照片",
         photo_east: "東池壁照片",
         photo_south: "南池壁照片",
@@ -86,7 +86,7 @@ const STRINGS = localize('career.copy', {
     p2_open_water: {
       title: "開放水域熟悉（見習考核）",
       clientName: "YX 海事服務 · 訓練",
-      summary: "見習考核：四個浮標檢查點、定深、鬆桿看漂移。全程真實模式。約 15–20 分。",
+      summary: "見習考核：四個檢查點、定深、鬆桿看漂移。全程真實模式。約 15–20 分。",
       brief: "工單 YX-TR-002。青嶼港外避風水域。依序通過四個檢查點，定深保持，途中鬆桿觀察漂移再穩住，回投放點。微流；推力不等於速度。考核強制真實設定。通過後頒發見習駕駛員執照。",
       radio: {
         speaker: "林岑",
@@ -99,7 +99,7 @@ const STRINGS = localize('career.copy', {
         cp1: "檢查點 1",
         depth_hold: "開啟定深",
         cp2: "檢查點 2",
-        drift: "懸停 15 秒，觀察漂移",
+        drift: "在二號檢查點懸停 3 秒，看漂移",
         cp3: "檢查點 3",
         cp4: "檢查點 4",
         recover: "回投放點上浮"
@@ -109,7 +109,9 @@ const STRINGS = localize('career.copy', {
       title: "碼頭外的第一張工單",
       clientName: "北堤漁港管理處",
       summary: "Level I 巡視：棧橋六根樁各拍一張樁身照，纜線不要繞樁。",
-      brief: "管理處要在颱風季前做一次 Level I 巡視，只要覆蓋、不要量測。棧橋下 A、B 兩列共六根樁，每根在水深約 6 m 拍一張樁身照，看得到樁就算。橫流偏東，繞樁前先想好怎麼退，回收時纜線不能纏在樁上。碼頭壁面有空就順手拍一張，管理處會很感激（但不會多付錢）。",
+      brief: "管理處要在颱風季前做一次 Level I 巡視，只要覆蓋、不要量測。人已經對著 A1。"
+        + "沿 A 列外側往北拍三根，從樁間空隙橫渡到 B 列，再沿 B 列外側往南拍完，在 B 列外上浮。"
+        + "不要從樁身中間穿，也不要原路折返，纜線才不會繞樁。碼頭壁面有空就順手拍一張（不會多付錢）。",
       radio: {
         speaker: "林督導",
         start: "第一張外面的單子。阿禾在甲板看線，你專心看樁。",
@@ -117,21 +119,34 @@ const STRINGS = localize('career.copy', {
         partial: "先交這些。剩下的樁我跟管理處說改天補。"
       },
       deliverables: {
+        lane_a1: "外側車道，A1 在前方",
         pile_a1: "A 列 1 號樁",
+        mid_a12: "外側到 A2 中途",
+        lane_a2: "沿外側到 A2",
         pile_a2: "A 列 2 號樁",
+        mid_a23: "外側到 A3 中途",
+        lane_a3: "沿外側到 A3",
         pile_a3: "A 列 3 號樁",
-        pile_b1: "B 列 1 號樁",
-        pile_b2: "B 列 2 號樁",
+        bay_out: "轉進樁間",
+        bay_mid: "樁間中段",
+        bay_in: "樁間北段",
+        gap_b: "B 列外側",
         pile_b3: "B 列 3 號樁",
+        lane_b2: "沿外側到 B2",
+        pile_b2: "B 列 2 號樁",
+        lane_b1: "沿外側到 B1",
+        pile_b1: "B 列 1 號樁",
         quay: "碼頭壁面概況（加分）",
-        recover: "回投放點回收"
+        recover: "在 B 列外側上浮"
       }
     },
     c1_pier_level2: {
       title: "碼頭 Level II 抽樣：海生物量測",
       clientName: "北堤漁港管理處",
       summary: "指定三根樁、各兩個高程，用雷射比例尺量海生物厚度。",
-      brief: "上次的照片管理處看完，想知道附著到底多厚。這次是 Level II 抽樣：A1、A3、B2 三根樁，在水深 4 m 和 12 m 各量一次。貼近到 1 m 左右、正對樁面、停穩，讓雷射點落在附著層上，讀數穩了才算。量完照常回投放點。",
+      brief: "上次的照片管理處看完，想知道附著到底多厚。人已經在 A3 外側。"
+        + "先量這一根的 4 m 和 12 m，再沿外側到 A1 量上下兩點，從樁間橫渡到 B2 量完，在橫渡那一側上浮。"
+        + "正對樁面、停穩，讓雷射點落在附著層上。不要穿樁。",
       radio: {
         speaker: "林督導",
         start: "雷射點要落在藤壺上，不是落在魚上。",
@@ -139,21 +154,28 @@ const STRINGS = localize('career.copy', {
         partial: "缺的那幾點我記下來，下次潮況好再補。"
       },
       deliverables: {
-        a1_upper: "A1 樁 · 水深 4 m",
-        a1_lower: "A1 樁 · 水深 12 m",
         a3_upper: "A3 樁 · 水深 4 m",
         a3_lower: "A3 樁 · 水深 12 m",
+        lane_a1: "沿外側到 A1",
+        a1_lower: "A1 樁 · 水深 12 m",
+        a1_upper: "A1 樁 · 水深 4 m",
+        bay_south: "轉到樁間",
+        bay_half: "樁間中段，下一根樁在前方",
+        bay_mid: "樁間橫渡",
+        gap_b2: "B2 外側",
         b2_upper: "B2 樁 · 水深 4 m",
         b2_lower: "B2 樁 · 水深 12 m",
         b2_photo: "B2 樁附著層近照（加分）",
-        recover: "回投放點回收"
+        recover: "在橫渡處上浮"
       }
     },
     c1_hull_fouling: {
       title: "貨輪船殼附著評級",
       clientName: "海鷗航運船管部",
       summary: "80 m 貨輪：兩側舭龍骨、螺槳、舵各拍一張評級照。靠近螺槳前先確認 LOTO。",
-      brief: "船管部要決定這次靠港要不要順便清船底。拍兩側舭龍骨、螺槳葉片、舵各一張，讓他們照照片給附著評級。螺槳區先跟船上確認主機停機、軸系上鎖（LOTO），沒確認之前離螺槳三公尺以內就算安全違規。船底下面沒有水面可以參考，留意自己的深度和纜線。",
+      brief: "船管部要決定這次靠港要不要順便清船底。人在船尾。先拍右舷舭龍骨，繞過舵的後方到左舷再拍，"
+        + "然後回到船尾看螺槳和舵。不要從船底橫穿。螺槳區先跟船上確認主機停機、軸系上鎖（LOTO），"
+        + "沒確認之前離螺槳三公尺以內就算安全違規。",
       radio: {
         speaker: "阿禾",
         start: "輪機長說主機停了，但你還是要聽到他親口說上鎖。",
@@ -162,18 +184,22 @@ const STRINGS = localize('career.copy', {
       },
       deliverables: {
         keel_starboard: "右舷舭龍骨",
+        stern_gate: "船尾右舷，準備換到左舷",
+        port_gate: "船尾左舷",
         keel_port: "左舷舭龍骨",
+        stern_return: "回到船尾左側",
+        prop_gate: "船尾正後方",
         loto: "主機停機、軸系上鎖（LOTO）",
         propeller: "螺槳葉片",
         rudder: "舵",
-        recover: "回投放點回收"
+        recover: "回船尾上浮"
       }
     },
     c1_dropped_object: {
       title: "港內掉落物",
       clientName: "北堤疏濬工程隊",
       summary: "能見度不到一公尺：先用聲納找到掉落的測量儀，再貼近用相機確認。",
-      brief: "工程隊的測量儀從工作船上掉下去了，大概在投放點東北方二十公尺內。水很濁，相機看不到一公尺。坐底用成像聲納掃，讀方位、轉向，慢慢接近回波，貼近到能看清楚再拍照確認。不要用推進器把泥打起來，那樣你也什麼都看不到。",
+      brief: "工程隊的測量儀從工作船上掉下去了。人已經在回波前方約八公尺，同一條線上。水很濁，相機看不到一公尺。坐底用成像聲納掃，讀方位，沿這條線慢慢接近，貼近到能看清楚再拍照確認。不要用推進器把泥打起來。",
       radio: {
         speaker: "工程隊 老蔡",
         start: "那台儀器比我的車還貴，拜託了。",
@@ -183,14 +209,14 @@ const STRINGS = localize('career.copy', {
       deliverables: {
         contact: "以聲納找到回波並接近",
         confirm_photo: "相機確認：測量儀",
-        recover: "回投放點回收"
+        recover: "在回波旁上浮"
       }
     },
     c1_quay_cp: {
       title: "碼頭鋼板樁防蝕抽測",
       clientName: "北堤漁港管理處",
       summary: "支線：碼頭壁三個點用 CP 探針頂住讀電位，找出保護不足的地方。",
-      brief: "管理處對我們有點信心了，追加一張小單：碼頭壁三個抽測點量陰極防蝕電位。探針要輕輕頂住壁面、停穩幾秒才有讀數；撞上去讀數不算，還會被扣分。讀數比 −800 mV 正的地方就是保護不足，報告裡要標出來。",
+      brief: "管理處追加一張小單：人已經在碼頭壁南端，沿壁面往北量三個點的陰極防蝕電位，在北端上浮。探針輕輕頂住壁面附近、停穩才有讀數；撞上去讀數不算。讀數比 −800 mV 正的地方就是保護不足。",
       radio: {
         speaker: "林督導",
         start: "這次是要你碰它，但要溫柔地碰。",
@@ -199,16 +225,16 @@ const STRINGS = localize('career.copy', {
       },
       deliverables: {
         cp_west: "碼頭壁 南段 · 水深 6 m",
-        cp_mid: "碼頭壁 中段 · 水深 10 m",
+        cp_mid: "碼頭壁 中段 · 水深 8 m",
         cp_east: "碼頭壁 北段 · 水深 6 m",
-        recover: "回投放點回收"
+        recover: "在北端上浮"
       }
     },
     c1_hull_ut: {
       title: "船殼測厚抽點",
       clientName: "海鷗航運船管部",
       summary: "支線：船殼舷側四個點用超音波測厚，船級年檢要用。",
-      brief: "船管部的船級年檢需要舷側抽點測厚。左右舷、船中前後各一點，水深約 4 m。探頭要貼住鋼板、停穩，讀數才可信。這次不靠近螺槳，但船底下面一樣沒有水面參考。",
+      brief: "船管部的船級年檢需要舷側抽點測厚。人在右舷。先量右舷前後兩點，再從船尾外側繞到左舷量完，在左舷上浮。不要從船底橫穿。探頭貼住鋼板、停穩，讀數才可信。",
       radio: {
         speaker: "阿禾",
         start: "四個點，量完就收工。今天甲板便當是排骨。",
@@ -218,18 +244,22 @@ const STRINGS = localize('career.copy', {
       deliverables: {
         ut_sb_fwd: "右舷 船中前",
         ut_sb_aft: "右舷 船中後",
-        ut_ps_fwd: "左舷 船中前",
+        stern_aft: "右舷船尾",
+        stern_quarter: "船尾外側",
+        stern_port: "繞過船尾",
+        stern_clear: "左舷船尾",
         ut_ps_aft: "左舷 船中後",
-        recover: "回投放點回收"
+        ut_ps_fwd: "左舷 船中前",
+        recover: "在左舷上浮"
       }
     },
     c1_signoff_exam: {
       title: "章末：交班前複查（二級考核）",
       clientName: "北堤漁港管理處",
       summary: "二級考核：回到上次的三個異常點，照原本的角度重拍，讓下一班找得到。全程真實模式。",
-      brief: "這是二級駕駛員考核，也是一張真的工單：管理處要比對上次記下的三個異常有沒有惡化。"
-        + "A2 樁水深 10 m 的裂痕、B3 樁水深 14 m 的混凝土剝落、碼頭壁南段水深 12 m 的缺角，"
-        + "各從原本的位置（約 1–2.5 m）正對重拍；碼頭壁中段再做一次 6 秒定點目視。纜線不要繞樁，回收前全部做完。",
+      brief: "這是二級駕駛員考核，也是一張真的工單：管理處要比對上次的三個異常有沒有惡化。人在 A2 外側。"
+        + "先拍水深 10 m 的裂痕，沿外側橫渡到 B3 拍剝落，再沿碼頭壁做定點目視和南段缺角，在壁端上浮。"
+        + "不要穿樁，也不要原路折返。",
       radio: {
         speaker: "林督導",
         start: "考官還是我。照片要讓下一班的人看得懂，這就是考題。",
@@ -238,17 +268,20 @@ const STRINGS = localize('career.copy', {
       },
       deliverables: {
         a2_crack: "A2 樁 · 水深 10 m 裂痕",
-        b3_spall: "B3 樁 · 水深 14 m 剝落",
-        quay_chip: "碼頭壁南段 · 水深 12 m 缺角",
-        quay_station: "碼頭壁中段 · 定點目視 6 秒",
-        recover: "回投放點回收"
+        lane_north: "沿外側往北",
+        cross_bay: "從樁間橫渡",
+        gap_b: "B 列外側",
+        b3_spall: "B3 樁 · 水深 12 m 剝落",
+        quay_station: "碼頭壁中段 · 定點目視",
+        quay_chip: "碼頭壁南段 · 水深 10 m 缺角",
+        recover: "在壁端上浮"
       }
     },
     c2_net_inspection: {
       title: "網衣巡檢",
       clientName: "東澳外海箱網場",
       summary: "平潮時沿箱網外側繞一圈，找出兩個網衣破洞並拍照。靠太近推進器會吸網。",
-      brief: "場長說最近每天少魚，懷疑網衣破了。趁平潮從網外側繞一圈（東、北、西、南四個方位都要經過），看到破洞就停下來正對拍照。不要貼網太近，推進器會把網衣吸過來；纜線也別跨過繫泊纜。",
+      brief: "場長說最近每天少魚，懷疑網衣破了。人已經在破洞這一側：先拍兩個洞，再順時針每四十五度停一次，繞回同一側。不要貼網太近，推進器會把網衣吸過來；纜線也別跨過繫泊纜。",
       radio: {
         speaker: "場長 阿美",
         start: "魚很怕生，你慢一點，牠們就不會亂跑。",
@@ -256,12 +289,16 @@ const STRINGS = localize('career.copy', {
         partial: "先補找到的這個，剩下的明天平潮再看。"
       },
       deliverables: {
-        ring_south: "南側網外（水深 7 m）",
-        ring_east: "東側網外",
-        ring_north: "北側網外",
-        ring_west: "西側網外",
         hole_upper: "破洞 · 水深約 7 m",
         hole_lower: "破洞 · 水深約 13 m",
+        ring_south: "南側網外",
+        ring_se: "東南網外",
+        ring_east: "東側網外",
+        ring_ne: "東北網外",
+        ring_north: "北側網外",
+        ring_nw: "西北網外",
+        ring_west: "西側網外",
+        ring_sw: "西南網外",
         recover: "回投放點回收"
       }
     },
@@ -286,7 +323,7 @@ const STRINGS = localize('career.copy', {
       title: "章末：颱風過後的錨繩（箱網簽注考核）",
       clientName: "東澳外海箱網場",
       summary: "沿南側兩條錨繩從浮標看到錨，記錄錨繩狀況。全程真實模式。",
-      brief: "颱風剛過，場長要確認繫泊還撐得住。從東南、西南兩個角浮標下去，沿錨繩一路看到錨，錨繩中段各拍一張狀況照。自己的纜線不要跨過錨繩。這是箱網作業簽注的考核。",
+      brief: "颱風剛過，場長要確認繫泊還撐得住。人在東南浮標：沿這一條錨繩看到錨，再經南側導標換到西南錨繩，不要橫穿網箱。自己的纜線不要跨過錨繩。這是箱網作業簽注的考核。",
       radio: {
         speaker: "林督導",
         start: "湧浪會讓你上下晃，那是正常的，不是你的錯。",
@@ -297,10 +334,14 @@ const STRINGS = localize('career.copy', {
         east_buoy: "東南角浮標下方",
         east_line: "東南錨繩中段",
         east_anchor: "東南錨",
-        west_buoy: "西南角浮標下方",
-        west_line: "西南錨繩中段",
+        south_near: "南側導標，離開錨繩",
+        south_mid: "南側中段導標",
+        south_far: "西南導標",
+        south_west: "西南錨繩外側",
         west_anchor: "西南錨",
-        recover: "回投放點回收"
+        west_line: "西南錨繩中段",
+        west_buoy: "西南角浮標下方",
+        recover: "在西南浮標上浮，工作船過來接"
       }
     }
   },
