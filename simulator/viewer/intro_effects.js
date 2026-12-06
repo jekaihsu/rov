@@ -3,6 +3,7 @@
 // lamp glow used for the surface function check. All effects are plain three.js objects added to the scene by
 // the caller; update(dt) advances them and dispose() frees their GPU resources.
 import * as THREE from 'three';
+import {presentedLampHex} from './fx/lamp_tint.js';
 
 const RING_COUNT = 6;
 const GRAVITY = -9.81;
@@ -163,12 +164,15 @@ export class IntroEffects {
   /** Lamp glow at the given world positions with brightness 0..1 (0 hides it). */
   setLamps(positions, level) {
     const on = level > 0.01;
+    const glow = presentedLampHex(0xfff4dc);
     this.lamps.forEach(function placeLamp(sprite, i) {
       sprite.visible = on && !!positions[i];
       if (!sprite.visible) return;
       sprite.position.copy(positions[i]);
+      sprite.material.color.setHex(glow);
       sprite.material.opacity = level;
     });
+    this.lampLight.color.setHex(presentedLampHex(0xfff2dc));
     this.lampLight.intensity = on ? level * 25 : 0;
     if (on && positions[0]) this.lampLight.position.copy(positions[0]).lerp(positions[1] || positions[0], 0.5);
   }

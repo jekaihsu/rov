@@ -130,7 +130,7 @@ export function validRoom(room) {
 // A YX contract dive carries ?contract=<id>; an exam also forces the real fidelity preset (?fidelity=real&exam=1)
 // and drops the per-item fidelity overrides so nothing beyond the real vehicle leaks into it.
 export const EXAM_CLEARED_PARAMS = ['cam', 'gimbal', 'videoDelayMs', 'presentation', 'thirdPerson', 'underwaterAudio',
-  'diveMusic', 'procedure', 'beautify', 'vision'];
+  'diveMusic', 'procedure', 'beautify', 'vision', 'lampAmber'];
 function careerParams(url, choice) {
   if (choice.contract) url.searchParams.set('contract', choice.contract);
   else url.searchParams.delete('contract');

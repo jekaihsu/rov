@@ -7,6 +7,7 @@
 // are then only used by the legacy look. The silt puff sprites are made exposure-neutral there.
 import * as THREE from 'three';
 import {registerFidelityItem, getFidelity} from '../fidelity.js';
+import {LAMP_AMBER, LAMP_STOCK, lampAmberEnabled} from './lamp_tint.js';
 import {addMediumContributor} from './water_optics.js';
 import {lampBackscatter, presentedVisibility, siltExtinction, siltOpticsAt, SILT_OPTICS} from './silt_field.js';
 
@@ -17,7 +18,12 @@ const STRINGS = {
   siltVisibilityFloorHelp: '輔助：揚沙最濃時仍保留基本能見度的 25%。真機揚沙可完全看不見。'
 };
 const MAX_PUFFS = 64;
-const LAMP_COLOUR = new THREE.Color(0xfff2dc);
+const LAMP_COLOUR = new THREE.Color(LAMP_STOCK);
+
+function presentedLampColour() {
+  return LAMP_COLOUR.setHex(lampAmberEnabled() ? LAMP_AMBER : LAMP_STOCK);
+}
+
 const SILT_COLOUR = new THREE.Color('#3b3a26');
 const SPRITE_DAY_COLOUR = new THREE.Color('#8c8466');
 const LAMP_HALF_ANGLE_COS = Math.cos(0.5);
@@ -167,6 +173,7 @@ export class SiltRenderer {
       visibility = this.visibilityM * (1 - 0.75 * share);
       this.optics = {mgL: 0, c: 4.8 / visibility, visibility, share, veil: 0};
     }
+    presentedLampColour();
     waterColour.lerp(SILT_COLOUR, Math.min(0.7, share * 0.7));
     if (this.optics.veil > 0) {
       // Footage of real silt-outs stays dark brown-green with lamps on: the veil lifts the fog only partly.

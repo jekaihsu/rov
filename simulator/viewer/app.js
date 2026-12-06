@@ -65,6 +65,7 @@ import {inspectObservation} from './observation_camera.js';
 import {installPilotGuide} from './pilot_guide.js';
 import {drawROVAttitude} from './attitude_indicator.js';
 import { installUnderwaterPipeline } from './fx/pipeline.js';
+import {installLampTint} from './fx/lamp_tint.js';
 import { applyUnderwaterLighting } from './underwater_lighting.js';
 import { SiltRenderer } from './fx/silt.js';
 import { createDaylight } from './fx/daylight.js';
@@ -193,6 +194,7 @@ function aimBeams() {
   }
 }
 aimBeams();
+installLampTint({lights: leds, beamMaterial: beamMat, beams});
 
 // top-view marker: arrow on the ROV pointing along the nose (scaled with view height)
 const topMark = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, .9), new THREE.Vector2(.5, -.5), new THREE.Vector2(0, -.2), new THREE.Vector2(-.5, -.5)])),
