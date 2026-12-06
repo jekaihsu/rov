@@ -3,6 +3,7 @@ import {dressMort} from './pen_life.js';
 import {createVehicleModel} from './vehicle_models.js';
 import {Cable} from './cable.js';
 import {applyVehicleSticker} from './vehicle_stickers.js';
+import {tintLamp} from './fx/lamp_amber.js';
 const P=(p)=>new THREE.Vector3(-p[1],-p[2],p[0]);
 const Q=q=>new THREE.Quaternion(-q[2],-q[3],q[1],q[0]);
 export class Fleet {
@@ -48,7 +49,11 @@ export class Fleet {
       p.model?.updateArm(p.state.operations?.arm);
       applyVehicleSticker(p.model,p.state.appearance?.sticker||'none');
       for(const rotor of p.model?.rotors||[]){rotor.ang+=(p.state.thrust?.[rotor.thrusterIndex]||0)*dt*40;rotor.o.quaternion.copy(rotor.base).multiply(this.rotorRotation.setFromAxisAngle(rotor.axis,rotor.ang));}
-      const led=p.state.rc?.right_switch||0;p.lights.forEach(l=>l.intensity=led===2?38:led===1?14:0);
+      const led = p.state.rc?.right_switch || 0;
+      for (const light of p.lights) {
+        light.intensity = led === 2 ? 38 : led === 1 ? 14 : 0;
+        tintLamp(light.color);
+      }
       // Network nodes stay unchanged between packets; avoid rebuilding the same
       // tube geometry on every display frame while hull interpolation continues.
       if(p.cableDirty){p.cable.update((p.state.tether?.nodes||[]).map(P));p.cableDirty=false;}

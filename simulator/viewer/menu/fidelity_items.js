@@ -8,6 +8,7 @@ import '../tether_reel.js';
 import '../fx/silt.js';
 import '../vision/overlay.js';
 import '../fx/beautify.js';
+import '../fx/lamp_amber.js';
 import '../onboard/camera_look.js';
 import '../audio/fidelity.js';
 import '../story/feel_settings.js';

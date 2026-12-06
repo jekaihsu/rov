@@ -7,6 +7,7 @@
 // are then only used by the legacy look. The silt puff sprites are made exposure-neutral there.
 import * as THREE from 'three';
 import {registerFidelityItem, getFidelity} from '../fidelity.js';
+import {tintLamp} from './lamp_amber.js';
 import {addMediumContributor} from './water_optics.js';
 import {lampBackscatter, presentedVisibility, siltExtinction, siltOpticsAt, SILT_OPTICS} from './silt_field.js';
 
@@ -141,6 +142,7 @@ export class SiltRenderer {
    * `real` selects the physical exponential fog; otherwise the caller's display fog distances are used.
    */
   update({camera, state, world, waterColour, real, displayFar, lampLevel = 0, rov}) {
+    tintLamp(LAMP_COLOUR);
     const scene = this.scene;
     const environment = state?.environment;
     const modern = !!environment?.turbidity;

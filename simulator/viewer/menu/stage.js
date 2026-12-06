@@ -9,6 +9,7 @@ import { applyVehicleSticker } from '../vehicle_stickers.js';
 import { automaticSceneDetail, configureRenderQuality, updateRenderQuality } from '../render_quality.js';
 import { createFrameGate } from '../prefs/display.js';
 import { Humanoid } from '../humanoid.js';
+import { tintLamp } from '../fx/lamp_amber.js';
 // Camera per screen: eye offset from the vehicle (metres, three.js axes); shift moves the vehicle right of
 // the screen centre by that many metres (the menus sit on the left), lift raises the look point.
 const POSES = {
@@ -607,6 +608,9 @@ export function createStage(host, { quality = 'auto' } = {}) {
       scene.fog.far = sea[2];
     }
     environment?.update(dt, camera, new THREE.Vector3(0.1, 0, 0));
+    lamps.traverse(function tintShowcaseLamp(object) {
+      if (object.isSpotLight) tintLamp(object.color);
+    });
     dressing.userData.crew?.update?.(dt);
     if (state.modelReady && firstModelFrame) {
       firstModelFrame = false;

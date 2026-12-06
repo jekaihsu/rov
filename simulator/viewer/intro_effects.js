@@ -3,6 +3,7 @@
 // lamp glow used for the surface function check. All effects are plain three.js objects added to the scene by
 // the caller; update(dt) advances them and dispose() frees their GPU resources.
 import * as THREE from 'three';
+import {tintLamp} from './fx/lamp_amber.js';
 
 const RING_COUNT = 6;
 const GRAVITY = -9.81;
@@ -174,6 +175,10 @@ export class IntroEffects {
   }
 
   update(dt) {
+    tintLamp(this.lampLight.color);
+    for (const sprite of this.lamps) {
+      tintLamp(sprite.material.color);
+    }
     stepParticles(this.splash, dt, GRAVITY, 0.8, function aboveWater(y) {
       return y >= 0;
     });

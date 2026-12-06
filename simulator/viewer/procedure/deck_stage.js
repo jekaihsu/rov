@@ -13,6 +13,7 @@
 // Vehicle frame of the viewer model: +z forward, +x port, +y up (three = (-east, -down, north)).
 import * as THREE from 'three';
 import {installAudio} from '../audio/engine.js';
+import {tintLamp} from '../fx/lamp_amber.js';
 import {deckShot} from './deck_flow.js';
 import { localize } from '../i18n/index.js';
 
@@ -378,8 +379,13 @@ export function createDeckStage({getIntro, rov, getRotors}) {
     leds[2].visible = powered && Math.floor(now / 420) % 2 === 0;
     const lit = !!p.lamps;
     for (const object of lampGroup.children) {
-      if (object.isSpotLight) object.intensity = lit ? LAMP_CANDELA : 0;
-      else if (object.isSprite || object.isMesh) object.visible = lit;
+      if (object.isSpotLight) {
+        object.intensity = lit ? LAMP_CANDELA : 0;
+        tintLamp(object.color);
+      } else if (object.isSprite || object.isMesh) {
+        object.visible = lit;
+        tintLamp(object.material.color);
+      }
     }
     driveMotor(p.diagnostic > 0);
     placeCamera(p, shape, dt);

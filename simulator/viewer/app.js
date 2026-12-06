@@ -20,6 +20,7 @@ import { pilotReadings, showsTruth, formatKnots } from './hud/sensor_view.js';
 import {installTetherReel} from './tether_reel.js';
 import {thrusterLabel} from './hud/thruster_names.js';
 import {installStartPresentation} from './start_presentation.js';
+import {installLampAmber} from './fx/lamp_amber.js';
 import {installSpawnHold, installSpawnLoadPause, primeSpawnHold} from './spawn_hold.js';
 import {objectiveFade, objectiveNearFade} from './hud/objective_fade.js';
 import {installFlightFeedback} from './story/flight_feedback.js';
@@ -193,6 +194,7 @@ function aimBeams() {
   }
 }
 aimBeams();
+installLampAmber({beam: beamMat, beams});
 
 // top-view marker: arrow on the ROV pointing along the nose (scaled with view height)
 const topMark = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, .9), new THREE.Vector2(.5, -.5), new THREE.Vector2(0, -.2), new THREE.Vector2(-.5, -.5)])),
