@@ -7,6 +7,7 @@
 // are then only used by the legacy look. The silt puff sprites are made exposure-neutral there.
 import * as THREE from 'three';
 import {registerFidelityItem, getFidelity} from '../fidelity.js';
+import {vehicleLampColor} from './lamp_amber.js';
 import {addMediumContributor} from './water_optics.js';
 import {lampBackscatter, presentedVisibility, siltExtinction, siltOpticsAt, SILT_OPTICS} from './silt_field.js';
 
@@ -168,6 +169,8 @@ export class SiltRenderer {
       this.optics = {mgL: 0, c: 4.8 / visibility, visibility, share, veil: 0};
     }
     waterColour.lerp(SILT_COLOUR, Math.min(0.7, share * 0.7));
+    // Same lamp colour as the flight-view lights, including the amber training tint.
+    LAMP_COLOUR.setHex(vehicleLampColor());
     if (this.optics.veil > 0) {
       // Footage of real silt-outs stays dark brown-green with lamps on: the veil lifts the fog only partly.
       this._colour.copy(LAMP_COLOUR).multiplyScalar(0.45);

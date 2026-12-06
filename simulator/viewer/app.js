@@ -67,6 +67,7 @@ import {drawROVAttitude} from './attitude_indicator.js';
 import { installUnderwaterPipeline } from './fx/pipeline.js';
 import { applyUnderwaterLighting } from './underwater_lighting.js';
 import { SiltRenderer } from './fx/silt.js';
+import { installVehicleLampTint } from './fx/lamp_amber.js';
 import { createDaylight } from './fx/daylight.js';
 import { readReplay } from './replay_store.js';
 import { installDebrief } from './debrief/install.js';
@@ -193,6 +194,11 @@ function aimBeams() {
   }
 }
 aimBeams();
+const lampTint = installVehicleLampTint({
+  lights: leds,
+  beamColor: beamMat.uniforms.uColor.value,
+  glows: beams,
+});
 
 // top-view marker: arrow on the ROV pointing along the nose (scaled with view height)
 const topMark = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, .9), new THREE.Vector2(.5, -.5), new THREE.Vector2(0, -.2), new THREE.Vector2(-.5, -.5)])),
@@ -1315,6 +1321,7 @@ function frame(now) {
   shaderWarmup.update(now, {idleCover: isIdleCover({coldOpen})});
   fleet.update(dt);
   _wc.copy(waterSurf).lerp(waterDeep, 1 - Math.exp(-camDepth / 13));
+  lampTint.update();
   siltFx.update({camera, state: S, world: W, waterColour: _wc, real: $('optFog').checked && camMode !== 'top',
     displayFar: Math.max(90, cameraRig.topH * 4), lampLevel: [0, .55, 1][S?.rc?.right_switch || 0] || 0, rov: rovG});
   daylightRig.update({ camera, world: W, dt, view: camMode, surface, renderer });

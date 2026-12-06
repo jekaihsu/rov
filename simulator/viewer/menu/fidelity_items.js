@@ -6,6 +6,7 @@ import '../procedure/fidelity_item.js';
 import '../hud/sensor_view.js';
 import '../tether_reel.js';
 import '../fx/silt.js';
+import '../fx/lamp_amber.js';
 import '../vision/overlay.js';
 import '../fx/beautify.js';
 import '../onboard/camera_look.js';
