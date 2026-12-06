@@ -59,6 +59,7 @@ class LegacySimulator(Simulator):
                     pilot["heave"] = 0.0
                 mode = "A"
 
+        self._hold_spawn_framing(locked, keep_depth, pilot, heading)
         self.last_pilot = pilot                    # final command (pilot or autopilot), for recordings
         if update_world:
             self.world.current.step_gust(dt, self.current_rng)
@@ -81,6 +82,7 @@ class LegacySimulator(Simulator):
                                                              for centre in self.vehicle.definition.hull_centres])
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
         v.step(dt, thr, w_tether + w_contact + self.tool_wrench + operation_wrench)
+        self._freeze_spawn_pose(locked, keep_depth)
         if update_world:
             self.world.step(dt, vehicles=[self.world_source()])
             from qysim.operations import step_objects

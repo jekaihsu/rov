@@ -8,6 +8,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const isGlb = (buf) => buf.byteLength > 12 && new TextDecoder().decode(new Uint8Array(buf, 0, 4)) === 'glTF';
 
+// Optional async wrapper around the synchronous parse, so a caller can pause the sim clock first.
+let aroundParse = null;
+
+export function setAroundGlbParse(fn) {
+  aroundParse = fn;
+}
+
 export async function fetchGlb(url) {
   try {
     const r = await fetch(url);
@@ -25,7 +32,12 @@ export async function fetchGlb(url) {
 export async function loadGLTF(...urls) {
   let err;
   for (const url of urls) {
-    try { return await loader.parseAsync(await fetchGlb(url), ''); } catch (e) { err = e; }
+    try {
+      const buf = await fetchGlb(url);
+      const parse = () => loader.parseAsync(buf, '');
+      if (aroundParse) return await aroundParse(parse);
+      return await parse();
+    } catch (e) { err = e; }
   }
   throw err;
 }
