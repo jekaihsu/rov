@@ -18,3 +18,4 @@ import '../input/keyboard_layout.js';
 import '../prefs/camera_items.js';
 import '../career/fidelity_item.js';
 import '../brand/chapter_card.js';
+import '../training/hold_without_lock.js';

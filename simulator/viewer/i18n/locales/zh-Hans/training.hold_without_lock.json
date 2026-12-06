@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "无底锁仍定点",
+  "holdWithoutLockHelp": "训练选项：DVL 没有底锁时仍保持位置，第一次飞行停在原处。关闭后与真机相同，失锁就回到手动推力。"
+}

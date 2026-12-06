@@ -53,5 +53,9 @@ export function shapeStick(x, y, {inner, outer, expo, invert}) {
 export function assistFields(state, controls) {
   const assist = state?.assist;
   if (!assist || typeof assist !== "object" || Array.isArray(assist)) return {};
-  return { assist: controls.assist, profile: controls.profile };
+  const fields = { assist: controls.assist, profile: controls.profile };
+  if (typeof controls.holdWithoutLock === "boolean") {
+    fields.hold_without_lock = controls.holdWithoutLock ? 1 : 0;
+  }
+  return fields;
 }

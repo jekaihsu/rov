@@ -126,6 +126,7 @@ test("first-time tips fire on their event once per profile", () => {
   const lost = { sensors: { dvl: { status: "lost", reason: "too_high" } } };
   assert.equal(pendingTip(progress, state({ ...lost, rc: { assist: 0 } })), null, "manual flight needs no DVL");
   assert.equal(pendingTip(progress, state({ ...lost, rc: { assist: 2 } })), "dvl");
+  assert.equal(pendingTip(progress, state({ ...lost, rc: { assist: 2 }, assist: { level: 2 } })), null);
   assert.equal(pendingTip(progress, state({ turbidity: { visibility_m: 0.8 } })), "visibility");
   assert.equal(pendingTip(progress, state({ silt: 0.8 })), "visibility");
   progress.tips.tether = true;

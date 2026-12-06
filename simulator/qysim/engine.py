@@ -105,6 +105,15 @@ def vehicle_world_source(sim) -> dict:
     return source
 
 
+def _optional_flag(value):
+    """0/1 or bool from an optional RC field, or None when the value cannot be used."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and math.isfinite(value) and value in (0, 1):
+        return bool(int(value))
+    return None
+
+
 class Simulator:
     def __init__(self, scenario: str = "open_water", seed: int | None = None, rate_hz: float = 100.0,
                  model_id: str = "x1", vehicle_id: str = "default", shared_world=None,
@@ -155,6 +164,8 @@ class Simulator:
         self.nav = Navigator(self.geo)
         self.rc_physical = RCState()
         self.rc_sdk = RCState()
+        # Training option from the viewer. Omitted RC leaves the real-vehicle fallback (drift without lock).
+        self.hold_without_lock = False
         self.input_latched = False
         self.control_generation = getattr(self, "control_generation", 0) + 1
         self.remote_control = False
@@ -352,8 +363,11 @@ class Simulator:
         heading = None
         assist = 0 if self.remote_control else rc.assist
         failsafe = self.link.failsafe_command(self)
+        # SDK remote control and the failsafe fly their own commands; the training hold stays with the pilot.
+        training_hold = bool(self.hold_without_lock) and not self.remote_control
         if failsafe is not None:
             locked, mode, assist, keep_depth = False, "A", 0, True
+            training_hold = False
             pilot = {k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
             pilot["heave"] = failsafe["heave"]
             if failsafe["depth"] is not None:
@@ -365,6 +379,7 @@ class Simulator:
                 out = self.nav.step(dt, measured.pos, measured.yaw, measured.vel_world, pilot, v.p.vmax[0])
             if out is not None:
                 assist = 0
+                training_hold = False
                 pilot = {**{k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}, **out.cmd}
                 heading = out.heading
                 if out.depth is not None:
@@ -388,7 +403,8 @@ class Simulator:
         if measured is not None:
             dvl_valid = measured.dvl_valid
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured,
+                                     hold_without_lock=training_hold) * self.health
         thr = self.power.apply(self, thr, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity())
         n_events = len(self.world.events)
@@ -1125,6 +1141,11 @@ class Simulator:
         profile = msg.get("profile", default_profile)
         valid_profile = isinstance(profile, str) and profile in ("cine", "normal", "sport")
         self.rc_physical.profile = profile if valid_profile else "normal"
+        if "hold_without_lock" in msg:
+            flag = _optional_flag(msg.get("hold_without_lock"))
+            self.hold_without_lock = False if flag is None else flag
+        elif not partial:
+            self.hold_without_lock = False
         for k, val in msg.items():
             if k in ("left_ud", "left_lr", "right_ud", "right_lr", "left_wave", "right_wave"):
                 self.rc_physical.set_channel(k, val)

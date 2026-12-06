@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "Hold position without bottom lock",
+  "holdWithoutLockHelp": "Training option: hold position when the Doppler velocity log has no bottom lock, so a first flight stays still. Turn it off to drift like the real vehicle."
+}
