@@ -28,10 +28,10 @@ LIMIT = 300_000
 INIT = "localStorage.setItem('rov.intro.seen.v1', '1');"
 # Pool checkout, as in browser_career_smoke.py: [position NED, heading deg, frames of 0.1 s, photo?]
 POOL_SCRIPT = [
-    [[0, 3.8, 3], 0, 230, False],
-    [[6, 0, 4], 0, 2, True],
-    [[0, 6, 4], 90, 2, True],
-    [[-6, 0, 4], 180, 2, True],
+    [[0, 0, 3], 0, 90, False],
+    [[5.5, 0, 3.5], 0, 2, True],
+    [[0.5, 5.5, 3.5], 90, 2, True],
+    [[-5.5, 4, 3.5], 180, 2, True],
     [[0, 0, 0.6], 0, 5, False],
 ]
 DRIVE = '''(steps) => {
