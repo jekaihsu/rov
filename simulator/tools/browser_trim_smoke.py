@@ -79,6 +79,7 @@ def main():
     with sync_playwright() as playwright:
         browser = launch(playwright)
         page = browser.new_page(viewport=VIEW)
+        page.set_default_timeout(timeout(30000))
         page.goto(f'{http_base()}/?play=1&fidelity=real&scenario=tutorial_pool&trim_gear=gripper'
                   f'&room=trim-y1&quality=performance&ws={ws_base()}')
         panel = page.locator('#procedurePanel')
