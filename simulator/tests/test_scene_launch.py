@@ -23,8 +23,9 @@ class LaunchLayoutTest(unittest.TestCase):
     def test_shifted_sites_preserve_mission_and_cable(self):
         for site, original, spool, cable, points in (
             (aquaculture_pen(), (3, 0, 7), (-2, 0, 0), 150, [(3, 0, 7), (3, 0, 7), (9, 1, 15)]),
-            (harbor_inspection(), (0, 0, 3), (-3, 0, 0), 75,
-             [(18, -10, 8), (18, 10, 8), (39, 0, 10), (-2, 0, .5)]),
+            # Y5 route: the launch sits at the head of the A-row lane.
+            (harbor_inspection(), (14, -18, 5), (10, -21, 0), 90,
+             [(19, -14, 6), (31, -14.5, 6), (33.5, -12, 6), (33.5, -2, 6), (33.5, 7.4, 6), (20, 4, 1)]),
             (tutorial_pool(), (0, 0, 3), (-3, 0, 0), 35, []),
         ):
             with self.subTest(site=site.key):
