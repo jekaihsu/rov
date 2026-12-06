@@ -4,7 +4,26 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 from _browser import http_base, launch, timeout, ws_base
-from browser_menu_gamepad_smoke import FAKE_PAD, frames
+
+# Copied rather than imported: importing browser_menu_gamepad_smoke runs that whole smoke at import time.
+FAKE_PAD = """
+window.__pad = {buttons: Array(17).fill(0), axes: [0, 0, 0, 0]};
+const fakePad = {
+  id: 'Xbox 360 Controller (STANDARD GAMEPAD Vendor: 045e Product: 028e)', index: 0, connected: true,
+  mapping: 'standard', vibrationActuator: null,
+  get axes() { return window.__pad.axes.slice(); },
+  get buttons() { return window.__pad.buttons.map(value => ({pressed: value > 0.5, touched: value > 0, value})); },
+  get timestamp() { return performance.now(); },
+};
+Object.defineProperty(navigator, 'getGamepads', {value: () => [fakePad, null, null, null], configurable: true});
+"""
+
+
+def frames(page, count=4):
+    """Let the page render a few frames so its polling loop sees the current pad state."""
+    page.evaluate('n => new Promise(done => { let left = n; (function tick() { if (--left <= 0) done(); '
+                  'else requestAnimationFrame(tick); })(); })', count)
+
 
 OUT = Path(__file__).resolve().parents[2] / 'docs/design/photo-replay-x3'
 
