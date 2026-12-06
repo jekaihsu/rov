@@ -18,6 +18,8 @@
   "limited": "推力飽和",
   "limitedHelp": "強い潮流などにより、指令を維持する推力が不足しています。",
   "holding": "定点保持中",
+  "trainingHold": "訓練定点",
+  "trainingHoldHelp": "まだスティックを倒していないか、DVL にボトムロックがありません。この訓練オプションが位置を保持しています。",
   "manualOverride": "シミュレーターはアシスト作動中と報告",
   "dvl": {
     "too_high": [

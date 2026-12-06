@@ -18,6 +18,8 @@
   "limited": "推力饱和",
   "limitedHelp": "推力不足以维持指令，例如洋流过强。",
   "holding": "定点中",
+  "trainingHold": "训练定点",
+  "trainingHoldHelp": "尚未推杆，或 DVL 没有底锁。这个训练选项会把位置守住。",
   "manualOverride": "模拟器报告辅助仍在作用",
   "dvl": {
     "too_high": [

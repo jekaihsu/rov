@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "無底鎖仍定點",
+  "holdWithoutLockHelp": "訓練選項。第一次推桿前會停在原地；DVL 失去底鎖時仍保持位置。關閉後，失去底鎖會回到手動並隨流漂移。"
+}

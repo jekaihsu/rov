@@ -352,6 +352,7 @@ class Simulator:
         heading = None
         assist = 0 if self.remote_control else rc.assist
         failsafe = self.link.failsafe_command(self)
+        nav_command = False
         if failsafe is not None:
             locked, mode, assist, keep_depth = False, "A", 0, True
             pilot = {k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
@@ -365,6 +366,7 @@ class Simulator:
                 out = self.nav.step(dt, measured.pos, measured.yaw, measured.vel_world, pilot, v.p.vmax[0])
             if out is not None:
                 assist = 0
+                nav_command = True
                 pilot = {**{k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}, **out.cmd}
                 heading = out.heading
                 if out.depth is not None:
@@ -387,8 +389,12 @@ class Simulator:
         dvl_valid = bool(0.1 <= altitude <= 100.0 and np.all(np.isfinite(v.world_velocity())))
         if measured is not None:
             dvl_valid = measured.dvl_valid
+        hold_without_lock = bool(getattr(rc, "hold_without_lock", False))
+        if failsafe is not None or self.remote_control or nav_command:
+            hold_without_lock = False
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured,
+                                     hold_without_lock=hold_without_lock) * self.health
         thr = self.power.apply(self, thr, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity())
         n_events = len(self.world.events)
@@ -1125,6 +1131,9 @@ class Simulator:
         profile = msg.get("profile", default_profile)
         valid_profile = isinstance(profile, str) and profile in ("cine", "normal", "sport")
         self.rc_physical.profile = profile if valid_profile else "normal"
+        default_hold = self.rc_physical.hold_without_lock if partial else False
+        raw_hold = msg.get("hold_without_lock", default_hold)
+        self.rc_physical.hold_without_lock = raw_hold == 1
         for k, val in msg.items():
             if k in ("left_ud", "left_lr", "right_ud", "right_lr", "left_wave", "right_wave"):
                 self.rc_physical.set_channel(k, val)

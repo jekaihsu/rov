@@ -18,6 +18,8 @@
   "limited": "Thrust saturated",
   "limitedHelp": "Insufficient thrust to maintain the command, for example in strong currents.",
   "holding": "Holding position",
+  "trainingHold": "Training hold",
+  "trainingHoldHelp": "No stick input yet, or the DVL has no bottom lock. This training option is holding position.",
   "manualOverride": "Simulator still reports active assist",
   "dvl": {
     "too_high": [

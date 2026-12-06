@@ -280,6 +280,78 @@ class TestFlightAssist(unittest.TestCase):
             self.assertLess(normal['reverse_m'], .03)
             self.assertLessEqual(normal['peak'], normal['limit'] * 1.05)
 
+    def test_hold_without_lock_stops_the_opening_and_a_lost_log(self):
+        v = Vehicle()
+        v.s.pos[2] = 20
+        v.current_ned = np.array([.25, 0., 0.])
+        c = FlightController(v)
+        origin = v.s.pos.copy()
+        for _ in range(400):
+            v.step(.01, c.update(.01, {}, 'A', False, False, assist=0, dvl_valid=False,
+                                 hold_without_lock=True))
+        self.assertLess(np.linalg.norm(v.s.pos - origin), .2)
+        self.assertEqual(c.assist_state()['level'], 0)
+        self.assertTrue(c.assist_state()['holding'])
+        self.assertTrue(c.assist_state()['training_hold'])
+        c.update(.01, {'surge': .4}, 'A', False, False, assist=0, dvl_valid=False, hold_without_lock=True)
+        for _ in range(200):
+            v.step(.01, c.update(.01, {}, 'A', False, False, assist=0, dvl_valid=False, hold_without_lock=True))
+        self.assertTrue(c.assist_state()['holding'])
+        self.assertTrue(c.assist_state()['training_hold'])
+        here = v.s.pos.copy()
+        for _ in range(400):
+            v.step(.01, c.update(.01, {}, 'A', False, False, assist=0, dvl_valid=True, hold_without_lock=True))
+        self.assertGreater(np.linalg.norm(v.s.pos[:2] - here[:2]), .15)
+        self.assertNotIn('training_hold', c.assist_state())
+
+    def test_hold_without_lock_packet_keeps_a_first_flight_still(self):
+        from qysim.engine import Simulator
+        from qysim.server import SimHost
+
+        host = SimHost(Simulator('tutorial_pool', 1))
+        host.handle_viewer({'type': 'rc', 'rc': {'hold_without_lock': True, 'assist': 0, 'rc_lock': 0}})
+        self.assertTrue(host.sim.rc_physical.hold_without_lock)
+        start = host.sim.vehicle.s.pos.copy()
+        for _ in range(300):
+            host.sim.step()
+        drift = float(np.linalg.norm(host.sim.vehicle.s.pos - start))
+        self.assertLess(drift, .2)
+        state = host.sim.viewer_state()['assist']
+        self.assertEqual(state['level'], 0)
+        self.assertTrue(state['training_hold'])
+        self.assertTrue(state['holding'])
+        host.handle_viewer({'type': 'rc', 'rc': {'assist': 2, 'hold_without_lock': True, 'rc_lock': 0,
+                                                 'right_ud': 1600}})
+        for _ in range(40):
+            host.sim.step()
+        host.handle_viewer({'type': 'rc', 'rc': {'assist': 2, 'hold_without_lock': True, 'rc_lock': 0,
+                                                 'right_ud': 1500}})
+        for _ in range(80):
+            host.sim.step()
+        host.sim.sensors.set_fault('dvl', 1.0)
+        for _ in range(40):
+            host.sim.step()
+        self.assertEqual(host.sim.viewer_state()['sensors']['dvl']['status'], 'lost')
+        anchor = host.sim.vehicle.s.pos.copy()
+        for _ in range(300):
+            host.sim.step()
+        self.assertLess(float(np.linalg.norm(host.sim.vehicle.s.pos - anchor)), .2)
+        held = host.sim.viewer_state()['assist']
+        self.assertEqual(held['level'], 2)
+        self.assertTrue(held['holding'])
+        self.assertTrue(held['training_hold'])
+        host.handle_viewer({'type': 'rc', 'rc': {'right_ud': 1500}})
+        self.assertFalse(host.sim.rc_physical.hold_without_lock)
+        self.assertNotIn('hold_without_lock', host.sim.viewer_state()['rc'])
+        reply = host.handle_viewer({'type': 'rc', 'rc': {'hold_without_lock': 'yes', 'right_ud': 1600, 'assist': 2}})
+        self.assertIsNone(reply)
+        self.assertFalse(host.sim.rc_physical.hold_without_lock)
+        self.assertEqual(host.sim.rc_physical.right_ud, 1600)
+        host.handle_viewer({'type': 'rc', 'rc': {'hold_without_lock': True, 'assist': 2}}, controller_bridge=True)
+        host.handle_viewer({'type': 'rc', 'rc': {'right_ud': 1550}}, controller_bridge=True)
+        self.assertTrue(host.sim.rc_physical.hold_without_lock)
+        self.assertEqual(host.sim.rc_physical.assist, 2)
+
     def test_current_hold_while_yawing(self):
         v = Vehicle()
         v.s.pos[2] = 20

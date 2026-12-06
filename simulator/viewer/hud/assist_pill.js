@@ -14,6 +14,8 @@ const STRINGS = localize('hud.assist_pill', {
   limited: '推力飽和',
   limitedHelp: '推力不足以維持指令，例如洋流過強。',
   holding: '定點中',
+  trainingHold: '訓練定點',
+  trainingHoldHelp: '尚未推桿，或 DVL 沒有底鎖。這個訓練選項會把位置守住。',
   manualOverride: '模擬器回報輔助仍在作用',
   // Why the DVL has no bottom lock (state.sensors.dvl.reason, PROTOCOL.md), in the player's words:
   // [short status, explanation, what to do].
@@ -56,6 +58,9 @@ export function assistPill(state, requested) {
   const reported = state?.assist;
   if (level === 0) {
     if (reported?.level > 0 && !state.locked) return result(STRINGS.levels[0], STRINGS.manualOverride, 'pending');
+    if (reported?.training_hold && reported.holding && !state.locked) {
+      return result(STRINGS.levels[0], STRINGS.trainingHold, 'ok', STRINGS.trainingHoldHelp);
+    }
     return result(STRINGS.levels[0]);
   }
   const text = `${STRINGS.levels[level]} · ${profile}`;

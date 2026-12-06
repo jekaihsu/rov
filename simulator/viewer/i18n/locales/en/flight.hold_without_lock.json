@@ -1,0 +1,4 @@
+{
+  "holdWithoutLock": "Hold without bottom lock",
+  "holdWithoutLockHelp": "Training option. The vehicle stays still until the first stick input, and keeps holding position when the DVL loses bottom lock. Off, that loss returns to manual thrust and the vehicle drifts."
+}

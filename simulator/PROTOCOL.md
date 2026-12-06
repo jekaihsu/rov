@@ -439,6 +439,20 @@ capture a position. Any translation stick outside that threshold releases it.
 The simulator currently assumes bottom lock only at 0.1–100 m bottom altitude
 with finite ground velocity. Outside this window assistance falls back to manual,
 clears history, and reacquires only when the simulated lock is valid again.
+Optional `hold_without_lock` (`true` or `1`; any other value means off and does not
+reject the packet) keeps a position hold without that lock. Omitted on a complete
+packet means false, so older clients keep the fallback above. While it is on, the
+vehicle holds position until the first translation stick of an unlock, even when
+`assist` is manual, so the opening of a flight stays still. `state.assist.level`
+stays the level the pilot asked for. `state.assist.training_hold` is `true` only
+while this layer is holding and is omitted otherwise. After that stick, manual
+control returns for as long as the DVL has bottom lock. While bottom lock is lost,
+velocity and position assistance do not fall back to manual, and a manual request
+is held in position for the outage. The hold closes on true position and ground
+velocity, because a lost log freezes its estimate and reports zero speed. Instrument
+fields still show the lost lock. Remote control, navigation and failsafe ignore the
+option. Clients send it only when `state.assist` is an object, same as `assist` and
+`profile`. Partial USB and controller-bridge packets keep the last value.
 This common simulated window is provisional: it is not a calibrated model of
 any vehicle's sensor, bottom material, DVL drift, or hardware loss-of-lock policy.
 That window is the ideal-sensor path. With the default realistic sensor layer the lock
@@ -512,7 +526,8 @@ Existing fields keep their meaning: `pos`, `q`, `euler`, `vel`, `speed_kn`, `cur
 `current_kn` remain physics truth (they drive rendering and replay). The viewer's real fidelity preset
 shows `state.sensors` instead of them; the `truthTelemetry` fidelity item (exceeds the real vehicle, on in
 `assisted`) restores the truth presentation. Position and velocity assistance require DVL bottom lock:
-while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window.
+while `dvl.status` is `lost` the controller falls back to manual exactly as with the old window,
+unless the RC packet set `hold_without_lock` (see "Optional flight assistance").
 
 SDK telemetry with the realistic layer (shapes unchanged): `Depth`, `Compass`, attitude `Yaw`, the
 50 Hz quaternion and depth, the 10 Hz velocity, latitude/longitude and yaw, and `get_rov_data` /

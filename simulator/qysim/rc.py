@@ -56,6 +56,7 @@ class RCState:
     right_wave: int = 1500
     assist: int = 0
     profile: str = "normal"
+    hold_without_lock: bool = False
     rc_lock: int = 1           # 1 = motors locked, 0 = unlocked
     keep_depth: int = 0
     record: int = 0
@@ -73,7 +74,10 @@ class RCState:
             setattr(self, c, 1500)
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        if not data["hold_without_lock"]:
+            del data["hold_without_lock"]
+        return data
 
 
 @dataclass
