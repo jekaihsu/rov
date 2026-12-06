@@ -15,6 +15,7 @@ import {isInternalEdition} from './edition.js';
 import {createPhotoMarker} from './photo_marker.js';
 import {labels as editorLabels} from './editor_strings.js';
 import {getLanguage, localize} from '../i18n/index.js';
+import {STRINGS as DIVE} from '../debrief/dive_strings.js';
 
 const STRINGS = localize('training.session', {
   exportCsv: '匯出 CSV',
@@ -36,6 +37,7 @@ export function trainingLaunchParams(location = globalThis.location, host = glob
     return {enabled: false, lessonId: ''};
   }
   const query = new URLSearchParams(location.search);
+  if (query.has('replay')) return {enabled: false, lessonId: ''};
   const lessonId = query.get('trainingLesson') || '';
   const enabled = query.get('training') === '1' || !!lessonId
     || query.get('mission') === 'campaign' && String(query.get('chapter') || '').startsWith('course_');
@@ -76,6 +78,7 @@ export function installTrainingSession({
   catalogue = null,
   getState = () => null,
   student = '',
+  openDiveReport,
   location = globalThis.location,
   host = globalThis,
 } = {}) {
@@ -130,6 +133,12 @@ export function installTrainingSession({
           printScorecard(card);
         };
         banner.append(csv, pdf, print);
+        if (openDiveReport) {
+          const report = element('button', '', DIVE.title);
+          report.type = 'button';
+          report.onclick = () => openDiveReport(lesson.title || lesson.id);
+          banner.append(report);
+        }
       }
     },
   });
