@@ -35,6 +35,7 @@ from .flow import TIDE_STARTS, Tide
 from .rc import CHANNELS
 from .reel import MODES as REEL_MODES
 from .qirc import QircControls
+from .link_loss import LINK_LOSS_S
 from .room import Room
 from .start_point import apply_near_target_start
 from .state_wire import STATIC_ONCE, StaticOnceTracker, parse_caps
@@ -296,7 +297,7 @@ class SimHost:
                         room.check_timeouts(usb_vehicle="v1" if self.qirc_enabled and room is self.room else None)
                         for player in room.players.values():
                             bridge = self.bridges.get((room.id, player.id))
-                            if bridge and time.monotonic() - bridge["last_input"] >= .6:
+                            if bridge and time.monotonic() - bridge["last_input"] >= LINK_LOSS_S:
                                 room.lock(room.vehicles[player.vehicle_id])
                         if room is not self.room and not room.players:
                             del self.rooms[room_id]
@@ -719,7 +720,7 @@ class SimHost:
                     changed = {k: v for k, v in values.items() if button_values.get(k) != v}
                     button_values.update(values)
                     values = changed
-                if time.monotonic() - bridge["last_input"] >= .6:
+                if time.monotonic() - bridge["last_input"] >= LINK_LOSS_S:
                     values["rc_lock"] = 1
             if self.qirc_enabled and room is self.room and sim is self.sim:
                 # Browser heartbeat may update buttons, never overwrite USB axes.

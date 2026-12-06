@@ -7,6 +7,7 @@ import {
   createHoldSchedule,
   createRcWire,
   isStateText,
+  rcResendLive,
 } from "../viewer/input/rc_scheduler.js";
 
 function fakeSocket() {
@@ -44,10 +45,21 @@ function runTicks(wire, from, to) {
 }
 
 test("timing meets the protocol: 30 Hz sampling and a heartbeat no slower than 150 ms", () => {
-  assert.ok(RC_TIMING.sampleMs <= 34);
-  assert.ok(RC_TIMING.heartbeatMs <= 150);
-  assert.ok(RC_TIMING.renewMs < RC_TIMING.heartbeatMs);
-  assert.ok(RC_TIMING.holdMs > RC_TIMING.heartbeatMs);
+  assert.equal(RC_TIMING.sampleMs, 33);
+  assert.equal(RC_TIMING.renewMs, 100);
+  assert.equal(RC_TIMING.heartbeatMs, 150);
+  assert.equal(RC_TIMING.holdMs, 2000);
+  assert.equal(RC_TIMING.workerTickMs, 25);
+});
+
+test("resend stops for the cases that must not keep a hold alive", () => {
+  const piloting = {replay: false, hidden: false, session: true, needResync: false, collectionOpen: false};
+  assert.equal(rcResendLive(piloting), true);
+  assert.equal(rcResendLive({...piloting, hidden: true}), false);
+  assert.equal(rcResendLive({...piloting, collectionOpen: true}), false);
+  assert.equal(rcResendLive({...piloting, replay: true}), false);
+  assert.equal(rcResendLive({...piloting, needResync: true}), false);
+  assert.equal(rcResendLive({...piloting, session: false}), false);
 });
 
 test("page schedule sends changes at once and renews unchanged input", () => {

@@ -7,6 +7,7 @@ import time
 import numpy as np
 
 from .engine import Simulator, vehicle_world_source
+from .link_loss import LINK_LOSS_S
 from .physics import q_conj, q_rot
 from .state_wire import compact_state
 
@@ -27,7 +28,7 @@ class Player:
 
 class Room:
     capacity = 3
-    input_timeout = 0.6
+    input_timeout = LINK_LOSS_S
     reconnect_grace = 30.0
 
     def __init__(self, sim: Simulator, room_id="training"):

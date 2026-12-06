@@ -288,3 +288,8 @@ BENCHMARK_HEAVY = replace(
     thrusters=tuple((name, pos, tuple(c * (-1 if i % 2 else 1) for c in axis))
                     for i, (name, pos, axis) in enumerate(_heavy.thrusters)),
 )
+
+from .evidence import validate_catalog
+
+validate_catalog('X1_PARAMETERS', X1_PARAMETERS)
+validate_catalog('X1_TETHER_PARAMETERS', X1_TETHER_PARAMETERS)
