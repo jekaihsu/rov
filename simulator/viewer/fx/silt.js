@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import {registerFidelityItem, getFidelity} from '../fidelity.js';
 import {addMediumContributor} from './water_optics.js';
 import {lampBackscatter, presentedVisibility, siltExtinction, siltOpticsAt, SILT_OPTICS} from './silt_field.js';
+import {vehicleLampHex} from './amber_lamp.js';
 
 const SILT_CONTRAST = SILT_OPTICS.contrast;
 
@@ -167,6 +168,8 @@ export class SiltRenderer {
       visibility = this.visibilityM * (1 - 0.75 * share);
       this.optics = {mgL: 0, c: 4.8 / visibility, visibility, share, veil: 0};
     }
+    // Same lamp the spotlights use; the amber training aid recolours this scatter with them.
+    LAMP_COLOUR.setHex(vehicleLampHex());
     waterColour.lerp(SILT_COLOUR, Math.min(0.7, share * 0.7));
     if (this.optics.veil > 0) {
       // Footage of real silt-outs stays dark brown-green with lamps on: the veil lifts the fog only partly.
