@@ -90,9 +90,16 @@ class FieldClientTest(unittest.TestCase):
     def test_sonar_finds_charted_target(self):
         out = self.example("sonar_target", "--url", f"ws://127.0.0.1:{self.ws_port}")
         hit = json.loads(out)["target"]
-        # The 2 m wide box is centred at N=18, E=5, level with the transducer.
-        self.assertAlmostEqual(hit["range_m"], 18, delta=1.5)
-        self.assertAlmostEqual(hit["bearing_deg"], 15.5, delta=4)
+        # The 2 m wide box is level with the transducer; expect its near face along the line from the launch.
+        from qysim.scenarios import build
+        scenario = build("sonar_search")
+        box = next(o for o in scenario.obstacles if type(o).__name__ == "Box")
+        dn = box.center[0] - scenario.start_pos[0]
+        de = box.center[1] - scenario.start_pos[1]
+        expected_range = math.hypot(dn, de) - box.half[0]
+        expected_bearing = (math.degrees(math.atan2(de, dn)) - scenario.start_heading_deg + 180) % 360 - 180
+        self.assertAlmostEqual(hit["range_m"], expected_range, delta=1.5)
+        self.assertAlmostEqual(hit["bearing_deg"], expected_bearing, delta=4)
 
     def test_image_adapter_reads_camera_frames(self):
         out = self.example("ai_frames", "--port", str(self.port), "--seconds", "1")

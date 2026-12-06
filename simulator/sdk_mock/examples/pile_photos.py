@@ -1,12 +1,25 @@
-"""Inspect the two entrance dolphin piles from the south on a fresh harbor_inspection dive."""
+"""Photograph two charted piles near the launch from the south on a fresh harbor_inspection dive."""
 import argparse
 import math
 
 from _common import (add_host_args, angle_error_deg, clamp_pwm, get_status, make_bridge,
                      print_result, release_remote, reply_ok, take_remote)
 
+# Charted piles to photograph, in survey order. Both are close to the launch, so the DVL
+# dead-reckoning leg to each stand-off point stays short, and both stand-off points leave
+# every DVL beam a clear view of the seabed (a pile in a beam path breaks the bottom lock).
+PILE_NAMES = ("Lane post south", "Harbor pile A2")
+
+
+def chart_piles(scenario, names):
+    """Return (name, north, east) for each named pile, read from the scenario chart."""
+    from qysim.scenarios import build
+    chart = {obstacle.name: obstacle for obstacle in build(scenario).obstacles}
+    return tuple((name, float(chart[name].p0[0]), float(chart[name].p0[1])) for name in names)
+
+
 # Survey plan (name, north, east), metres from the scenario origin.
-PILES = (("Outer dolphin", 3.6, -0.45), ("Outer dolphin twin", 4.4, 1.15))
+PILES = chart_piles("harbor_inspection", PILE_NAMES)
 
 
 def checked(bridge, cls, method, *args):
