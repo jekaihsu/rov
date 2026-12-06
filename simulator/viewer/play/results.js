@@ -16,6 +16,8 @@ import {
   primaryButton,
   stat,
 } from '../menu/big_picture.js';
+import {STRINGS as DIVE} from '../debrief/dive_strings.js';
+import {isInternalEdition} from '../training/edition.js';
 import {STRINGS as photoStrings} from '../photo_settings.js';
 import {diveUrl} from '../replay_store.js';
 import {linkTrainingReplay} from '../training/records.js';
@@ -191,11 +193,27 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     command('campaign_start', { beats: true, chapter: outcome.next.id });
     hide();
   }
+  function recordedDive(title) {
+    // Career settlement may arrive before the normal results update for the terminal state.
+    log.update(getState(), career?.snapshot?.()?.items);
+    const data = log.snapshot(title, training?.scorecard || undefined);
+    const card = training?.scorecard;
+    if (data && card) {
+      data.clips[0].trainee = {name: card.student, lesson: card.lessonTitle, date: card.startedAt};
+    }
+    return data;
+  }
+  // Internal builds open the instructor dive report straight away.
+  function openDive(id) {
+    const url = diveUrl(id);
+    if (isInternalEdition()) url.searchParams.set('diveReport', '1');
+    location.assign(url);
+  }
   async function debrief() {
     try {
       const id = await recording || await log.persist(outcome?.title);
       if (!id) throw Error(STRINGS.noReplay);
-      location.assign(diveUrl(id));
+      openDive(id);
     } catch (error) {
       note.textContent = error.message || STRINGS.noReplay;
     }
@@ -246,7 +264,8 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     if (kind === 'drill') button('resultsMore', STRINGS.moreDrills, function more() {
       toList('drills');
     });
-    button('resultsDebrief', STRINGS.debrief, debrief, { disabled: log.frames < 2 });
+    const replayLabel = isInternalEdition() ? DIVE.title : STRINGS.debrief;
+    button('resultsDebrief', replayLabel, debrief, { disabled: log.frames < 2 });
     button('resultsMenu', STRINGS.menu, toMenu);
     if (kind !== 'contract') button('resultsClose', STRINGS.close, hide);
     // 明細 sits after the primary button and the first secondary action.
@@ -281,7 +300,12 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     for (const node of [medal, reason, scoreRow, best, progress, unlocks]) node.hidden = false;
     outcome = next;
     const card = training?.scorecard;
-    recording = log.persist(outcome.title, card || undefined).then(id => {
+    const data = recordedDive(outcome.title);
+    const clip = data?.clips[0];
+    if (clip?.dive && outcome.career?.pay?.outcome === 'aborted') {
+      clip.dive.events.push({kind: 'abort', t: getState()?.t ?? clip.frames.at(-1).t, detail: ''});
+    }
+    recording = log.persist(outcome.title, card || undefined, data || undefined).then(id => {
       if (card) linkTrainingReplay(card, id);
       return id;
     }).catch(() => null);
@@ -360,7 +384,7 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
   }
   function update(state) {
     if (readOnly) return;
-    log.update(state);
+    log.update(state, isInternalEdition() ? career?.snapshot?.()?.items : undefined);
     const ended = watcher.observe(state, getWorld());
     if (ended) show(career ? career.decorate(ended) : ended);
   }
@@ -388,6 +412,11 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
       return [{id:'review-dive', label:photoStrings.endDive, run:finishDive}];
     },
     update,
+    async reviewFlight(title) {
+      if (isInternalEdition() && log.frames >= 2) {
+        openDive(await log.persist(title, training?.scorecard || undefined, recordedDive(title) || undefined));
+      }
+    },
     show,
     hide,
     get open() {

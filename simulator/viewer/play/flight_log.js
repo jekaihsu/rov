@@ -1,5 +1,8 @@
 // Record merged local telemetry at 5 Hz. Thin older samples together under a byte budget
 // so even long dives retain their start, finish, vehicle pose and tether geometry.
+// Internal builds also keep the per-dive measurement record used by the instructor dive report.
+import {createDiveRecord} from '../debrief/dive_record.js';
+import {isInternalEdition} from '../training/edition.js';
 import {saveDive} from '../replay_store.js';
 import {extractEventsFromFrames} from '../debrief/events.js';
 import {localize} from '../i18n/index.js';
@@ -7,6 +10,8 @@ import {localize} from '../i18n/index.js';
 const STRINGS = localize('play.flight_log', {title: '本次潛航', empty: '還沒有可回放的航段。'});
 const BUDGET = 32 * 1024 * 1024;
 export function createFlightLog({getWorld}) {
+  const internal = isInternalEdition();
+  let evidence = null;
   let frames = [];
   let latest;
   let events = [];
@@ -23,9 +28,9 @@ export function createFlightLog({getWorld}) {
   }
   let snagged = false;
   let collision = -Infinity;
-  function update(state) {
+  function update(state, measurements) {
     const current = getWorld();
-    if (!state || !current) return;
+    if (!state || !current || state === latest) return;
     const scenario = current.scenario;
     const next = JSON.stringify([scenario?.key, scenario?.seed, state.model_id, state.campaign?.chapter]);
     if (next !== signature || state.t < latest?.t - .5) {
@@ -36,11 +41,13 @@ export function createFlightLog({getWorld}) {
       signature = next;
       last = collision = -Infinity;
       world = structuredClone(current);
+      evidence = internal ? createDiveRecord(current) : null;
       interval = .2;
       bytes = 0;
       snagged = false;
     }
     latest = state;
+    evidence?.observe(state, measurements);
     const names = state.tether?.snagged_on || [];
     if (names.length && !snagged) mark('tether_snag', state.t, names.join(', '));
     snagged = !!names.length;
@@ -69,11 +76,11 @@ export function createFlightLog({getWorld}) {
       !events.some(saved => saved.kind === event.kind && saved.t === event.t));
     markers.push(...events);
     markers.sort((a,b) => a.t - b.t);
-    const clip = {title, model_id:samples[0].model_id, world, frames:samples, script:[], debrief:{events:markers}};
+    const clip = {title, model_id:samples[0].model_id, world, frames:samples, script:[], debrief:{events:markers},
+      dive:evidence?.snapshot()};
     return {version:2, hz:1 / interval, clips:[clip], training};
   }
-  async function persist(title, training) {
-    const data = snapshot(title, training);
+  async function persist(title, training, data = snapshot(title, training)) {
     if (!data) throw Error(STRINGS.empty);
     const pending = saveDive(data);
     completed = pending;

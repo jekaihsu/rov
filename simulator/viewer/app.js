@@ -483,6 +483,7 @@ const procedurePanel = installProcedure({send, readOnly: !!REPLAY,
   deck: {getIntro: () => intro, rov: rovG, getRotors: () => rotorOf}});
 const campaignPanel = installCampaign({send, readOnly: !!REPLAY});
 const trainingSession = installTrainingSession({
+  openDiveReport: title => results.reviewFlight(title),
   getState: () => S,
   location: REPLAY ? {search:""} : location,
   student: new URLSearchParams(location.search).get('name') || '',
