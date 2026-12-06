@@ -32,6 +32,7 @@ function loadPreload(argv) {
 const steam = loadPreload(['electron', '--rov-edition=steam']);
 assert.ok(steam, 'window.rovDesktop must be exposed');
 assert.equal(steam.edition, 'steam');
+assert.equal(steam.productName, 'ROV Solution');
 assert.equal(typeof steam.steamStatus, 'function');
 assert.equal(typeof steam.steamEvent, 'function');
 assert.equal(typeof steam.collection, 'function');
@@ -39,8 +40,18 @@ assert.equal(typeof steam.saveReport, 'function');
 
 const internal = loadPreload(['electron']);
 assert.equal(internal.edition, 'internal');
+assert.equal(internal.productName, 'ROV Simulator');
+
+const named = loadPreload([
+  'electron',
+  '--rov-edition=internal',
+  '--rov-product=Training%20Desk',
+]);
+assert.equal(named.edition, 'internal');
+assert.equal(named.productName, 'Training Desk');
 
 const ignored = loadPreload(['electron', '--rov-edition=other']);
 assert.equal(ignored.edition, 'internal');
+assert.equal(ignored.productName, 'ROV Simulator');
 
 console.log('Preload sandbox: edition from argv, no node:fs/path, rovDesktop exposed');
