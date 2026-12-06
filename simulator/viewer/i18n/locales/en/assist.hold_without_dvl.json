@@ -1,0 +1,4 @@
+{
+  "holdWithoutDvl": "Hold without bottom lock",
+  "holdWithoutDvlHelp": "Training option: with no DVL bottom lock, centered sticks still hold position. A real vehicle drifts with the current. On in the real-vehicle preset so a first flight stays still."
+}

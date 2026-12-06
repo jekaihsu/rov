@@ -28,7 +28,10 @@ test('real is the default preset and matches the real vehicle', function () {
   assert.equal(fidelity.get('gimbal'), false);
   assert.equal(fidelity.get('thirdPerson'), false);
   assert.equal(fidelity.get('hudDensity'), 1);
-  for (const item of fidelityItems()) assert.equal(fidelity.exceeds(item.id), false, item.id);
+  for (const item of fidelityItems()) {
+    if (item.permitRealDefault) continue;
+    assert.equal(fidelity.exceeds(item.id), false, item.id);
+  }
 });
 test('assisted preset enables the assists and marks them as exceeding the real vehicle', function () {
   const fidelity = createFidelity({search: '?fidelity=assisted'});

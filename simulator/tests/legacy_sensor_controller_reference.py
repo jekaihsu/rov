@@ -67,6 +67,7 @@ class FlightController:
             "profile": self.profile,
             "holding": self.position_hold is not None,
             "limited": self.limited,
+            "hold_without_dvl": False,
             "speed_limit": (np.asarray(self.v.p.vmax) * speed).tolist(),
             "yaw_rate_limit": math.degrees(self.v.p.wmax[2] * yaw),
         }

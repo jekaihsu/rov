@@ -2,6 +2,7 @@
 // tab (fidelity_panel.js) lists the same items as the in-game drawer. A feature that registers a new item adds
 // its module here with a side-effect import; nothing else in the menu needs to change. The core items
 // (assist, profile, video delay, view, gimbal, third person, HUD) are registered by fidelity.js itself.
+import '../assist/hold_without_dvl.js';
 import '../procedure/fidelity_item.js';
 import '../hud/sensor_view.js';
 import '../tether_reel.js';

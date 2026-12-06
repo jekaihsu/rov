@@ -22,7 +22,7 @@ from . import scenarios as sc_mod
 from .controller import FlightController
 from .navigation import GeoFrame, Navigator, wrap_pi
 from .physics import KNOT, THRUSTERS, Vehicle, q_from_euler, q_matrix, q_rot
-from .rc import OPERATION_MODES, RCState, Shaping, ctrl_mode, pilot_command
+from .rc import OPERATION_MODES, RCState, Shaping, ctrl_mode, optional_flag, pilot_command
 from .tether import GLAND_BODY, Tether, TetherParams
 from .tether_ops import TetherOperations
 from .flow import FlowAccelerometer
@@ -387,8 +387,14 @@ class Simulator:
         dvl_valid = bool(0.1 <= altitude <= 100.0 and np.all(np.isfinite(v.world_velocity())))
         if measured is not None:
             dvl_valid = measured.dvl_valid
+        # Remote control, failsafe and navigation bypass assistance, including the training hold.
+        nav_driving = self.nav.mode != "IDLE" or self.nav.hold is not None
+        hold_without_dvl = bool(rc.hold_without_dvl)
+        if self.remote_control or failsafe is not None or nav_driving:
+            hold_without_dvl = False
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured,
+                                     hold_without_dvl=hold_without_dvl) * self.health
         thr = self.power.apply(self, thr, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity())
         n_events = len(self.world.events)
@@ -1125,6 +1131,9 @@ class Simulator:
         profile = msg.get("profile", default_profile)
         valid_profile = isinstance(profile, str) and profile in ("cine", "normal", "sport")
         self.rc_physical.profile = profile if valid_profile else "normal"
+        default_hold = self.rc_physical.hold_without_dvl if partial else False
+        raw_hold = msg.get("hold_without_dvl", default_hold)
+        self.rc_physical.hold_without_dvl = optional_flag(raw_hold, default_hold)
         for k, val in msg.items():
             if k in ("left_ud", "left_lr", "right_ud", "right_lr", "left_wave", "right_wave"):
                 self.rc_physical.set_channel(k, val)

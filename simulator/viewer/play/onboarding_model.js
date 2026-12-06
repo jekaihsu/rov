@@ -141,7 +141,11 @@ export function tipActive(tip, state) {
   if (!state) return false;
   if (tip === 'tether') return !!state.tether?.warn && !state.tether?.broken;
   // The DVL only matters to the pilot while an assist that needs it is asked for (hud/assist_pill.js).
-  if (tip === 'dvl') return state.sensors?.dvl?.status === 'lost' && (state.rc?.assist ?? state.assist?.level ?? 0) > 0;
+  // The training hold keeps position without bottom lock, so that tip would describe a fallback that is not happening.
+  if (tip === 'dvl') {
+    const asked = (state.rc?.assist ?? state.assist?.level ?? 0) > 0;
+    return state.sensors?.dvl?.status === 'lost' && asked && !state.assist?.hold_without_dvl;
+  }
   if (tip === 'visibility') {
     const visibility = state.turbidity?.visibility_m;
     return (typeof visibility === 'number' && visibility < LOW_VISIBILITY_M) || (state.silt ?? 0) > HEAVY_SILT;

@@ -94,7 +94,10 @@ export function registerFidelityItem(definition, strings = {}) {
     const value = normalizeFidelityValue(item, item.defaults?.[preset]);
     if (value === undefined) throw new Error(`Fidelity item ${item.id} needs a valid ${preset} default`);
   }
-  if (item.exceeds(item.defaults.real)) {
+  // permitRealDefault is only for the training hold that stays on in the real preset so a
+  // first flight does not drift when the DVL has no bottom lock. Every other item that
+  // exceeds the real vehicle must still default off there.
+  if (item.exceeds(item.defaults.real) && !item.permitRealDefault) {
     throw new Error(`Fidelity item ${item.id} must not exceed the real vehicle in the real preset`);
   }
   for (const key of Object.keys(strings)) labelSources.set(key, strings);

@@ -56,6 +56,7 @@ class RCState:
     right_wave: int = 1500
     assist: int = 0
     profile: str = "normal"
+    hold_without_dvl: bool = False
     rc_lock: int = 1           # 1 = motors locked, 0 = unlocked
     keep_depth: int = 0
     record: int = 0
@@ -107,3 +108,12 @@ def pilot_command(rc: RCState, operation_mode: str, shaping: Shaping) -> dict:
 
 def ctrl_mode(rc: RCState) -> str:
     return CTRL_MODES[max(0, min(2, int(rc.left_switch)))]
+
+
+def optional_flag(value, default: bool) -> bool:
+    """A JSON bool or 0/1. Any other value keeps ``default``."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return value == 1
+    return bool(default)
