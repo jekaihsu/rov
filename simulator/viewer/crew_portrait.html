@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<title>crew portrait</title>
+<title>ROV Solution — crew review</title>
 <style>html,body{margin:0;background:#6a8496}canvas{display:block;width:100vw;height:100vh}</style>
 <script type="importmap">
 { "imports": {
@@ -11,82 +11,5 @@
 } }
 </script>
 </head>
-<body>
-<script type="module">
-// Still frames for docs/design/crew-y7. Full body, or one working pose. No face close-up.
-import * as THREE from 'three';
-import {actionPose} from './crew/actions.js';
-import {loadCrewMember, spawnCrew} from './crew/stage.js';
-
-const WORK = {
-  lin_cen: 'radio',
-  zhou_kai: 'cable',
-  fang_qing: 'point',
-  ma_li: 'screen',
-  yeh_li: 'point',
-  weng_ci: 'radio',
-};
-
-const params = new URLSearchParams(location.search);
-const id = params.get('id') || 'lin_cen';
-const shot = params.get('shot') === 'work' ? 'work' : 'full';
-const action = shot === 'work' ? WORK[id] : 'idle';
-
-const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
-renderer.setPixelRatio(1);
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
-document.body.appendChild(renderer.domElement);
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x7d97a8);
-scene.add(new THREE.HemisphereLight(0xd7e6f2, 0x3a4650, 1.35));
-const sun = new THREE.DirectionalLight(0xfff4e6, 2.1);
-sun.position.set(2.4, 4.2, 3.2);
-scene.add(sun);
-const fill = new THREE.DirectionalLight(0xc5d7e6, 0.7);
-fill.position.set(-2.2, 1.8, 1.4);
-scene.add(fill);
-
-const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(2.4, 40),
-  new THREE.MeshStandardMaterial({color: 0x2a343c, roughness: 0.92}),
-);
-ground.rotation.x = -Math.PI / 2;
-scene.add(ground);
-
-const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 40);
-if (shot === 'work') {
-  camera.position.set(1.55, 1.42, 2.35);
-  camera.lookAt(0.05, 1.08, 0.15);
-} else {
-  camera.position.set(0.35, 1.05, 3.55);
-  camera.lookAt(0, 0.92, 0);
-}
-
-try {
-  const lib = await loadCrewMember(id);
-  const human = spawnCrew(lib, lib.character);
-  human.root.rotation.y = shot === 'work' ? -0.45 : 0.15;
-  human.play('Idle');
-  scene.add(human.root);
-  const posed = actionPose(action, 0.85);
-  for (let step = 0; step < 8; step += 1) human.update(1 / 30, posed.pose);
-  renderer.render(scene, camera);
-  let textured = 0;
-  human.model.traverse((node) => {
-    if (!node.isMesh) return;
-    const list = Array.isArray(node.material) ? node.material : [node.material];
-    for (const material of list) {
-      if (material.map || material.normalMap) textured += 1;
-    }
-  });
-  window.__crewReady = {id, shot, action, triangles: renderer.info.render.triangles, textured};
-} catch (error) {
-  window.__crewError = String(error && error.stack || error);
-}
-</script>
-</body>
+<body><script type="module" src="./crew/portrait.js"></script></body>
 </html>

@@ -4,8 +4,8 @@
 // up to its stern, where the winch is. The deployment intro (deploy_intro.js) brings its own boat; whenever no
 // intro exists (`?nointro`, the intro switched off, a joined room, a replay) this module shows the same boat,
 // placed the same way: transom at the spool, bow pointing away from the dive site. The four deck crew
-// from crew/shots.json ("deck-hold") stand on it as one-draw figures (crew/standin.js): four full skinned
-// rigs do not fit the stored dive frame budgets. The launch cutscene uses the full models. Presentation
+// from crew/shots.json ("deck-hold") use the full character rigs nearby, and skinned silhouette LODs
+// at a distance. Both levels come from the same authored meshes and actions. Presentation
 // only: the server has no boat collider, so the hull must stay clear of where the vehicle surfaces
 // (see docs/design/wind-farm/README.md).
 //
@@ -18,7 +18,7 @@ import {deinterleaveGeometry, mergeGeometries} from 'three/addons/utils/BufferGe
 import {assetTextureTier} from './render_quality.js';
 import {Humanoid} from './humanoid.js';
 import {shotById} from './crew/stage.js';
-import {placeStandins} from './crew/standin.js';
+import {DistanceCrew} from './crew/distance.js';
 import {placeWorkBoat} from './deploy_intro.js';
 import {surfacePlan} from './surface_set.js';
 import {hiddenByWater, localBoundingSphere} from './water_cull.js';
@@ -118,7 +118,7 @@ export class SpoolStation {
     const ud = boat.userData;
     const held = shotById(assets.shots, 'deck-hold');
     if (held) {
-      this.standins = placeStandins(boat, held, ud);
+      this.distanceCrew = new DistanceCrew(boat, held, ud, assets.human);
     } else if (assets.human) {
       this.crew = new Humanoid(assets.human, {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13, helmet: 0xf4f4ef});
       this.crew.root.position.set(-0.62, ud.deckY, ud.sternZ + 1.1);
@@ -171,7 +171,10 @@ export class SpoolStation {
     if (!this.boat) return;
     const hidden = introBoat || (!!camera && hiddenByWater(this.boat, this.sphere, camera, this.scene));
     this.boat.visible = !hidden;
-    if (hidden) return;
+    if (hidden) {
+      this.distanceCrew?.update(0, this.t, camera, false);
+      return;
+    }
     const submerged = !!camera && camera.position.y < -0.5;
     if (submerged !== this.submerged) {
       if (this.detailLevels) {
@@ -188,6 +191,7 @@ export class SpoolStation {
     this.boat.rotation.x = Math.sin(this.t * 0.7 + 1) * 0.012;
     this.boat.position.y = Math.sin(this.t * 0.8) * 0.05;
     if (!submerged) this.crew?.update(dt);
+    this.distanceCrew?.update(dt, this.t, camera, !submerged);
   }
 
   /** The spool label: on the boat's stern above the winch when the boat is shown, else over the spool point. */
@@ -201,6 +205,8 @@ export class SpoolStation {
   }
 
   clear() {
+    this.distanceCrew?.dispose();
+    this.distanceCrew = null;
     this.deckMeshes = [];
     this.detailLevels = null;
     for (const geometry of this.batches || []) geometry.dispose();

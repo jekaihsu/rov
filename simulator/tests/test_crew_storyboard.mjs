@@ -33,6 +33,28 @@ test('every named action is used and produces a pose', function () {
   assert.throws(() => actionPose('sprint'), /unknown crew action/);
 });
 
+test('every crew member holds the radio beside the lower face, with an elbow below the hand', function () {
+  for (const person of ROSTER) {
+    const {pose} = actionPose('radio', 0.85, person.height);
+    // The upright glove's finger target is beside the microphone, about 10–24 cm
+    // below the crown. The former shared target put it above the shortest head.
+    const belowCrown = person.height - pose.gripR.aim[1];
+    assert.ok(belowCrown >= 0.10 && belowCrown <= 0.24, `${person.id}: radio is above/below the face`);
+    assert.ok(pose.elbowR[1] < pose.handR[1] && pose.elbowR[1] > person.height * 0.5,
+      `${person.id}: radio elbow must stay between waist and wrist`);
+  }
+});
+
+test('radio height fitting does not move the fixed console contact targets', function () {
+  const reference = actionPose('screen', 0.85).pose;
+  for (const person of ROSTER) {
+    const current = actionPose('screen', 0.85, person.height).pose;
+    for (const key of ['handL', 'handR', 'gripL', 'gripR']) {
+      assert.deepEqual(current[key], reference[key], `${person.id}: keyboard target ${key} moved`);
+    }
+  }
+});
+
 test('a face filling the centre of the frame pushes the camera back', function () {
   const position = [0, 1.6, 0];
   const look = [0, 1.6, 5];

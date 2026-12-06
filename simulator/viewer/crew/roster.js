@@ -6,7 +6,7 @@
 // Weng Ci are the clients who come aboard in the script. No manufacturer marks.
 
 // suit / vest / helmet are linear RGB, the same values baked by cad/build_crew_characters.py.
-// The in-dive boat uses them for a one-draw stand-in; the GLB is the close-up model.
+// They document the authored palette; distance LODs retain the same colors as vertex attributes.
 export const ROSTER = Object.freeze([
   Object.freeze({id: 'lin_cen', file: 'crew/lin_cen.glb', height: 1.78, role: 'supervisor',
     suit: [0.10, 0.15, 0.22], vest: [0.92, 0.36, 0.05], helmet: [0.93, 0.93, 0.90]}),

@@ -61,6 +61,17 @@ function roll(bone, ref, want) {
   setWorldQuat(bone, q.multiply(_q2));
 }
 
+/** Flex a finger toward a palm-local direction without aiming its tip back into its own joint. */
+function flexFinger(bone, direction, radians) {
+  const origin = worldPos(bone, new THREE.Vector3());
+  const forward = tip(bone, new THREE.Vector3()).sub(origin).normalize();
+  const axis = forward.clone().cross(direction).normalize();
+  if (axis.lengthSq() < 1e-8) return;
+  const rotation = new THREE.Quaternion().setFromAxisAngle(axis, radians);
+  const world = bone.getWorldQuaternion(new THREE.Quaternion());
+  setWorldQuat(bone, rotation.multiply(world));
+}
+
 /** Analytic two-bone IK: upper->lower->tip reaches ``target``; the middle joint bends towards ``pole``. */
 function twoBone(upper, lower, target, pole) {
   const S = worldPos(upper, new THREE.Vector3());
@@ -117,6 +128,7 @@ export class Humanoid {
     hair = null, gloves = null, eyes = null, tape = null, vestTape = null,
     showVest = null, showHelmet = null, animations = null,
   } = {}) {
+    this.height = height;
     this.root = new THREE.Group();
     this.model = SkeletonUtils.clone(lib.scene);
     this.model.scale.setScalar(height / MODEL_HEIGHT);
@@ -190,7 +202,18 @@ export class Humanoid {
   update(dt, pose = {}) {
     const b = this.b;
     for (const [o, p, q, sc] of this.rest) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(sc); }
-    this.mixer.update(dt);
+    // A seated operator keeps the pelvis on the fixed stool instead of inheriting standing hip sway.
+    // Set only this update's clock; returning to another pose resumes the same action normally.
+    const heldBase = Number.isFinite(pose.baseTime);
+    if (heldBase && this.action) this.action.time = pose.baseTime;
+    this.mixer.update(heldBase ? 0 : dt);
+    // PropertyMixer skips unchanged tracks. Keep the last animated base, not bind-pose transforms,
+    // so a held/static clip does not reset to a T-pose when the procedural layer is restored.
+    for (const [o, p, q, sc] of this.rest) {
+      p.copy(o.position);
+      q.copy(o.quaternion);
+      sc.copy(o.scale);
+    }
     this.root.updateMatrixWorld(true);
     // feet keep their animated placement; remember them before moving the pelvis
     const footL = worldPos(b.FootL, new THREE.Vector3()), footR = worldPos(b.FootR, new THREE.Vector3());
@@ -244,7 +267,16 @@ export class Humanoid {
         const t1 = b['Thumb1' + s], t2 = b['Thumb2' + s];
         if (g.aim) aim(palm, this._local(g.aim));
         if (g.up) roll(palm, t1, this._dir(g.up));
-        if (g.curl) { aim(mid, this._local(g.curl), 0.6); aim(fing, this._local(g.curl)); }
+        if (g.close && g.flexDirection) {
+          const direction = this._dir(g.flexDirection);
+          flexFinger(mid, direction, g.close * 0.45);
+          flexFinger(fing, direction, g.close * 0.85);
+          flexFinger(t1, direction, g.close * 0.2);
+          flexFinger(t2, direction, g.close * 0.35);
+        } else if (g.curl) {
+          aim(mid, this._local(g.curl), 0.6);
+          aim(fing, this._local(g.curl));
+        }
         if (g.thumb) { aim(t1, this._local(g.thumb)); aim(t2, this._local(g.thumb)); }
       }
     }
@@ -258,4 +290,30 @@ export class Humanoid {
 
   /** World position of a hand (palm bone). */
   hand(side, out = new THREE.Vector3()) { return worldPos(this.b['Palm' + side], out); }
+
+  /** Release instance resources; library geometry and shared finish maps remain reusable. */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.model);
+    const materials = new Set();
+    const skeletons = new Set();
+    this.model.traverse(function collectInstanceResources(node) {
+      if (node.isMesh) {
+        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+          materials.add(material);
+        }
+      }
+      if (node.isSkinnedMesh) skeletons.add(node.skeleton);
+    });
+    for (const material of materials) material.dispose();
+    for (const skeleton of skeletons) skeleton.dispose();
+    for (const fallback of [this.hat, this.vest]) {
+      fallback?.traverse(function releaseFallbackGeometry(node) {
+        if (node.isMesh) node.geometry.dispose();
+      });
+    }
+    this.root.removeFromParent();
+  }
 }

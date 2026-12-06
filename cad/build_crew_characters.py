@@ -4,15 +4,16 @@
 
 The source is simulator/viewer/models/worker.glb: Quaternius "Animated Men" (CC0), already dressed by
 cad/build_deck_crew.py. Meshopt is decompressed with gltf-transform (MIT, build-time only). Each output keeps
-that skeleton and those skin weights, then differs by body width, hair, a painted face (vertex colors, not a
-photograph) and clothing colors. Clips stay on worker.glb; the viewer retargets them by bone name. Textures
-are not copied, so four people on deck share the one worker map set.
+the animation skeleton, but rebuilds hands and PPE with new weights and fitted topology. Garment
+silhouettes are subdivided and smooth shaded. The anatomical CC0 head excerpt in cad/assets is fitted
+by crew_head.py; faces use restrained vertex colors, not photographs.
+Clips stay on worker.glb; the viewer retargets them by bone name. The original 512² cloth normal is shared
+by the cast; other maps reuse the worker materials.
 
-Outputs simulator/viewer/models/crew/<id>.glb. LOD0 stays at or under 15_000 triangles; no image is embedded.
+Outputs simulator/viewer/models/crew/<id>.glb. LOD0 stays at or under 25_000 triangles; no image is embedded.
 """
 import argparse
 import json
-import shutil
 import struct
 import subprocess
 import tempfile
@@ -20,11 +21,15 @@ from pathlib import Path
 
 import numpy as np
 
+from crew_head import build_head
+from crew_ppe import build_ppe, ponytail
+from crew_surface import cloth_wrinkle_normal, garment_uv, make_gloves, refine_surface, smooth_normals
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'simulator' / 'viewer' / 'models' / 'worker.glb'
 OUT_DIR = ROOT / 'simulator' / 'viewer' / 'models' / 'crew'
 GLTF_TRANSFORM = '@gltf-transform/cli@4.5.1'
-MAX_TRIS = 15_000
+MAX_TRIS = 25_000
 HEAD_JOINT = 'Head'
 
 # Linear base colors. Clothing follows the story bible: deck crew in coveralls and high-visibility PPE,
@@ -215,83 +220,60 @@ def dominant_joint(joints, weights):
 
 
 def deform_rest(rest, joint_names, spec, head_center):
-    """Widen or narrow the body in rest pose. Head scale includes the hard hat, which shares the head bone."""
+    """Fit in source units (4.84 units per adult), with continuous transitions across garment seams."""
     out = rest.copy()
     y = rest[:, 1]
     x = rest[:, 0]
-    z = rest[:, 2]
-    shoulder = np.isin(joint_names, ('Shoulder.L', 'Shoulder.R', 'UpperArm.L', 'UpperArm.R'))
-    torso_top = (joint_names == 'Torso') & (y > 1.32)
-    hip = np.isin(joint_names, ('Hips', 'UpperLeg.L', 'UpperLeg.R')) & (y > 0.65) & (y < 1.22)
-    waist = (joint_names == 'Abdomen') & (y > 0.9) & (y < 1.32)
-    chest = (joint_names == 'Torso') & (z > 0.01) & (y > 1.15) & (y < 1.52)
+    # Torso width transitions into the arm; the wrist anchors remain at the existing rig's palms.
+    shoulder = np.clip((y - 2.9) / .8, 0, 1) * np.clip((2.05 - np.abs(x)) / 1.4, 0, 1)
+    waist = np.exp(-((y - 2.85) / .42) ** 2) * np.clip((.9 - np.abs(x)) / .4, 0, 1)
+    hip = np.exp(-((y - 2.1) / .48) ** 2)
+    factor = 1 + shoulder * (spec['shoulder'] - 1) + waist * (spec['waist'] - 1) + hip * (spec['hip'] - 1)
+    body = ~np.isin(joint_names, ('Head', 'Neck'))
+    out[body, 0] *= factor[body]
+    chest = body & (y > 3.0) & (y < 3.8) & (rest[:, 2] > .04) & (np.abs(x) < .5)
+    out[chest, 2] += spec['chest'] * 2.76
     head = joint_names == HEAD_JOINT
-    scale_x = np.ones(len(rest))
-    scale_x[shoulder] = spec['shoulder']
-    blend = np.clip((y - 1.32) / 0.28, 0.0, 1.0)
-    scale_x[torso_top] = 1.0 + (spec['shoulder'] - 1.0) * blend[torso_top]
-    scale_x[hip] = spec['hip']
-    scale_x[waist] = spec['waist']
-    out[:, 0] = x * scale_x
-    out[chest, 2] = z[chest] + spec['chest']
-    if spec['head'] != 1.0 and head_center is not None:
-        center = head_center
-        out[head] = center + (out[head] - center) * spec['head']
+    if head_center is not None:
+        out[head] = head_center + (out[head] - head_center) * spec['head']
     return out
 
 
 def face_colors(kind, rest, joint_names, spec, eye_guide):
-    """Vertex colors so eyes, brows and a mouth read at a few metres. Not a photograph."""
-    count = len(rest)
-    color = np.ones((count, 4), np.float64)
+    """Quiet mid-distance face values: recessed almond eyes, no white discs or painted smile."""
+    color = np.ones((len(rest), 4), np.float64)
     if kind == 'Eyes':
-        # Stray eye-material verts on the boots stay dark. The face uses the skin tone so the
-        # socket is not a black mask with two white disks.
-        color[:] = (0.03, 0.025, 0.02, 1)
+        color[:] = (.035, .030, .025, 1)
         head = joint_names == HEAD_JOINT
-        skin = spec['skin']
-        if np.any(head):
-            color[head] = (skin[0] * 0.72, skin[1] * 0.72, skin[2] * 0.72, 1)
-        if eye_guide is None or not np.any(head):
+        skin = np.array(spec['skin'])
+        color[head, :3] = skin * .96
+        if eye_guide is None:
             return color
         for side in (1, -1):
             guide = eye_guide.get(side)
             if guide is None:
                 continue
             pick = head & (np.sign(rest[:, 0] - eye_guide['mid']) == side)
-            if not np.any(pick):
-                continue
-            radial = np.hypot(rest[:, 0] - guide['center'][0], rest[:, 1] - guide['center'][1])
-            front = rest[:, 2] > guide['front_z']
-            pupil = pick & front & (radial < guide['pupil'])
-            iris = pick & front & (radial < guide['iris']) & ~pupil
-            white = pick & front & (radial < guide['white']) & ~iris & ~pupil
-            lid = pick & (radial < guide['white'] * 1.7) & ~pupil & ~iris & ~white
-            color[white] = (0.80, 0.74, 0.68, 1)
-            color[iris] = (0.16, 0.09, 0.05, 1)
-            color[pupil] = (0.03, 0.02, 0.018, 1)
-            color[lid] = (skin[0] * 0.58, skin[1] * 0.58, skin[2] * 0.58, 1)
+            dx = rest[:, 0] - guide['center'][0]
+            dy = rest[:, 1] - guide['center'][1]
+            front = rest[:, 2] > guide['front_z'] - .004
+            aperture = (dx / .026) ** 2 + (dy / .008) ** 2
+            iris = (dx / .010) ** 2 + (dy / .010) ** 2
+            sclera = pick & front & (aperture < 1.0)
+            color[sclera] = (.34, .30, .26, 1)
+            color[sclera & (iris < 1)] = (.055, .038, .025, 1)
+            pupil = pick & front & (aperture < 1) & (dx * dx + dy * dy < .004 ** 2)
+            color[pupil] = (.018, .015, .012, 1)
         return color
     if kind == 'Skin':
-        head = joint_names == HEAD_JOINT
-        if eye_guide is None:
-            return color
-        center_y = eye_guide['eye_y']
-        front = rest[:, 2] > eye_guide['face_z']
-        brow = head & front & (np.abs(rest[:, 0]) < 0.07) & (rest[:, 1] > center_y + 0.012) & (
-            rest[:, 1] < center_y + 0.045)
-        mouth = head & front & (np.abs(rest[:, 0]) < 0.028) & (rest[:, 1] < center_y - 0.045) & (
-            rest[:, 1] > center_y - 0.085)
-        skin = spec['skin']
-        color[brow] = (skin[0] * 0.42, skin[1] * 0.38, skin[2] * 0.34, 1)
-        color[mouth] = (min(skin[0] * 1.25, 0.52), skin[1] * 0.78, skin[2] * 0.72, 1)
-        return color
+        # Mild warm cheek variation in linear color; surface relief carries lips and brows.
+        cheek = np.exp(-((np.abs(rest[:, 0]) - .13) / .07) ** 2 - ((rest[:, 1] - 4.29) / .09) ** 2)
+        cheek *= np.clip((rest[:, 2] - .08) / .1, 0, 1)
+        color[:, 1] -= .05 * cheek
+        color[:, 2] -= .06 * cheek
     if kind == 'Hair' and spec['grey_hair']:
-        wave = np.sin(rest[:, 0] * 55.0 + rest[:, 1] * 40.0)
-        tone = 0.55 + 0.45 * (0.5 + 0.5 * wave)
-        color[:, 0] = tone
-        color[:, 1] = tone
-        color[:, 2] = tone * 0.97
+        tone = .76 + .16 * np.sin(rest[:, 0] * 55 + rest[:, 1] * 40)
+        color[:, :3] = tone[:, None]
     return color
 
 
@@ -322,81 +304,6 @@ def eye_guide_from(rest, joint_names):
         }
     return guide
 
-
-def recompute_normals(positions, indices):
-    normal = np.zeros_like(positions)
-    tris = indices.reshape(-1, 3)
-    a = positions[tris[:, 0]]
-    b = positions[tris[:, 1]]
-    c = positions[tris[:, 2]]
-    face = np.cross(b - a, c - a)
-    for corner in range(3):
-        np.add.at(normal, tris[:, corner], face)
-    length = np.linalg.norm(normal, axis=1)
-    length[length < 1e-12] = 1.0
-    return normal / length[:, None]
-
-
-def apply_shape(positions, joints, weights, indices, palette, names, spec, head_center, kind):
-    joint_index = dominant_joint(joints, weights)
-    joint_names = np.array(names, dtype=object)[joint_index]
-    rest = skin_rest(positions, joints, weights, palette)
-    desired = deform_rest(rest, joint_names, spec, head_center)
-    mixed = blend_matrices(joints, weights, palette)
-    point = np.concatenate([desired, np.ones((len(desired), 1))], axis=1)
-    try:
-        updated = np.linalg.solve(mixed, point[..., None])[:, :3, 0]
-    except np.linalg.LinAlgError:
-        updated = positions.copy()
-        for row in range(len(positions)):
-            try:
-                updated[row] = np.linalg.solve(mixed[row], point[row])[:3]
-            except np.linalg.LinAlgError:
-                updated[row] = positions[row]
-    check = skin_rest(updated, joints, weights, palette)
-    error = np.linalg.norm(check - desired, axis=1)
-    normals = recompute_normals(updated, indices)
-    return updated, normals, desired, joint_names, float(error.max())
-
-
-def append_ponytail(positions, normals, joints, weights, indices, rest, spec, palette, names):
-    """A tied tail under the rear brim, skinned to the head. Women in the bible keep their hair tied for a helmet."""
-    if spec['ponytail'] <= 0:
-        return positions, normals, joints, weights, indices, rest
-    head = names.index(HEAD_JOINT)
-    center = rest.mean(axis=0)
-    tri = indices.reshape(-1, 3)
-    centroid = rest[tri].mean(axis=1)
-    pick = (centroid[:, 2] < center[2] - 0.01) & (centroid[:, 1] < center[1])
-    chosen = tri[pick]
-    if len(chosen) == 0:
-        return positions, normals, joints, weights, indices, rest
-    # Cap the tail so the character stays under the triangle budget.
-    if len(chosen) > 180:
-        chosen = chosen[:180]
-    used = np.unique(chosen)
-    remap = {int(old): new for new, old in enumerate(used)}
-    extra_rest = rest[used].copy()
-    extra_rest[:, 1] -= spec['ponytail']
-    extra_rest[:, 2] -= 0.055
-    joint_col = np.zeros((len(used), 4))
-    joint_col[:, 0] = head
-    weight_col = np.zeros((len(used), 4))
-    weight_col[:, 0] = 1.0
-    mixed = blend_matrices(joint_col, weight_col, palette)
-    point = np.concatenate([extra_rest, np.ones((len(used), 1))], axis=1)
-    extra_pos = np.zeros((len(used), 3))
-    for row in range(len(used)):
-        extra_pos[row] = np.linalg.solve(mixed[row], point[row])[:3]
-    extra_index = np.array([[remap[int(v)] for v in face] for face in chosen], np.int32)
-    extra_index += len(positions)
-    positions = np.vstack([positions, extra_pos])
-    rest = np.vstack([rest, extra_rest])
-    joints = np.vstack([joints, joint_col])
-    weights = np.vstack([weights, weight_col])
-    indices = np.concatenate([indices, extra_index.reshape(-1)])
-    normals = recompute_normals(positions, indices)
-    return positions, normals, joints, weights, indices, rest
 
 
 class Bin:
@@ -453,7 +360,7 @@ def material(name, color, rough, metal, double=False):
 def build_materials(spec):
     return [
         material('Skin', spec['skin'], 0.62, 0.0, double=True),
-        material('Eyes', (1, 1, 1), 0.28, 0.0, double=True),
+        material('Eyes', (1, 1, 1), 0.72, 0.0, double=True),
         material('Hair', spec['hair'], 0.72, 0.0, double=True),
         material('Shirt', spec['shirt'], 1.0, 0.0),
         material('Pants', spec['pants'], 1.0, 0.0),
@@ -471,103 +378,144 @@ KIND_BY_SOURCE = ('Skin', 'Eyes', 'Hair', 'Shirt', 'Shirt', 'Boots', 'Gloves', '
 
 
 def pack_character(doc, blob, palettes, name_lists, spec):
+    """Author new PPE and hands in rest space, then solve back into each skin's bind space."""
     source_mesh = doc['meshes'][0]
-    # The lower shirt primitive is the trousers (negative mesh-space height in the dressed worker).
-    body_kinds = list(KIND_BY_SOURCE)
-    body_kinds[4] = 'Pants'
-    head_center = None
-    eye_guide = None
-    # First pass on the skin primitive to locate the head, then again inside the write loop.
     skin_prim = source_mesh['primitives'][0]
-    skin_pos = read_acc(doc, blob, skin_prim['attributes']['POSITION'])
-    skin_joints = read_acc(doc, blob, skin_prim['attributes']['JOINTS_0'])
-    skin_weights = read_acc(doc, blob, skin_prim['attributes']['WEIGHTS_0'])
-    skin_index = dominant_joint(skin_joints, skin_weights)
-    skin_names = np.array(name_lists[0], dtype=object)[skin_index]
-    skin_pose = skin_rest(skin_pos, skin_joints, skin_weights, palettes[0])
-    head_pts = skin_pose[skin_names == HEAD_JOINT]
-    head_center = head_pts.mean(axis=0)
-
-    meshes_out = []
+    attributes = skin_prim['attributes']
+    skin_joints_array = read_acc(doc, blob, attributes['JOINTS_0'])
+    skin_weights = read_acc(doc, blob, attributes['WEIGHTS_0'])
+    skin_names = np.array(name_lists[0], dtype=object)[dominant_joint(skin_joints_array, skin_weights)]
+    skin_pose = skin_rest(read_acc(doc, blob, attributes['POSITION']), skin_joints_array, skin_weights, palettes[0])
+    head_center = skin_pose[skin_names == HEAD_JOINT].mean(axis=0)
+    anatomical_head = {part['kind']: part for part in build_head(spec)}
+    head_points = anatomical_head['Skin']['rest']
+    world = world_matrices(doc['nodes'])
+    bone_positions = {node.get('name'): world[i][:3, 3] for i, node in enumerate(doc['nodes'])}
     bin_data = Bin()
     triangles = 0
     max_error = 0.0
-    # Capture the eye guide from the eye primitive after a dry deform.
-    eye_prim = source_mesh['primitives'][1]
-    eye_pos = read_acc(doc, blob, eye_prim['attributes']['POSITION'])
-    eye_joints = read_acc(doc, blob, eye_prim['attributes']['JOINTS_0'])
-    eye_weights = read_acc(doc, blob, eye_prim['attributes']['WEIGHTS_0'])
-    eye_dom = dominant_joint(eye_joints, eye_weights)
-    eye_names = np.array(name_lists[0], dtype=object)[eye_dom]
-    eye_rest = deform_rest(skin_rest(eye_pos, eye_joints, eye_weights, palettes[0]), eye_names, spec, head_center)
-    eye_guide = eye_guide_from(eye_rest, eye_names)
+    kinds = ('Skin', 'Eyes', 'Hair', 'Shirt', 'Pants', 'Boots', 'Gloves', 'Tape',
+             'Helmet', 'HatBand', 'Vest', 'VestTape')
+    eye_guide = None
 
-    def write_mesh(mesh, palette, names, kinds):
-        nonlocal triangles, max_error
-        primitives = []
-        for prim_index, prim in enumerate(mesh['primitives']):
-            positions = read_acc(doc, blob, prim['attributes']['POSITION'])
-            indices = read_acc(doc, blob, prim['indices']).astype(np.int32).reshape(-1)
-            joints = read_acc(doc, blob, prim['attributes']['JOINTS_0'])
-            weights = read_acc(doc, blob, prim['attributes']['WEIGHTS_0'])
-            updated, normals, rest, joint_names, error = apply_shape(
-                positions, joints, weights, indices, palette, names, spec, head_center, kinds[prim_index])
-            max_error = max(max_error, error)
-            if kinds[prim_index] == 'Hair':
-                updated, normals, joints, weights, indices, rest = append_ponytail(
-                    updated, normals, joints, weights, indices, rest, spec, palette, names)
-                joint_names = np.array(names, dtype=object)[dominant_joint(joints, weights)]
-            colors = face_colors(kinds[prim_index], rest, joint_names, spec, eye_guide)
-            attributes = {
-                'POSITION': bin_data.accessor(updated, 'VEC3', 5126),
-                'NORMAL': bin_data.accessor(normals, 'VEC3', 5126),
-                'JOINTS_0': bin_data.accessor(joints, 'VEC4', 5121),
-                'WEIGHTS_0': bin_data.accessor(weights, 'VEC4', 5126),
-            }
-            if kinds[prim_index] in ('Skin', 'Eyes', 'Hair'):
-                attributes['COLOR_0'] = bin_data.accessor(
-                    (np.clip(colors, 0, 1) * 255.0 + 0.5).astype(np.uint8), 'VEC4', 5121, normalized=True)
-            primitives.append({
-                'attributes': attributes,
+    def emit(kind, rest, indices, joints, weights, palette, uv=None, colors=None):
+        nonlocal triangles, max_error, eye_guide
+        mixed = blend_matrices(joints, weights, palette)
+        point = np.column_stack((rest, np.ones(len(rest))))
+        updated = np.linalg.solve(mixed, point[..., None])[:, :3, 0]
+        error = np.linalg.norm(skin_rest(updated, joints, weights, palette) - rest, axis=1).max()
+        max_error = max(max_error, float(error))
+        normals = smooth_normals(updated, indices)
+        rest_normal = smooth_normals(rest, indices)
+        if uv is None:
+            uv = garment_uv(rest, rest_normal)
+        named = np.array(name_lists[0], dtype=object)[dominant_joint(joints, weights)]
+        if kind == 'Eyes':
+            eye_guide = eye_guide_from(rest, named)
+        if colors is None:
+            colors = face_colors(kind, rest, named, spec, eye_guide)
+        attributes = {
+            'POSITION': bin_data.accessor(updated, 'VEC3', 5126),
+            'NORMAL': bin_data.accessor(normals, 'VEC3', 5126),
+            'TEXCOORD_0': bin_data.accessor(uv, 'VEC2', 5126),
+            'JOINTS_0': bin_data.accessor(joints, 'VEC4', 5121),
+            'WEIGHTS_0': bin_data.accessor(weights, 'VEC4', 5126),
+        }
+        if kind in ('Skin', 'Eyes', 'Hair', 'Vest', 'VestTape', 'HatBand', 'Helmet'):
+            attributes['COLOR_0'] = bin_data.accessor(
+                (np.clip(colors, 0, 1) * 255 + .5).astype(np.uint8), 'VEC4', 5121, normalized=True)
+        triangles += len(indices) // 3
+        return {'attributes': attributes,
                 'indices': bin_data.accessor(indices.astype(np.uint32), 'SCALAR', 5125),
-                'material': {'Skin': 0, 'Eyes': 1, 'Hair': 2, 'Shirt': 3, 'Pants': 4, 'Boots': 5,
-                             'Gloves': 6, 'Tape': 7, 'Helmet': 8, 'HatBand': 9, 'Vest': 10,
-                             'VestTape': 11}[kinds[prim_index]],
-                'mode': 4,
-            })
-            triangles += len(indices) // 3
-        return {'name': mesh.get('name', 'Crew'), 'primitives': primitives}
+                'material': kinds.index(kind), 'mode': 4}
 
-    body = write_mesh(doc['meshes'][0], palettes[0], name_lists[0], body_kinds)
-    hat_kinds = ('Helmet', 'HatBand')
-    vest_kinds = ('Vest', 'VestTape')
-    hat = write_mesh(doc['meshes'][1], palettes[1], name_lists[1], hat_kinds)
-    vest = write_mesh(doc['meshes'][2], palettes[2], name_lists[2], vest_kinds)
-    meshes_out.extend((body, hat, vest))
+    def named_weights(part, names):
+        joints = np.zeros((len(part['rest']), 4), dtype=np.uint8)
+        weights = np.zeros((len(part['rest']), 4))
+        for row, influences in enumerate(part['weights']):
+            for slot, (bone, weight) in enumerate(influences.items()):
+                joints[row, slot] = names.index(bone)
+                weights[row, slot] = weight
+        return joints, weights
 
-    # Inverse bind matrices stay in file order so the skeleton still matches the source clips.
+    def authored(part, palette, names):
+        joints, weights = named_weights(part, names)
+        return emit(part['kind'], part['rest'], part['indices'], joints, weights, palette,
+                    part.get('uv'), part.get('colors'))
+
+    body = []
+    body_kinds = ('Skin', 'Eyes', 'Hair', 'Shirt', 'Pants', 'Boots', 'Gloves', 'Tape')
+    for prim, kind in zip(source_mesh['primitives'], body_kinds):
+        if kind == 'Hair':
+            if spec['ponytail'] > 0:
+                body.append(authored(ponytail(spec, head_points), palettes[0], name_lists[0]))
+            continue
+        if kind == 'Gloves':
+            body.append(authored(make_gloves(bone_positions), palettes[0], name_lists[0]))
+            continue
+        a = prim['attributes']
+        joints = read_acc(doc, blob, a['JOINTS_0'])
+        weights = read_acc(doc, blob, a['WEIGHTS_0'])
+        indices = read_acc(doc, blob, prim['indices']).astype(np.int32).reshape(-1)
+        rest = skin_rest(read_acc(doc, blob, a['POSITION']), joints, weights, palettes[0])
+        if kind in ('Skin', 'Eyes'):
+            faces = indices.reshape(-1, 3)
+            centre = rest[faces].mean(axis=1)
+            old_head = (centre[:, 1] > 3.9) & (np.abs(centre[:, 0]) < .6)
+            faces = faces[~old_head]
+            used, inverse = np.unique(faces.reshape(-1), return_inverse=True)
+            rest, joints, weights = rest[used], joints[used], weights[used]
+            indices = inverse
+        named = np.array(name_lists[0], dtype=object)[dominant_joint(joints, weights)]
+        rest = deform_rest(rest, named, spec, head_center)
+        if kind == 'Hair':
+            crown = rest[:, 1] > 4.4
+            rest[crown, 1] = 4.4 + (rest[crown, 1] - 4.4) * .75
+        if kind == 'Boots':
+            rim = rest[:, 1] > .63
+            rest[rim, 1] = .69
+        if kind == 'Eyes':
+            head = named == HEAD_JOINT
+            rest[head, 2] -= .009
+        rest, joints, weights, indices = refine_surface(rest, joints, weights, indices, kind in ('Shirt', 'Pants'))
+        colors = None
+        if kind in anatomical_head:
+            part = anatomical_head[kind]
+            extra_joints, extra_weights = named_weights(part, name_lists[0])
+            named = np.array(name_lists[0], dtype=object)[dominant_joint(joints, weights)]
+            colors = face_colors(kind, rest, named, spec, None)
+            colors = np.vstack((colors, part['colors']))
+            indices = np.concatenate((indices, part['indices'] + len(rest)))
+            rest = np.vstack((rest, part['rest']))
+            joints = np.vstack((joints, extra_joints))
+            weights = np.vstack((weights, extra_weights))
+        body.append(emit(kind, rest, indices, joints, weights, palettes[0], colors=colors))
+    hat = [authored(part, palettes[1], name_lists[1]) for part in build_ppe('helmet', spec, head_points)]
+    vest = [authored(part, palettes[2], name_lists[2]) for part in build_ppe('vest', spec)]
     skins = []
     for skin in doc['skins']:
-        inverse = read_acc(doc, blob, skin['inverseBindMatrices'])
-        skins.append({
-            'joints': list(skin['joints']),
-            'inverseBindMatrices': bin_data.accessor(inverse, 'MAT4', 5126),
-        })
-
-    nodes = json.loads(json.dumps(doc['nodes']))
+        skins.append({'joints': list(skin['joints']),
+                      'inverseBindMatrices': bin_data.accessor(
+                          read_acc(doc, blob, skin['inverseBindMatrices']), 'MAT4', 5126)})
+    materials = build_materials(spec)
+    for item in materials:
+        if item['name'] in ('Shirt', 'Pants', 'Gloves', 'Vest'):
+            item['normalTexture'] = {'index': 0, 'scale': .3}
     scene = {'name': spec['id'], 'nodes': list(doc['scenes'][0]['nodes']),
              'extras': {'character': spec['id'], 'lod0Triangles': triangles,
-                        'generator': 'cad/build_crew_characters.py'}}
+                        'generator': 'cad/build_crew_characters.py', 'sourceUnitsPerAdult': 4.84,
+                        'vestWeights': ['Abdomen', 'Torso'], 'separateDigitsPerHand': 5}}
     out = {
         'asset': {'version': '2.0', 'generator': 'cad/build_crew_characters.py'},
-        'scene': 0,
-        'scenes': [scene],
-        'nodes': nodes,
+        'scene': 0, 'scenes': [scene], 'nodes': json.loads(json.dumps(doc['nodes'])),
         'skins': skins,
-        'meshes': meshes_out,
-        'materials': build_materials(spec),
-        'accessors': bin_data.accessors,
-        'bufferViews': bin_data.views,
+        'meshes': [{'name': 'CrewBody', 'primitives': body}, {'name': 'HardHat', 'primitives': hat},
+                   {'name': 'LifeVest', 'primitives': vest}],
+        'materials': materials,
+        'images': [{'uri': 'cloth-normal.png'}],
+        'textures': [{'sampler': 0, 'source': 0}],
+        'samplers': [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497}],
+        'accessors': bin_data.accessors, 'bufferViews': bin_data.views,
         'buffers': [{'byteLength': len(bin_data.data)}],
     }
     return out, bytes(bin_data.data), triangles, max_error
@@ -604,7 +552,9 @@ def compress(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--plain', type=Path, default=None, help='already-decompressed worker GLB')
-    parser.add_argument('--no-compress', action='store_true')
+    parser.add_argument('--no-compress', action='store_true',
+                        help='compatibility flag; inspectable raw GLBs are now the default')
+    parser.add_argument('--compress', action='store_true', help='optionally meshopt-compress the output')
     args = parser.parse_args()
     plain = decompress(SOURCE, args.plain)
     doc, blob = load_glb(plain)
@@ -612,13 +562,14 @@ def main():
     if any(names != name_lists[0] for names in name_lists):
         raise SystemExit('skin joint order differs between meshes; refusing to retarget')
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    cloth_wrinkle_normal(OUT_DIR / 'cloth-normal.png')
     for spec in CREW:
         out_doc, out_blob, triangles, error = pack_character(doc, blob, palettes, name_lists, spec)
         if triangles > MAX_TRIS:
             raise SystemExit(f"{spec['id']}: {triangles} triangles exceeds {MAX_TRIS}")
         path = OUT_DIR / f"{spec['id']}.glb"
         write_glb(path, out_doc, out_blob)
-        if not args.no_compress:
+        if args.compress and not args.no_compress:
             compress(path)
         print(f"{spec['id']}: {triangles} triangles, skin error {error * 1000:.2f} mm, "
               f"{path.stat().st_size / 1024:.0f} KiB")

@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import { loadGLTF } from './glb.js';
 import { Humanoid } from './humanoid.js';
 import { guardCrewCamera, loadCrewLibs, loadCrewShots, placeShot, shotById, updateCast } from './crew/stage.js';
+import {crewGrip} from './crew/actions.js';
 import { Cable } from './cable.js';
 import { LaunchRig } from './launch_rig.js';
 import { IntroEffects } from './intro_effects.js';
@@ -634,8 +635,12 @@ export class DeployIntro {
     const press = working ? 0.01 * Math.sin(t * 9) : 0;
     const handL = V(0.08, 1.1 + press, 0.3);
     const handR = V(-0.06, 1.06 - press, 0.31);
-    this.deckhand.update(dt, { pelvis: [0, -0.02, 0], bend: 0.12, head: lookAt(this.deckhand, rovPos),
-      handL, handR });
+    this.deckhand.update(dt, {
+      pelvis: [0, -0.02, 0], bend: 0.12, head: lookAt(this.deckhand, rovPos),
+      handL, handR,
+      gripL: crewGrip(handL.toArray(), [0, 0, 1], [1, 0, 0]),
+      gripR: crewGrip(handR.toArray(), [0, 0, 1], [-1, 0, 0]),
+    });
     const grip = this.deckhand.hand('L').lerp(this.deckhand.hand('R'), 0.5);
     this.pendant.position.copy(this.boat.worldToLocal(grip));
     this.pendant.rotation.set(-0.5, this.deckhand.root.rotation.y, 0);
@@ -654,12 +659,16 @@ export class DeployIntro {
     const feedR = V(-0.12, 0.95 - 0.05 * swing, 0.55 - 0.07 * Math.cos(this._handPhase));
     const rovAboveDeck = this.boat.worldToLocal(rovPos.clone()).y - this.boat.userData.deckY;
     const crouch = guide * clamp01((0.75 - rovAboveDeck) / 0.5);
+    feedL.lerp(frontGrip, guide);
+    feedR.lerp(backGrip, guide);
     this.tender.update(dt, {
       pelvis: [0, -0.4 * crouch, -0.1 * crouch],
-      bend: 0.25 + 0.6 * crouch,
+      bend: 0.25 + 0.5 * crouch,
       head: lookAt(this.tender, rovPos),
-      handL: feedL.lerp(frontGrip, guide),
-      handR: feedR.lerp(backGrip, guide),
+      handL: feedL,
+      handR: feedR,
+      gripL: crewGrip(feedL.toArray(), [0, 0, 1], [1, 0, 0]),
+      gripR: crewGrip(feedR.toArray(), [0, 0, 1], [-1, 0, 0]),
     });
   }
 
@@ -668,17 +677,26 @@ export class DeployIntro {
     const ud = this.boat.userData;
     const pts = [];
     const exit = ud.exit.getWorldPosition(V(0, 0, 0));
+    const gland = this.rov ? this._local(this.glandPoint) : this.start.clone();
     pts.push(exit);
-    const hands = this.tender ? this.tender.hand('L').lerp(this.tender.hand('R'), 0.5)
+    const firstHand = this.tender ? this.tender.b.MiddleHandL.getWorldPosition(V(0, 0, 0))
       : this._boatPoint(-0.6, ud.deckY + 1.0, ud.sternZ + 0.8);
+    const hands = this.tender ? this.tender.b.MiddleHandR.getWorldPosition(V(0, 0, 0)) : firstHand;
+    if (this.tender) {
+      // While both hands steady the frame, the cable bypasses them on its way to the gland.
+      // Blend back to hand-over-hand feeding after release, without a one-frame path jump.
+      const guiding = phase(t, 0, T.grab) * (1 - phase(t, T.guideEnd - 0.3, T.guideEnd));
+      firstHand.lerp(exit.clone().lerp(gland, 0.35), guiding);
+      hands.lerp(exit.clone().lerp(gland, 0.55), guiding);
+    }
     if (ud.fairlead) {
       const fair = ud.fairlead.getWorldPosition(V(0, 0, 0));
       pts.push(fair);
-      sagLine(pts, fair, hands, 0.25, 6);
+      sagLine(pts, fair, firstHand, 0.25, 6);
     } else {
-      sagLine(pts, exit, hands, 0.3, 6);
+      sagLine(pts, exit, firstHand, 0.3, 6);
     }
-    const gland = this.rov ? this._local(this.glandPoint) : this.start.clone();
+    if (this.tender) sagLine(pts, firstHand, hands, 0.015, 3);
     const deckY = this._boatPoint(0, ud.deckY + 0.015, 0).y;
     const glandLocal = this.boat.worldToLocal(gland.clone());
     let length = hands.distanceTo(gland);
@@ -782,6 +800,9 @@ export class DeployIntro {
     this.disposed = true;
     this._restoreVehicleVisibility();
     for (const o of this.objects) this.scene.remove(o);
+    for (const member of this.people) member.radio?.dispose();
+    const humans = new Set([...this.people.map(member => member.human), this.tender, this.deckhand]);
+    for (const human of humans) human?.dispose();
     this.cable.dispose();
     this.rig.dispose();
     this.effects.dispose();

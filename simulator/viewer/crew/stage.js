@@ -1,15 +1,61 @@
 // Places named crew from a storyboard shot and keeps their faces out of close-up.
-// Character files carry no textures of their own: every person samples the one CC0 worker map set,
-// so four people on deck do not multiply texture memory. Clips are the worker file's, retargeted
+// Character files carry no textures of their own: every person samples the same worker finish maps
+// and the shared 512² authored cloth normal, so four people do not multiply texture memory.
+// Clips are the worker file's, retargeted
 // by bone name (cad/build_crew_characters.py strips animation tracks out of the character files).
 
 import * as THREE from 'three';
 import {Humanoid} from '../humanoid.js';
 import {actionPose} from './actions.js';
+import {createCrewRadio} from './props.js';
 import {ROSTER, crewById} from './roster.js';
 import {avoidFaceCloseup, validateCrewStoryboard} from './storyboard.js';
 
 const headPoint = new THREE.Vector3();
+const clothNormals = new Map();
+const workerLibraries = new Map();
+
+function loadWorker(base) {
+  const url = `${base}worker.glb`;
+  if (!workerLibraries.has(url)) {
+    const loading = Humanoid.load(url);
+    workerLibraries.set(url, loading);
+    loading.catch(function retryWorkerAfterFailure() {
+      workerLibraries.delete(url);
+    });
+  }
+  return workerLibraries.get(url);
+}
+
+async function clothNormal(base) {
+  const url = `${base}crew/cloth-normal.png`;
+  if (!clothNormals.has(url)) {
+    const loading = new THREE.TextureLoader().loadAsync(url).then(function prepare(texture) {
+      texture.flipY = false;
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.colorSpace = THREE.NoColorSpace;
+      return texture;
+    });
+    clothNormals.set(url, loading);
+    loading.catch(function retryClothAfterFailure() {
+      clothNormals.delete(url);
+    });
+  }
+  return clothNormals.get(url);
+}
+
+function applyClothNormal(lib, normal) {
+  lib.scene.traverse(function cloth(node) {
+    if (!node.isMesh) return;
+    for (const material of materialList(node)) {
+      if (!/^(Shirt|Pants|Vest|Gloves)$/.test(material.name)) continue;
+      material.normalMap = normal;
+      material.normalScale.set(0.22, 0.22);
+      material.needsUpdate = true;
+    }
+  });
+}
 
 function materialList(mesh) {
   return Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -47,9 +93,10 @@ export function shareCrewMaps(sourceLib, targetLib) {
 export async function loadCrewMember(id, base = 'models/') {
   const person = crewById(id);
   if (!person) return null;
-  const worker = await Humanoid.load(`${base}worker.glb`);
+  const worker = await loadWorker(base);
   const lib = await Humanoid.load(`${base}${person.file}`);
   shareCrewMaps(worker, lib);
+  applyClothNormal(lib, await clothNormal(base));
   lib.animations = worker.animations;
   lib.character = person;
   return lib;
@@ -57,11 +104,12 @@ export async function loadCrewMember(id, base = 'models/') {
 
 /** Worker rig plus every character. A missing character file is omitted; the worker is required. */
 export async function loadCrewLibs(base = 'models/') {
-  const worker = await Humanoid.load(`${base}worker.glb`);
+  const worker = await loadWorker(base);
   const loaded = await Promise.all(ROSTER.map(async (person) => {
     try {
       const lib = await Humanoid.load(`${base}${person.file}`);
       shareCrewMaps(worker, lib);
+      applyClothNormal(lib, await clothNormal(base));
       lib.animations = worker.animations;
       lib.character = person;
       return [person.id, lib];
@@ -110,7 +158,8 @@ export function placeShot(parent, libs, shot, deck) {
     human.root.rotation.y = member.yaw;
     human.play('Idle');
     parent.add(human.root);
-    people.push({id: member.id, action: member.action, clip: 'Idle', human});
+    const radio = member.action === 'radio' ? createCrewRadio(human) : null;
+    people.push({id: member.id, action: member.action, clip: 'Idle', human, radio});
   }
   return people;
 }
@@ -119,12 +168,13 @@ export function placeShot(parent, libs, shot, deck) {
 export function updateCast(people, time, dt, skip = null) {
   for (const member of people) {
     if (skip && skip.has(member.id)) continue;
-    const posed = actionPose(member.action, time);
+    const posed = actionPose(member.action, time, member.human.height);
     if (member.clip !== posed.clip) {
       member.human.play(posed.clip, {fade: 0.25});
       member.clip = posed.clip;
     }
     member.human.update(dt, posed.pose);
+    member.radio?.update();
   }
 }
 

@@ -43,6 +43,9 @@ def pages() -> list[Path]:
 
 MODELS = ["rov.glb", "workboat.glb", "worker.glb", "korean_castle.glb", "waternormals.jpg", "CREDITS.md"]
 MODELS += ["bluerov2_heavy.glb", "falcon.glb"]
+# Both near and distant cast assets are requested by the replay's production deck.
+MODELS += [f"crew/{path.name}" for path in sorted((VIEWER / "models/crew").glob("*.glb"))]
+MODELS += ["crew/cloth-normal.png"]
 
 
 def build(out: Path, glb_json: bool, overrides: dict | None = None) -> None:
@@ -66,6 +69,7 @@ def build(out: Path, glb_json: bool, overrides: dict | None = None) -> None:
         src = VIEWER / "models" / f
         if overrides and f in overrides:
             src = overrides[f]
+        (out / "models" / f).parent.mkdir(parents=True, exist_ok=True)
         if glb_json and f.endswith(".glb"):
             data = {"glb": base64.b64encode(src.read_bytes()).decode("ascii")}
             (out / "models" / (f + ".json")).write_text(json.dumps(data), encoding="ascii")
