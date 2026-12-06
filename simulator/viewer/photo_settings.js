@@ -2,7 +2,7 @@
 import {registerFidelityItem} from './fidelity.js';
 import {localize} from './i18n/index.js';
 
-export const STRINGS = localize('photo_mode', {
+export const STRINGS = localize('photo_settings', {
   "photoMode": "拍照模式",
   "photoModeHelp": "暫停單人潛航，自由取景。",
   "lens": "焦距 (mm)",
