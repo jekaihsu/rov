@@ -37,7 +37,7 @@ No controller, physics or protocol behaviour changes. The `sport` profile's tuni
 
 ## Testing
 
-- `cd simulator && python -m unittest discover -s tests`: passes
+- Python suite (`cd simulator && python -m unittest discover -s tests`): all 85 test modules pass, with `requirements.txt` and `requirements-fast.txt` installed. The modules were run in parallel batches because a single serial run takes more than 30 minutes here. That includes the byte-for-byte regressions `test_flight_assist` and `test_sensors`.
 - `node --test simulator/tests/*.mjs`: 480 pass, 0 fail
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
