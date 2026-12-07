@@ -59,7 +59,10 @@ Ran 12 tests in 17.568s
 OK
 
 cd simulator && python -m unittest discover -s tests
-（執行中，結果見後續提交）
+# 本機單一行程跑超過 28 分鐘，改為 85 個模組 4 路平行逐一執行（等同 discover 的範圍）：
+#   85 個模組全部通過，共 663 tests，OK（skipped=1，test_gpu_bench_stats 原本就會跳過）。
+#   test_campaign、test_wind_watch 需由 discover -s tests 載入（會 import 同目錄模組），
+#   以 python -m unittest discover -s tests -p "test_campaign.py" 等方式單獨重跑：18 與 5 tests OK。
 ```
 
 ## 未完成／疑慮
