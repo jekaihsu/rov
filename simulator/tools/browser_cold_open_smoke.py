@@ -52,7 +52,12 @@ STATE = '''() => {
           beat: d.beat, hint: d.hint, lines: d.lines || []};
 }'''
 STEER_DT = 0.25
-DEPTH = 12.0                 # m, the anodes' depth at the cold-open jacket (qysim/cold_open.py)
+# m: on leg C's 12 m anode, which spans about 11.1-12.8 m (qysim/cold_open.py). The pilot settles a little below its
+# middle instead of staying at the 11.5 m start depth: while the vehicle waits at the photo spot the tether's
+# contact creeps up the anode, and once it is past the top end the tether rides over the anode on the way north
+# and leg B is reached without a snag. A slow host spends longer there, so it missed there first.
+DEPTH = 12.2
+DEPTH_BAND = 0.15            # m either side of DEPTH left alone
 CRUISE = 0.6                 # stick deflection past the structure: 慢慢飛 (also the keyboard's default deflection)
 SNAG_ANODE = 'J leg C anode 12m'
 HANDS_OFF_S = 6.0            # s the snag is watched with the sticks centred before backing out
@@ -66,6 +71,8 @@ def arguments():
     parser.add_argument('--quality', default='performance', help='render tier of the dive (performance, medium…)')
     parser.add_argument('--pad', choices=['xbox', 'playstation', 'none', 'both'], default='both',
                         help='device to fly with; both runs the keyboard and then the PlayStation pad')
+    parser.add_argument('--cpu-throttle', type=float, default=1.0,
+                        help='slow the page down this many times (CDP CPU throttling), to rehearse a slow machine')
     return parser.parse_args()
 
 
@@ -109,9 +116,14 @@ class Pilot:
             self.axis(axis, 0)
 
     def hold_depth(self, state, depth):
-        """Correct the depth like a pilot taps the vertical control (a stalled page can leave it off the anode)."""
-        error = depth - state['pos'][2]
-        self.axis('heave', 0 if abs(error) < 0.6 else (-1 if error > 0 else 1))
+        """Correct the depth like a pilot taps the vertical control (a stalled page can leave it off the anode).
+
+        With depth keeping on, the vertical control moves the depth set-point and the vehicle follows behind it. A
+        pilot who holds on until the depth reads right winds the set-point past the target, and on a slow page the
+        overshoot grows each time, so the pilot lets go once the way it already has will carry it there."""
+        # Where the depth will be once the way it already has is spent, as crab() allows for its own way.
+        error = depth - state['pos'][2] - LEAD_S * state['velocity'][2]
+        self.axis('heave', 0 if abs(error) < DEPTH_BAND else (-1 if error > 0 else 1))
 
     def photo(self):
         if self.pad == 'none':
@@ -347,9 +359,11 @@ def snag(run, pilot, stand, facing):
     moved_on = lambda s: s['beat'] != 'transit'  # noqa: E731
     with without_render(page):
         # Turn onto the west-face track where the vehicle actually is. Returning south
-        # to the old photo position can unbend a tether that already brushed the anode.
+        # to the old photo position can unbend a tether that already brushed the anode. Once on the track it goes
+        # on north without first coming to a full stop: on a slow page the stop is never quite met, and the
+        # vehicle wallowed beside the anode for up to the whole limit while the tether crept off it (see DEPTH).
         turn_at = [run.state()['pos'][0], leg_b[1]]
-        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S, settle=True)
+        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S)
         # Short legs along the line due south of leg B's photo spot (about 1.6 m outside the west face), so the
         # track does not wander out to sea: the further out the vehicle flies, the less the tether bends round
         # leg C.
@@ -542,9 +556,11 @@ def contact_sheet(frames, path):
     print('contact sheet', path, flush=True)
 
 
-def fly(browser, pad, shots, size, quality):
+def fly(browser, pad, shots, size, quality, throttle=1.0):
     width, height = (int(value) for value in size.split('x'))
     page = browser.new_page(viewport={'width': width, 'height': height}, cold_open=True)
+    if throttle > 1:
+        page.context.new_cdp_session(page).send('Emulation.setCPUThrottlingRate', {'rate': throttle})
     page.set_default_timeout(timeout(30000))
     if pad != 'none':
         page.add_init_script(FAKE_PAD % PADS[pad])
@@ -586,7 +602,7 @@ def main():
     with sync_playwright() as playwright:
         browser = launch(playwright, headless=True)
         for pad in pads:
-            results[pad] = fly(browser, pad, args.shots, args.size, args.quality)
+            results[pad] = fly(browser, pad, args.shots, args.size, args.quality, args.cpu_throttle)
             print(pad, 'beats', [(entry['beat'], entry['at']) for entry in results[pad]['beats']], flush=True)
         browser.close()
     (args.shots / f'report-{args.size}.json').write_text(json.dumps(results, ensure_ascii=False, indent=2),
