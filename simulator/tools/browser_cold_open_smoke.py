@@ -60,10 +60,11 @@ KEEP_DEPTH = (DEPTH, 0.6, 0.0)
 # Leg C's 12 m anode bar spans about 11.1 to 12.8 m, its lower strap is at 12.7 m. The tether rises slowly while the
 # vehicle waits (its slack lifts off), so after a long approach and payoff (a slow host) it reaches leg C from above
 # the anode, and a vehicle that heads north at 11.5 m (12 m less the band) drags it over the anode's top: no snag,
-# straight on to leg B. At the anode's lower end the tether crosses the bar however long the wait was. Server
-# physics, holding 0-150 s before heading north, seeds 1-3: 11.5 m missed from 60 s, 12-12.5 m at 150 s; 12.55 m
-# missed once at 150 s; 12.8 m always caught the bar. In the browser 12.9-13 m caught the lower strap instead.
-KEEP_TRANSIT = (12.7, 0.1, 1.0)
+# straight on to leg B. Just under the anode the tether crosses the bar however long the wait was. Server physics,
+# holding 0-150 s before heading north, seeds 1-3: 11.5 m missed from 60 s, 12-12.5 m at 150 s, 12.8-13.5 m always
+# caught the bar. In the browser after a 75 s late start: 11.5 and 12.7 m missed, 13.1 m caught the bar. Bobbing
+# up and down through 12.7-13.4 m (no lead) once caught the lower strap instead, hence the lead and the tight band.
+KEEP_TRANSIT = (13.0, 0.1, 1.0)
 CRUISE = 0.6                 # stick deflection past the structure: 慢慢飛 (also the keyboard's default deflection)
 SNAG_ANODE = 'J leg C anode 12m'
 HANDS_OFF_S = 6.0            # s the snag is watched with the sticks centred before backing out
