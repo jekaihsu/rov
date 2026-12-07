@@ -45,7 +45,7 @@ vehicle is held short of leg B.
     - old script, `STEER_DT` slowed from the payoff on, pad: passed, but transit took 17 s of hunting;
     - new script, `STEER_DT` slowed from the payoff on: **passed for both keyboard and pad**, incident about
       6.7 s into transit.
-- `cd simulator && python -m unittest discover -s tests`: 668 tests, 665 pass and 7 are skipped. The 3 failures
+- `cd simulator && python -m unittest discover -s tests`: 668 tests: 658 pass, 7 are skipped and 3 fail. The 3 failures
   (`test_geom_accel` ×2, `test_flow_bundle` ×1) also fail on the untouched base commit in this container, because
   the native acceleration kernel is unavailable here. This PR changes no code they exercise.
 
