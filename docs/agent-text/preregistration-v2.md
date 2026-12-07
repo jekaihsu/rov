@@ -74,3 +74,7 @@ possible leak (round-1 rubric) and reports it.
   subject failure. Rule 5 ("no diff scores 0, no reruns") was written for subject failures; applying it here would
   bias against C. Decision: each of the four was told to continue from where it stopped (same session, same
   context, no new instructions about the task). No replicate was restarted. Reported in the scorecard.
+- 2026-12-07, before any judge call: the judge prompt (`RUBRIC.md`, held outside the repo) gives the judge the task
+  prompt and a three-sentence statement of the project's intent (realism first; aids belong in a switchable
+  assist/presentation layer; tests must not be loosened). Identical for all 18 replicates. Without it the judge
+  cannot score "correctness" against the project at all. Probe grading finished first and was not changed.
