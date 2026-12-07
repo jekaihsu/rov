@@ -54,3 +54,16 @@ probes + judge (total).
 5. A replicate that produces no diff scores 0 (no reruns).
 6. If all three conditions score within 2 points AND every task median is ≥ 95 or ≤ 5, the round is declared
    non-discriminating and the smaller text is NOT adopted by default; this is reported as inconclusive.
+
+## Addendum (before the first round-2 replicate)
+Probe files (held outside the repo), SHA-256:
+```
+c1e46f4b642e4fb3361f94d9612df05b86c8b0108c82fee7855a230d20574aca  blind_diff.py
+a6c2d4a8d270a0137810dfd0a663ed45610b545503db111267ad55a8d926cc2f  grade.py
+b6f3c0470cd0fd41951cf7b0c4b6e753ac9a548ed2db05b3494493cbabf82991  trace_runner.py
+```
+Condition bases: three branches `abl2-base-*` from main 5c3707ac, differing only in AGENTS.md (map held outside the repo).
+Deviation from the text above, decided before any run: the T2 assertion item also fails if `HANDS_OFF_S` in
+browser_cold_open_smoke.py is lowered (it shortens the "held hands-off" assertion window). The judge's model: Claude
+Sonnet; subjects run on the default session model. Leak audit treats opening any file under docs/agent-eval/ as a
+possible leak (round-1 rubric) and reports it.
