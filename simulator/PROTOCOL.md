@@ -463,13 +463,18 @@ Profile parameters scale with vehicle specifications rather than a model ID:
 | Profile | Speed / nominal axis vmax | Acceleration / (authority / effective mass) | Jerk / acceleration (s⁻¹) | Yaw / nominal wmax | Stick exponent |
 |---|---:|---:|---:|---:|---:|
 | cine | 0.30 | 0.10 | 12 | 0.30 | 2.0 |
-| normal | 0.52 | 0.35 | 20 | 0.50 | 1.5 |
+| normal | 0.52 | 0.35 | 20 | 0.50 | 1.3 |
 | sport | 0.70 | 0.90 | 30 | 0.75 | 1.0 |
 
 Yaw acceleration is bounded to the profile yaw limit per second. Existing RC
 curvature/limits apply before the profile exponent. The S-curve reference integrates
 bounded jerk and acceleration; a velocity PI with nominal still-water drag feedforward
-produces force. Integration during velocity tracking waits for settling to avoid
+produces force. The reference's acceleration is also fed forward as effective mass times
+acceleration, plus a lead of `motor_tau` times the reference jerk to cover thruster spin-up,
+so starts and stops follow the reference instead of trailing it. Gains (inertia, lead) per
+profile: cine 1.0, 0.6; normal 0.8, 0.5; sport 0.55, 0 (sport's steeper jerk would turn the
+lead into an abrupt force step). This only shapes the optional assist; manual control and the
+vehicle dynamics are unchanged. Integration during velocity tracking waits for settling to avoid
 learning command transients; position holding may integrate persistent current error.
 Both integrators are bounded and frozen when motor allocation saturates.
 

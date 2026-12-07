@@ -278,6 +278,19 @@ class TestFlightAssist(unittest.TestCase):
         self.assertEqual(host.sim.rc_physical.assist, 0)
         self.assertEqual(host.sim.rc_physical.profile, 'normal')
 
+    def test_normal_profile_responsive_start_and_stop(self):
+        """Reference feedforward keeps the default assisted profile crisp: quick to speed, short to stop."""
+        from tests.flight_assist_metrics import measure
+
+        for model in MODELS:
+            with self.subTest(model=model):
+                row = measure(model, 'normal')
+                self.assertLessEqual(row['rise_s'], .7)
+                self.assertLessEqual(row['stop_s'], .8)
+                self.assertLessEqual(row['stop_m'], .45)
+                self.assertLess(row['reverse_m'], .03)
+                self.assertLessEqual(row['peak'], row['limit'] * 1.05)
+
     def test_profile_order_and_ten_second_step(self):
         from tests.flight_assist_metrics import measure
 

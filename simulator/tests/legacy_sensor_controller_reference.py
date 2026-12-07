@@ -24,8 +24,16 @@ ACTIVE = 0.02
 # yaw rate fraction, stick exponent. All limits scale with the selected vehicle.
 PROFILES = {
     "cine": (0.30, 0.10, 12.0, 0.30, 2.0),
-    "normal": (0.52, 0.35, 20.0, 0.50, 1.5),
+    "normal": (0.52, 0.35, 20.0, 0.50, 1.3),
     "sport": (0.70, 0.90, 30.0, 0.75, 1.0),
+}
+
+# Mirrors qysim.controller.FEEDFORWARD (assist tuning, not sensor plumbing) so this reference keeps isolating the
+# sensor layer.
+FEEDFORWARD = {
+    "cine": (1.0, 0.6),
+    "normal": (0.8, 0.5),
+    "sport": (0.55, 0.0),
 }
 
 
@@ -107,8 +115,12 @@ class FlightController:
             target -= 0.25 * velocity
             target = np.clip(target, -limits, limits)
         jerk_command = 256.0 * (target - self.velocity_target) - 32.0 * self.acceleration
+        previous_acceleration = self.acceleration
         self.acceleration = np.clip(
             self.acceleration + np.clip(jerk_command, -amax * jerk, amax * jerk) * dt, -amax, amax)
+        inertia_gain, lead_gain = FEEDFORWARD[self.profile]
+        reference_jerk = (self.acceleration - previous_acceleration) / dt if dt > 0 else np.zeros(3)
+        feedforward = inertia_gain * (self.acceleration + lead_gain * v.p.motor_tau * reference_jerk)
         self.velocity_target += self.acceleration * dt
         error = self.velocity_target - velocity
         old_integral = self.velocity_integral.copy()
@@ -119,7 +131,7 @@ class FlightController:
         # Normalized gains derived from effective mass and independent axis authority.
         drag = np.asarray(v.p.linear_drag[:3]) * self.velocity_target
         drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
-        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral) + drag
+        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral + feedforward) + drag
         if keep_depth:
             # Depth is controlled in world coordinates even in S mode.
             world_force = q_rot(frame, newtons)
