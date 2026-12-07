@@ -10,6 +10,7 @@ prologue work order). Afterwards the title's 開始 opens the main menu: the col
 
   python tools/run_browser_checks.py browser_cold_open_smoke         # keyboard, then the pad-only variant
   python tools/browser_cold_open_smoke.py --pad playstation --size 1366x768 --shots DIR
+  python tools/browser_cold_open_smoke.py --pad none --page-stalls 1500  # rehearse a slow host's hitches
 
 The default run does both variants (keyboard; PlayStation pad only). Screenshots of each beat go to
 output/cold-open/ (or --shots), plus a contact sheet of frames taken through the run when Pillow is available.
@@ -41,6 +42,19 @@ const fakePad = {
 };
 Object.defineProperty(navigator, 'getGamepads', {value: () => [fakePad, null, null, null], configurable: true});
 """
+# A slow host's hitches: the page's main thread blocks for a while every second or two. Keys pressed or released
+# meanwhile only reach the game afterwards, and the RC worker keeps sending the last sticks (AGENTS.md).
+PAGE_STALLS = """
+(() => {
+  const most = %d;
+  function hitch() {
+    const until = performance.now() + 300 + Math.random() * Math.max(0, most - 300);
+    while (performance.now() < until) {}
+    setTimeout(hitch, 800 + Math.random() * 1600);
+  }
+  setTimeout(hitch, 2000);
+})();
+"""
 BEAT = '(window.__coldOpen?.debug?.().beat || "")'
 STATE = '''() => {
   const s = window.__viewer?.S || {};
@@ -66,6 +80,8 @@ def arguments():
     parser.add_argument('--quality', default='performance', help='render tier of the dive (performance, medium…)')
     parser.add_argument('--pad', choices=['xbox', 'playstation', 'none', 'both'], default='both',
                         help='device to fly with; both runs the keyboard and then the PlayStation pad')
+    parser.add_argument('--page-stalls', type=int, default=0, metavar='MS',
+                        help="block the page's main thread now and then for up to MS ms, to rehearse a slow host")
     return parser.parse_args()
 
 
@@ -342,28 +358,13 @@ def snag(run, pilot, stand, facing):
             page.wait_for_timeout(int(STEER_DT * 1000))
     run.wait_beat('transit', 60000)
     leg_b = page.evaluate('window.__viewer.W.objectives[1].point')
-    # 轉向／前進: turn north on the spot, then straight along the outside of the west face for leg B. Holding the
-    # heading and side-stepping keeps the track off the steel even when a busy host delays the controls.
+    # 轉向／前進: turn north on the spot, then straight on along the outside of the west face for leg B.
     moved_on = lambda s: s['beat'] != 'transit'  # noqa: E731
     with without_render(page):
-        # Turn onto the west-face track where the vehicle actually is. Returning south
-        # to the old photo position can unbend a tether that already brushed the anode.
-        turn_at = [run.state()['pos'][0], leg_b[1]]
-        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S, settle=True)
-        # Short legs along the line due south of leg B's photo spot (about 1.6 m outside the west face), so the
-        # track does not wander out to sea: the further out the vehicle flies, the less the tether bends round
-        # leg C.
-        state = run.state()
-        track = leg_b[1]
-        north = state['pos'][0]
-        while state['beat'] == 'transit' and north < leg_b[0] - 3:
-            north += 3
-            state = crab(run, pilot, [north, track], moved_on, 40, radius=0.8, top=CRUISE, heading=0)
-        if state['beat'] == 'transit':
-            state = crab(run, pilot, leg_b, moved_on, 60, radius=0.5, top=CRUISE, heading=0)
-        if state['beat'] == 'transit':
-            # Abeam of leg B without a snag yet: keep going north as a pilot would.
-            crab(run, pilot, [leg_b[0] + 6, leg_b[1]], moved_on, 60, radius=0.3, top=CRUISE, heading=0)
+        face(run, pilot, 0, done=moved_on)
+        # Along the line due south of leg B's photo spot (about 1.6 m outside the west face): the further out the
+        # vehicle flies, the less the tether bends round leg C. Past leg B without a snag: keep going north.
+        head_north(run, pilot, leg_b[1], leg_b[0] + 6, moved_on, 90)
     # 先停: a pilot who keeps pulling at full thrust can part the tether at its termination (tether.py).
     pilot.stop()
     state = run.state()
@@ -419,6 +420,35 @@ def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, l
         pilot.axis('yaw', 0 if abs(error) < 8 else max(-0.5, min(0.5, error / 40.0)))
         pilot.axis('surge', 0 if abs(ahead) < 0.4 or abs(surge) < top / 4 else surge)
         pilot.axis('sway', 0 if abs(right) < 0.4 or abs(sway) < top / 4 else sway)
+        run.frame()
+        run.page.wait_for_timeout(int(STEER_DT * 1000))
+    pilot.stop()
+    return state
+
+
+def head_north(run, pilot, track, until_north, done, limit_s):
+    """Fly north at the cruise deflection, side-stepping onto the `track` (east, m), until done(state) or past
+    `until_north`; returns the last state.
+
+    The surge never reverses. The hook forms while the vehicle pulls the tether round leg C's south-west corner,
+    and it only opens once that bend is gone (tether_snag.py), so a pilot who brakes or backs up on the way
+    unbends it. Steering at waypoints did exactly that on a slow host: a key held through a stalled page carried
+    the vehicle past each point, the pilot backed up to it, and the vehicle reached leg B with the tether free."""
+    deadline = time.monotonic() + timeout(int(limit_s * 1000)) / 1000
+    state = run.state()
+    while time.monotonic() < deadline:
+        state = run.state()
+        if done(state) or state['pos'][0] >= until_north:
+            break
+        ensure_unlocked(run, pilot)
+        error = (0 - state['heading'] + 540) % 360 - 180
+        bow = math.radians(state['heading'])
+        # Body-right offset of the track, less the way the vehicle is already making sideways.
+        right = math.cos(bow) * (track - state['pos'][1]) - LEAD_S * state['velocity'][1]
+        pilot.hold_depth(state, DEPTH)
+        pilot.axis('yaw', 0 if abs(error) < 8 else max(-0.5, min(0.5, error / 40.0)))
+        pilot.axis('surge', CRUISE if abs(error) < 35 else 0)
+        pilot.axis('sway', 0 if abs(right) < 0.4 else max(-CRUISE, min(CRUISE, right / 2)))
         run.frame()
         run.page.wait_for_timeout(int(STEER_DT * 1000))
     pilot.stop()
@@ -542,10 +572,12 @@ def contact_sheet(frames, path):
     print('contact sheet', path, flush=True)
 
 
-def fly(browser, pad, shots, size, quality):
+def fly(browser, pad, shots, size, quality, page_stalls=0):
     width, height = (int(value) for value in size.split('x'))
     page = browser.new_page(viewport={'width': width, 'height': height}, cold_open=True)
     page.set_default_timeout(timeout(30000))
+    if page_stalls > 0:
+        page.add_init_script(PAGE_STALLS % page_stalls)
     if pad != 'none':
         page.add_init_script(FAKE_PAD % PADS[pad])
     errors = []
@@ -586,7 +618,7 @@ def main():
     with sync_playwright() as playwright:
         browser = launch(playwright, headless=True)
         for pad in pads:
-            results[pad] = fly(browser, pad, args.shots, args.size, args.quality)
+            results[pad] = fly(browser, pad, args.shots, args.size, args.quality, args.page_stalls)
             print(pad, 'beats', [(entry['beat'], entry['at']) for entry in results[pad]['beats']], flush=True)
         browser.close()
     (args.shots / f'report-{args.size}.json').write_text(json.dumps(results, ensure_ascii=False, indent=2),
