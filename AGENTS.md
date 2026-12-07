@@ -25,13 +25,12 @@
 | `docs/tasks/` | 任務書。每個 PR 對應一份 |
 | `docs/design/ui-direction.md` | 前端視覺與互動方向。所有前端任務必讀 |
 | `docs/reference/` | 真實 ROV 研究報告、X1 實測清單與自有實測資料。所有任務必讀 |
-| `docs/showcase/` | **產生物**，由 `simulator/tools/build_showcase.py` 產生 |
+| `docs/showcase/` | **產生物**，由 `simulator/tools/build_showcase.py` 產生。功能 PR 不得修改 |
 
 ## 流程
 
 - 基底分支 `main`。每份任務書開一個分支 `task/<編號>-<短名>`，一個 PR。PR 標題以任務編號開頭，例如 `T02: 輸入層`。
 - PR 描述須包含：做了什麼、如何驗證（貼上實際執行的指令與結果）、未完成或有疑慮的部分。前端變更附前後截圖。
-- 推送前在儲存庫根目錄執行 `python tools/run_checks.py --changed`。
 - 不要順手做任務書以外的事。發現別的問題，寫在 PR 描述的「後續」段落。
 - 審查與合併由 Claude 負責。CI 未過不合併；CI 額度用完時，由審查者在本機重跑測試代替。
 
@@ -39,16 +38,18 @@
 
 - 開發中請開 **draft PR**，draft 不跑 CI。完成後再轉為 ready for review。
 - 不要為了觸發 CI 一直推小提交。在本機跑完測試、一次推上去。PR 描述裡貼上本機測試的指令與結果，這是必要的，不能只依賴 CI。
+- **禁止**在 `pull_request` 或 `push` 觸發 Windows／macOS runner（計費是 Linux 的數倍）。這類工作只能用 `workflow_dispatch` 手動觸發，或在推送版本 tag 時觸發。
 - 瀏覽器（Playwright）類的 CI 工作，必須用 `paths` 限定只在 `simulator/viewer/**` 變更時執行。
+- 新增 workflow 必須設 `timeout-minutes` 與 `concurrency: cancel-in-progress: true`。
 
 ## 硬性規則
 
 1. **相容性**：`simulator/PROTOCOL.md` 的既有欄位與 `sdk_mock` 的行為不得破壞。新增欄位一律選填，未提供時行為與現在完全相同。協定有變就同步更新 `PROTOCOL.md`。
 2. **測試**：`cd simulator && python -m unittest discover -s tests` 必須全過。新增後端邏輯必須附測試。不得為了過 CI 跳過、刪除或放寬既有測試。
-3. **`simulator/viewer/app.js` 是衝突熱點**：新功能寫在新模組，不要改動無關行。動到的那段邏輯請搬進你的模組，而不是在原地加長。
-4. **程式風格**：具名函式。viewer 以外的新程式（Python、工具腳本）同樣一行一個敘述、行寬不超過 120 字元；`simulator/` 以外的新模組也要有檔頭註解說明模組職責。
-5. **第三方依賴與資產**：要新增 npm 依賴或第三方資產，先在 PR 描述說明授權（僅接受 MIT／BSD／Apache／zlib／CC0，或公有領域（Public Domain Mark）的錄音與素材），並更新 `simulator/viewer/models/CREDITS.md`。
-6. **產生物與大型二進位**：建置輸出、`node_modules`、錄影與超過 2 MB 的新檔由檢查擋下；確有必要的例外，在 PR 描述中說明理由。
+3. **`simulator/viewer/app.js` 是衝突熱點**：新功能寫在新模組，`app.js` 只留最小的 import 與呼叫。不要重新排版、不要改動無關行。動到的那段邏輯請搬進你的模組，而不是在原地加長。
+4. **程式風格**：新程式一行一個敘述，行寬不超過 120 字元，具名函式，檔頭一段註解說明模組職責。不要模仿現有檔案裡把多個敘述擠在同一行的寫法。
+5. **不加打包工具與框架**：前端維持原生 ES modules。要新增 npm 依賴或第三方資產，先在 PR 描述說明授權（僅接受 MIT／BSD／Apache／zlib／CC0，或公有領域（Public Domain Mark）的錄音與素材），並更新 `simulator/viewer/models/CREDITS.md`。
+6. **不提交產生物與大型二進位**：建置輸出、`node_modules`、錄影、超過 2 MB 的新資產都需要在 PR 描述中說明理由。
 7. **文字**：使用者看得到的字串集中管理，不要散落硬編碼（見 T09）。在 T09 合併前，新字串放進你模組頂部的一個 `STRINGS` 物件。
 8. **品牌**：新程式與新介面文字不得新增廠商名稱、機型商標或其設計外觀的引用。
 
@@ -62,6 +63,8 @@ RC 封包新增選填欄位：
 
 - `assist`：`0` 手動（現行行為，推桿即推力）；`1` 速度輔助（推桿為機體座標速度指令，鬆桿主動煞停）；`2` 定點輔助（同 1，且鬆桿後鎖定對地位置並抵抗洋流）。未提供視為 `0`。
 - `profile`：`"cine"`、`"normal"`、`"sport"`。只影響速度上限、加速度、偏航角速度與搖桿曲線。未提供視為 `"normal"`。
+
+**前端送出條件（重要）**：尚未支援輔助的伺服器會因 `profile` 是字串而拒絕整個 RC 封包（`invalid_command`），導致解鎖與操控全部失效。前端**只有在收到的 `state` 含有 `assist` 物件時**，才可以在 RC 封包中加入 `assist`／`profile`；否則一律不送。
 
 `state` 新增：
 
@@ -95,6 +98,7 @@ registerFidelityItem({
 - `exceedsReal: true` 的項目在 `real` 的預設值若仍超出真機，註冊時會直接丟出錯誤。設定面板（`fidelity_panel.js`，
   主選單與工程抽屜各一份）會自動列出新項目並標上「超出真機」，不需要另外做 UI。
 - 純偏好、不影響擬真程度的項目（例如 HUD 密度）設 `presetNeutral: true`，改動後不會變成「自訂」。
+- `camera_rig.js` 與 `state_buffer.js` 會被單元測試以 data URL 載入，不能有相對路徑 import；fidelity 由 `app.js` 以參數傳入。
 - 測試：`node --test simulator/tests/test_fidelity.mjs`。
 
 ## 本機執行
@@ -130,11 +134,13 @@ python tools/run_browser_checks.py browser_smoke browser_menu_smoke   # 自動�
 python tools/run_browser_checks.py                                    # 預設的完整檢查清單；--list 列出所有腳本
 ```
 
+- 所有瀏覽器腳本一律透過 `simulator/tools/_browser.py` 啟動瀏覽器與取得網址，不要在腳本裡直接呼叫 `chromium.launch(...)` 或寫死埠號。
 - 環境變數：`ROV_CHROMIUM`（瀏覽器執行檔絕對路徑）、`ROV_HOST`／`ROV_HTTP_PORT`／`ROV_WS_PORT`（伺服器位址與埠）、`ROV_BROWSER_TIMEOUT_SCALE`（慢機器上放大等待時間）。
 
 ## 輸入心跳與失聯保護
 
 RC 封包由 Web Worker 中的連線送出（`simulator/viewer/input/rc_worker.js`），畫面卡頓時仍會補送心跳：
 
+- 頁面每 33 ms 取樣一次，有變化或每 100 ms 轉交 Worker；Worker 在線路靜默約 150 ms 時重送最後一個封包。
 - 頁面停止回應時，Worker 最多代為重送 2 秒（`RC_TIMING.holdMs`），之後伺服器的 0.6 秒失聯保護才生效。也就是頁面卡死但分頁仍開著時，約 2.6 秒後上鎖；關閉分頁、當機、斷網仍是 0.6 秒。這是經使用者同意的取捨。
 - 分頁隱藏、收藏面板開啟、回放、控制器橋接、`input_latched` 重新同步時一律停止重送。不得移除這些條件。
