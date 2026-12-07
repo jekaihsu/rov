@@ -49,7 +49,7 @@ commit `106564f3` (condition A).
 A second audit (branch `task/agent-text-audit`) classified every claim of `main`'s `AGENTS.md` and
 `docs/prompts/R0-common.md` as RESTATES, ENFORCEABLE or JUDGMENT, and added checks in `tools/agent_rules/` only
 where the checks above leave a gap. Those run from `python tools/run_checks.py` (any tier, `--kind all|unit`) and so
-in the Backend CI job; `python tools/agent_rules/run.py --list` lists them. `AGENTS.md` is left as the ablation set it.
+in the Backend CI job; `python tools/agent_rules/run.py --list` lists them.
 
 ### `AGENTS.md` (main, 11 242 bytes)
 
@@ -57,7 +57,7 @@ in the Backend CI job; `python tools/agent_rules/run.py --list` lists them. `AGE
 |---|---|---|---|
 | A1 | Two products: internal training + SDK sandbox; Steam release | JUDGMENT | Not enforced. The ablation found no effect |
 | A2 | Match the real ROV; check `real-rov-research.md` and `own/` first; otherwise state the assumption in the PR | JUDGMENT | Not enforced |
-| A3 | Real mode is the baseline: stick = thrust, closed-loop depth/heading, hold only with a valid DVL, onboard view, tether force, video delay | JUDGMENT / RESTATES | `test_dvl_hold.py` (#173), `test_fidelity.mjs`, `test_protocol_doc.py` |
+| A3 | Real mode is the baseline: stick = thrust, closed-loop depth/heading, hold only with a valid DVL, onboard view, tether force, video delay | JUDGMENT / RESTATES | `test_flight_assist.py` (DVL loss through the host), `test_fidelity.mjs`, `test_protocol_doc.py` |
 | A4 | Assists and beautification can be switched off; off = real | ENFORCEABLE | `registerFidelityItem` throws; **`agent_rules:fidelity_defaults`** |
 | A5 | X1 parameters are provisional; no other vendor's numbers as X1 facts | ENFORCEABLE (partly) | `qysim/evidence.py` + `test_evidence.py` (#173) |
 | A6 | Gamification only in the assist and presentation layers | JUDGMENT | Partly guarded by **`agent_rules:protocol_fields`** |
@@ -102,8 +102,7 @@ in the Backend CI job; `python tools/agent_rules/run.py --list` lists them. `AGE
 | Verification commands, `ROV_BROWSER_TIMEOUT_SCALE` | RESTATES | `run_checks.py`, `_browser.py` |
 | New gameplay needs a smoke that passes twice; screenshots and contact sheet; merge bar | JUDGMENT | Review |
 
-Recommendation: now that `AGENTS.md` is minimal, R0's engineering section is the only prose copy of those rules.
-They are all enforced (see the table), so R0 can shrink to the eight standards, the pacing-module rule, the
+Recommendation: R0's engineering section repeats `AGENTS.md`. Those rules are enforced (see the table), so R0 can shrink to the eight standards, the pacing-module rule, the
 performance budget and the delivery bar. Not done here.
 
 ### Other files agents are pointed to
@@ -124,3 +123,34 @@ Realism decisions; "must register a fidelity item" (nothing static can tell that
 vehicle); subscribe rather than read once; optional new protocol fields plus a `PROTOCOL.md` update (no wire schema);
 do not loosen tests; named functions; branch and PR title format (needs PR metadata); scope, PR description,
 screenshots and the merge bar (review); GPU performance budget (needs a GPU).
+
+## `AGENTS.md` as shipped (judgment rules kept)
+
+The ablation was inconclusive (`scorecard.md`, Validity), so the owner kept `main`'s `AGENTS.md` and deleted only the
+prose that a check now enforces as written: 11 242 bytes before, 10 159 after. Every judgment rule stays: the real-mode
+baseline, gamification only in the assist and presentation layers, X1 values provisional, read the references and
+mark assumptions, the licence allowlist and `CREDITS.md`, centralised user-visible strings, no loosened tests, PR
+description, verification and screenshots, scope, the merge gate, the assist and fidelity semantics, and the heartbeat
+trade-off. Hard-rule numbers 1–8 are unchanged, so citations such as "AGENTS.md rule 8" still hold. One line was added:
+run `python tools/run_checks.py --changed` before pushing.
+
+| Deleted from `AGENTS.md` | Enforced by |
+|---|---|
+| Directory table: "功能 PR 不得修改" (`docs/showcase/`) | `simulator/tools/diff_contract.py` showcase rule (a change needs `build_showcase.py` or its `.build-stamp`) |
+| CI: no Windows/macOS runner on `pull_request`/`push`; only `workflow_dispatch` or version tags | `tools/repo_contract.py` `workflow_errors` (matrix, flow-style `on:`, versioned labels; tags-only push allowed) |
+| CI: new workflows set `timeout-minutes` and `cancel-in-progress: true` | `tools/repo_contract.py` `workflow_errors` |
+| Rule 3: "`app.js` 只留最小的 import 與呼叫。不要重新排版" | `diff_contract.py` app.js rule; `agent_rules:app_js_budget` (whitespace-only rewrites, net growth) |
+| Rule 4: one statement per line, 120 characters, file header, "do not copy the crammed style" (viewer JS, new `simulator/` modules) | `diff_contract.py` (added viewer lines; `header_error` for new `simulator/` sources) |
+| Rule 5: "不加打包工具與框架：前端維持原生 ES modules" | `repo_contract.py` `bundler_errors`; `agent_rules:npm_licences` (banned bundler and framework packages) |
+| Rule 6: the list of build output, `node_modules`, recordings, 2 MB (now one line pointing at the checks) | `agent_rules:generated_files`; `diff_contract.py` 2 MB blob limit |
+| Assist contract: "前端送出條件（重要）" | `agent_rules:rc_assist_gate`; `simulator/tests/input_layer.mjs` |
+| Fidelity: `camera_rig.js` / `state_buffer.js` have no relative imports | `repo_contract.py` `data_url_import_errors`; `diff_contract.py` |
+| Local run: launch browsers only through `_browser.py`, no fixed ports | `repo_contract.py` `chromium_launch_errors`; `agent_rules:browser_helpers` |
+| Heartbeat: 33 ms sampling, 100 ms renew, 150 ms resend | `simulator/tests/test_rc_scheduler.mjs` (exact `RC_TIMING` values) |
+
+Kept although partly checked, because the check does not cover the whole sentence: the browser-workflow `paths` rule
+(only `browser.yml` is checked), rule 2 (loosening is not detectable), rule 8 (design appearance), the resend stop list
+(`rcResendLive` does not cover the controller bridge), and the fidelity single-source rule.
+
+The three texts for the second ablation are saved, inactive, under `docs/agent-eval/variants/`: `A-full` (`main`,
+11 242 bytes), `B-judgment` (the shipped file above) and `C-112` (the 112-byte note from #173).

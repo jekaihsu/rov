@@ -1,5 +1,8 @@
-# Vendor, model and site trademarks that may not appear in new user-visible text (AGENTS.md rule 8).
-# One case-sensitive Python regex per line. Same list as simulator/tests/test_brand_*.mjs VENDOR.
+# Vendor, model and site trademarks that may not appear in new code or user-visible text.
+# The one shared list: agent_rules:brand_strings matches it case-sensitively in locale JSON, HTML and desktop
+# prose; simulator/tools/diff_contract.py matches it case-insensitively in added viewer JS (comments, console
+# messages and lower-case model ids such as bluerov2_heavy excluded). One Python regex per line. Superset of
+# simulator/tests/test_brand_*.mjs VENDOR.
 \bX1\b
 BlueROV
 \bFalcon\b
@@ -8,3 +11,5 @@ QYSEA
 FIFISH
 \bSaab\b
 Seaeye
+Blue\s*Robotics
+Deep\s*Trekker
