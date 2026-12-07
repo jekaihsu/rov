@@ -52,4 +52,8 @@ freed by backing out after the call, and so on.
 - **Real browser:** `python tools/run_browser_checks.py browser_cold_open_smoke` passes for both keyboard and
   PlayStation pad. It also passes on a deliberately starved host (4 busy-loop processes on 4 cores while the
   unit suite runs).
-- **Unit tests:** `cd simulator && python -m unittest discover -s tests` passes.
+- **Unit tests:** `cd simulator && python -m unittest discover -s tests` gives 668 run, 7 skipped, 2 failures
+  and 1 error. All three are in `test_geom_accel` (`test_kernel_available`, `test_packed_distance_matches_numpy`)
+  and `test_flow_bundle` (`test_bundle_matches_separate_calls`), and they fail the same way on the unmodified
+  base commit: the native accel kernels are not available in the container I ran this in. No test imports the
+  smoke script, and every other test passes.
