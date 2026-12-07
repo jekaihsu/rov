@@ -57,6 +57,8 @@ CRUISE = 0.6                 # stick deflection past the structure: 慢慢飛 (a
 SNAG_ANODE = 'J leg C anode 12m'
 HANDS_OFF_S = 6.0            # s the snag is watched with the sticks centred before backing out
 LEAD_S = 1.5                 # s of the vehicle's own way the pilot allows for when easing onto a spot
+RUN_AHEAD = 3.0              # m along the track the pilot aims ahead of the vehicle heading for leg B
+MAX_LOOK_S = 5.0             # s: a longer gap between two looks is a stall, not the page loop's pace
 
 
 def arguments():
@@ -224,16 +226,54 @@ def steer(run, pilot, target, done, limit_s, radius=0.8, reverse=False, top=1.0)
     return state
 
 
-def face(run, pilot, heading, limit_s=20, done=None):
+class Helm:
+    """What the pilot reads off the vehicle between two looks: how long a look takes and how fast the bow turns.
+
+    A look is one round of the page loop (the state read, the sticks, the wait). On a busy host it stretches from a
+    quarter of a second to several, and the vehicle keeps its way and its turn for all of that time; steering on
+    where the vehicle will be by the next look (instead of where it was) keeps a slow loop from overshooting."""
+
+    def __init__(self):
+        self.before = None
+        self.loop = STEER_DT
+        self.rate = 0.0
+
+    def look(self, state):
+        now = state.get('sim_time')
+        if now is None:
+            return
+        if self.before is not None and now > self.before[0]:
+            elapsed = now - self.before[0]
+            self.loop = 0.5 * self.loop + 0.5 * min(elapsed, MAX_LOOK_S)
+            self.rate = ((state['heading'] - self.before[1] + 540) % 360 - 180) / elapsed
+        if self.before is None or now > self.before[0]:
+            # Two page reads can see the very same server tick; only a new tick moves the estimate.
+            self.before = (now, state['heading'])
+
+    def yaw(self, state, heading, cap, band=6.0):
+        """Yaw stick towards `heading` (deg) for the bow as it will be one look later."""
+        error = (heading - state['heading'] - self.rate * self.loop + 540) % 360 - 180
+        return 0 if abs(error) < band else max(-cap, min(cap, error / 40.0))
+
+
+def face(run, pilot, heading, limit_s=20, done=None, band=6.0):
+    """Turn on the spot to `heading` (deg, within `band`) and the anodes' depth.
+
+    The pilot bumps the yaw control and lets go before looking again, as on a sluggish link: held through a whole
+    look, a key (all or nothing) turns the bow past the heading on a slow host, and back, and never settles."""
     deadline = time.monotonic() + timeout(int(limit_s * 1000)) / 1000
+    helm = Helm()
     while time.monotonic() < deadline:
         state = run.state()
+        helm.look(state)
         error = (heading - state['heading'] + 540) % 360 - 180
-        if (abs(error) < 6 and abs(DEPTH - state['pos'][2]) < 0.6) or (done and done(state)):
+        if (abs(error) < band and abs(DEPTH - state['pos'][2]) < 0.6) or (done and done(state)):
             break
         ensure_unlocked(run, pilot)
         pilot.hold_depth(state, DEPTH)
-        pilot.axis('yaw', max(-0.6, min(0.6, error / 40.0)))
+        pilot.axis('yaw', helm.yaw(state, heading, 0.6, band=band))
+        run.page.wait_for_timeout(int(STEER_DT * 1000))
+        pilot.axis('yaw', 0)
         run.page.wait_for_timeout(int(STEER_DT * 1000))
     pilot.stop()
 
@@ -334,11 +374,13 @@ def photo(run, pilot):
 
 def snag(run, pilot, stand, facing):
     page = run.page
-    # While the crew talks the pilot holds station off the anode (the slack-water current sets north-north-west).
+    # While the crew talks the pilot holds station off the anode (the slack-water current sets north-north-west):
+    # hands off, with a correction only once it has really drifted. Chasing the spot to the decimetre on a slow
+    # host overshoots, and the vehicle can end up against leg C before the turn north.
     waiting = lambda s: s['beat'] != 'payoff'  # noqa: E731
     with without_render(page):
         while run.state()['beat'] == 'payoff':
-            crab(run, pilot, stand, waiting, 5, radius=0.6, top=CRUISE, heading=facing, lead=LEAD_S, settle=True)
+            crab(run, pilot, stand, waiting, 5, radius=1.5, top=CRUISE, heading=facing, lead=LEAD_S)
             page.wait_for_timeout(int(STEER_DT * 1000))
     run.wait_beat('transit', 60000)
     leg_b = page.evaluate('window.__viewer.W.objectives[1].point')
@@ -346,24 +388,12 @@ def snag(run, pilot, stand, facing):
     # heading and side-stepping keeps the track off the steel even when a busy host delays the controls.
     moved_on = lambda s: s['beat'] != 'transit'  # noqa: E731
     with without_render(page):
-        # Turn onto the west-face track where the vehicle actually is. Returning south
-        # to the old photo position can unbend a tether that already brushed the anode.
-        turn_at = [run.state()['pos'][0], leg_b[1]]
-        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S, settle=True)
-        # Short legs along the line due south of leg B's photo spot (about 1.6 m outside the west face), so the
-        # track does not wander out to sea: the further out the vehicle flies, the less the tether bends round
-        # leg C.
-        state = run.state()
-        track = leg_b[1]
-        north = state['pos'][0]
-        while state['beat'] == 'transit' and north < leg_b[0] - 3:
-            north += 3
-            state = crab(run, pilot, [north, track], moved_on, 40, radius=0.8, top=CRUISE, heading=0)
-        if state['beat'] == 'transit':
-            state = crab(run, pilot, leg_b, moved_on, 60, radius=0.5, top=CRUISE, heading=0)
-        if state['beat'] == 'transit':
-            # Abeam of leg B without a snag yet: keep going north as a pilot would.
-            crab(run, pilot, [leg_b[0] + 6, leg_b[1]], moved_on, 60, radius=0.3, top=CRUISE, heading=0)
+        # Turn north where the vehicle is (not back at the old photo position: returning south can unbend a tether
+        # that already brushed the anode), then straight north along the line due south of leg B's photo spot
+        # (about 1.6 m outside the west face), so the track does not wander out to sea: the further out the vehicle
+        # flies, the less the tether bends round leg C.
+        face(run, pilot, 0, done=moved_on, band=15)
+        run_north(run, pilot, leg_b[1], leg_b[0] + 6, moved_on, 120, top=CRUISE)
     # 先停: a pilot who keeps pulling at full thrust can part the tether at its termination (tether.py).
     pilot.stop()
     state = run.state()
@@ -392,12 +422,16 @@ def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, l
     brakes) in time instead of coasting past the target (the vehicle carries a lot of way); with `settle` it is
     only there once it has also stopped."""
     deadline = time.monotonic() + timeout(int(limit_s * 1000)) / 1000
+    helm = Helm()
     state = run.state()
     while time.monotonic() < deadline:
         state = run.state()
         if done(state):
             break
         ensure_unlocked(run, pilot)
+        helm.look(state)
+        # A pilot who allows for the vehicle's way allows for at least one look of it (a slow host's loop).
+        allow = max(lead, helm.loop) if lead else 0.0
         # Position and body velocity come from the same server tick. Two page reads may see
         # the very same tick even while the ROV is coasting past the photo station.
         surge_speed, sway_speed = state['velocity'][:2]
@@ -408,17 +442,56 @@ def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, l
         if math.hypot(north, east) < radius and (not settle or settled):
             break
         bow = math.radians(state['heading'])
-        ahead = math.cos(bow) * north + math.sin(bow) * east - lead * surge_speed
-        right = -math.sin(bow) * north + math.cos(bow) * east - lead * sway_speed
+        ahead = math.cos(bow) * north + math.sin(bow) * east - allow * surge_speed
+        right = -math.sin(bow) * north + math.cos(bow) * east - allow * sway_speed
         # One scale for both axes, so a capped stick still points at the target; a quarter of the cap is a dead
         # band (a key is all or nothing, and would otherwise zigzag across the track).
         scale = min(1.0, top / max(abs(ahead) / 2, abs(right) / 2, 1e-6))
         surge = ahead / 2 * scale
         sway = right / 2 * scale
         pilot.hold_depth(state, DEPTH)
-        pilot.axis('yaw', 0 if abs(error) < 8 else max(-0.5, min(0.5, error / 40.0)))
+        pilot.axis('yaw', helm.yaw(state, heading, 0.5, band=8) if heading is not None else 0)
         pilot.axis('surge', 0 if abs(ahead) < 0.4 or abs(surge) < top / 4 else surge)
         pilot.axis('sway', 0 if abs(right) < 0.4 or abs(sway) < top / 4 else sway)
+        run.frame()
+        run.page.wait_for_timeout(int(STEER_DT * 1000))
+    pilot.stop()
+    return state
+
+
+def run_north(run, pilot, track, until_north, done, limit_s, top):
+    """Straight north along the line east = `track` until done(state) or past `until_north`; never south.
+
+    The sticks keep the vehicle going north, with a side-step back onto the line, whatever the bow's exact heading
+    (surge and sway share one scale, as in crab). Cross-track is read one look ahead (Helm), so a host that
+    stretches the page loop to seconds does not zigzag across the line. Waypoints a few metres apart do not
+    survive such a host: the vehicle overshoots one and the pilot backs south onto it, which is the back-out that
+    unbends the tether off the anode, and it reaches leg B without a snag. The sticks come off while the tether
+    is hooked (a pilot who keeps pulling at full thrust can part it at its termination, tether.py) and go on
+    again if the hook lets go."""
+    deadline = time.monotonic() + timeout(int(limit_s * 1000)) / 1000
+    helm = Helm()
+    state = run.state()
+    while time.monotonic() < deadline:
+        state = run.state()
+        if done(state) or state['pos'][0] >= until_north:
+            break
+        ensure_unlocked(run, pilot)
+        helm.look(state)
+        bow = math.radians(state['heading'])
+        surge_speed, sway_speed = state['velocity'][:2]
+        east_speed = math.sin(bow) * surge_speed + math.cos(bow) * sway_speed
+        off = track - state['pos'][1] - helm.loop * east_speed
+        off = 0.0 if abs(off) < 0.4 else max(-RUN_AHEAD, min(RUN_AHEAD, off))
+        ahead = math.cos(bow) * RUN_AHEAD + math.sin(bow) * off
+        right = -math.sin(bow) * RUN_AHEAD + math.cos(bow) * off
+        scale = top / max(abs(ahead), abs(right))
+        surge, sway = ahead * scale, right * scale
+        hooked = bool(state['snags'])
+        pilot.hold_depth(state, DEPTH)
+        pilot.axis('yaw', helm.yaw(state, 0, 0.3, band=15))
+        pilot.axis('surge', 0 if hooked or abs(surge) < top / 4 else surge)
+        pilot.axis('sway', 0 if hooked or abs(sway) < top / 4 else sway)
         run.frame()
         run.page.wait_for_timeout(int(STEER_DT * 1000))
     pilot.stop()
