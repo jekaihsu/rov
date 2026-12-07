@@ -27,6 +27,12 @@ PROFILES = {
     "normal": (0.52, 0.35, 20.0, 0.50, 1.5),
     "sport": (0.70, 0.90, 30.0, 0.75, 1.0),
 }
+# Mirrors qysim.controller.BRAKE (assist stop tuning) so the comparison still isolates the sensor layer.
+BRAKE = {
+    "cine": (0.10, 0.5),
+    "normal": (0.45, 0.5),
+    "sport": (0.90, 0.0),
+}
 
 
 @dataclass
@@ -107,8 +113,13 @@ class FlightController:
             target -= 0.25 * velocity
             target = np.clip(target, -limits, limits)
         jerk_command = 256.0 * (target - self.velocity_target) - 32.0 * self.acceleration
+        slowing = self.velocity_target * (target - self.velocity_target) < 0
+        brake = v.authority[:3] / v.M * BRAKE[self.profile][0]
+        bound = np.where(slowing, np.maximum(amax, brake), amax)
+        bound = np.maximum(bound, np.abs(self.acceleration) - amax * jerk * dt)
+        previous_acceleration = self.acceleration.copy()
         self.acceleration = np.clip(
-            self.acceleration + np.clip(jerk_command, -amax * jerk, amax * jerk) * dt, -amax, amax)
+            self.acceleration + np.clip(jerk_command, -amax * jerk, amax * jerk) * dt, -bound, bound)
         self.velocity_target += self.acceleration * dt
         error = self.velocity_target - velocity
         old_integral = self.velocity_integral.copy()
@@ -119,7 +130,10 @@ class FlightController:
         # Normalized gains derived from effective mass and independent axis authority.
         drag = np.asarray(v.p.linear_drag[:3]) * self.velocity_target
         drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
-        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral) + drag
+        jerk_now = (self.acceleration - previous_acceleration) / dt if dt > 0 else np.zeros(3)
+        lead = self.acceleration + v.p.motor_tau * jerk_now
+        lead = np.where(slowing, np.clip(lead, -bound, bound), 0.0) * BRAKE[self.profile][1]
+        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral + lead) + drag
         if keep_depth:
             # Depth is controlled in world coordinates even in S mode.
             world_force = q_rot(frame, newtons)
