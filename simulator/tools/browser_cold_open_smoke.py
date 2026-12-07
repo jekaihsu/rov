@@ -138,16 +138,22 @@ class Run:
         self.last_frame = 0.0
         self.trace = None
         self.started = 0.0
+        self.filming = True
 
     def shot(self, name):
         path = self.shots / f'{name}-{self.suffix}.jpg'
         self.page.screenshot(path=str(path), type='jpeg', quality=82)
         print('shot', path.name, flush=True)
 
-    def frame(self, every=6.0):
-        """A small frame for the contact sheet, at most one every `every` seconds of wall time."""
-        if time.monotonic() - self.last_frame < every:
+    def frame(self, pilot, every=6.0):
+        """A small frame for the contact sheet, at most one every `every` seconds of wall time.
+
+        The sticks are centred first. A screenshot can hold up the steering loop for seconds on a slow host, and
+        a stick left deflected for that long flies the vehicle blind: on the way to leg B it overran the anode
+        and the tether did not catch."""
+        if not self.filming or time.monotonic() - self.last_frame < every:
             return
+        pilot.stop()
         self.last_frame = time.monotonic()
         path = self.shots / 'frames' / f'{self.suffix}-{len(self.frames):03d}.jpg'
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -181,9 +187,11 @@ def bearing_error(state, target):
     return (bearing - state['heading'] + 540) % 360 - 180, math.hypot(north, east)
 
 
-def ensure_unlocked(run, pilot):
-    """A page starved past the heartbeat hold is relocked by the server failsafe (AGENTS.md); unlock like a pilot."""
-    state = run.state()
+def ensure_unlocked(run, pilot, state=None):
+    """A page starved past the heartbeat hold is relocked by the server failsafe (AGENTS.md); unlock like a pilot.
+
+    Steering loops pass the state they just read: a second read per decision lengthens the loop on a slow host."""
+    state = run.state() if state is None else state
     if not state['locked'] and not state['latched']:
         return
     pilot.stop()
@@ -206,7 +214,7 @@ def steer(run, pilot, target, done, limit_s, radius=0.8, reverse=False, top=1.0)
         state = run.state()
         if done(state):
             break
-        ensure_unlocked(run, pilot)
+        ensure_unlocked(run, pilot, state)
         error, distance = bearing_error(state, target)
         if reverse:
             error = (error + 360) % 360 - 180
@@ -218,7 +226,7 @@ def steer(run, pilot, target, done, limit_s, radius=0.8, reverse=False, top=1.0)
         pilot.axis('yaw', turn if abs(error) > 8 else 0)
         drive = 0.0 if abs(error) > 35 else min(top, 0.35 + distance / 4)
         pilot.axis('surge', -drive if reverse else drive)
-        run.frame()
+        run.frame(pilot)
         run.page.wait_for_timeout(int(STEER_DT * 1000))
     pilot.stop()
     return state
@@ -231,7 +239,7 @@ def face(run, pilot, heading, limit_s=20, done=None):
         error = (heading - state['heading'] + 540) % 360 - 180
         if (abs(error) < 6 and abs(DEPTH - state['pos'][2]) < 0.6) or (done and done(state)):
             break
-        ensure_unlocked(run, pilot)
+        ensure_unlocked(run, pilot, state)
         pilot.hold_depth(state, DEPTH)
         pilot.axis('yaw', max(-0.6, min(0.6, error / 40.0)))
         run.page.wait_for_timeout(int(STEER_DT * 1000))
@@ -345,6 +353,10 @@ def snag(run, pilot, stand, facing):
     # 轉向／前進: turn north on the spot, then straight along the outside of the west face for leg B. Holding the
     # heading and side-stepping keeps the track off the steel even when a busy host delays the controls.
     moved_on = lambda s: s['beat'] != 'transit'  # noqa: E731
+    # No contact-sheet frames until the tether has caught. Even with the sticks centred, a host that takes seconds
+    # per screenshot turns the run north into a crawl of short hops, and a tether that is never drawn tight
+    # across the anode does not hook on it.
+    run.filming = False
     with without_render(page):
         # Turn onto the west-face track where the vehicle actually is. Returning south
         # to the old photo position can unbend a tether that already brushed the anode.
@@ -366,6 +378,7 @@ def snag(run, pilot, stand, facing):
             crab(run, pilot, [leg_b[0] + 6, leg_b[1]], moved_on, 60, radius=0.3, top=CRUISE, heading=0)
     # 先停: a pilot who keeps pulling at full thrust can part the tether at its termination (tether.py).
     pilot.stop()
+    run.filming = True
     state = run.state()
     assert state['beat'] == 'incident', state
     assert state['snags'] == [SNAG_ANODE], state
@@ -397,7 +410,7 @@ def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, l
         state = run.state()
         if done(state):
             break
-        ensure_unlocked(run, pilot)
+        ensure_unlocked(run, pilot, state)
         # Position and body velocity come from the same server tick. Two page reads may see
         # the very same tick even while the ROV is coasting past the photo station.
         surge_speed, sway_speed = state['velocity'][:2]
@@ -419,7 +432,7 @@ def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, l
         pilot.axis('yaw', 0 if abs(error) < 8 else max(-0.5, min(0.5, error / 40.0)))
         pilot.axis('surge', 0 if abs(ahead) < 0.4 or abs(surge) < top / 4 else surge)
         pilot.axis('sway', 0 if abs(right) < 0.4 or abs(sway) < top / 4 else sway)
-        run.frame()
+        run.frame(pilot)
         run.page.wait_for_timeout(int(STEER_DT * 1000))
     pilot.stop()
     return state
