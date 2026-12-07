@@ -53,10 +53,22 @@ STATE = '''() => {
 }'''
 STEER_DT = 0.25
 DEPTH = 12.0                 # m, the anodes' depth at the cold-open jacket (qysim/cold_open.py)
+# m, the depth of the run north for leg B: half a metre under the anode. The slack tether by leg C rises while the
+# vehicle waits at the anode (about 12 m forty seconds into the dive, 10.5 m by two minutes), and a vehicle that
+# leaves late at 11.5 m (DEPTH's dead band) pulls it past above the anode without touching it. A busy host's pilot
+# can take long enough over the photo to leave that late; from half a metre down it still catches and holds (at the
+# anode's own depth it misses once the run starts after about a minute and a half of dive).
+RUN_DEPTH = 12.5
 CRUISE = 0.6                 # stick deflection past the structure: 慢慢飛 (also the keyboard's default deflection)
 SNAG_ANODE = 'J leg C anode 12m'
 HANDS_OFF_S = 6.0            # s the snag is watched with the sticks centred before backing out
 LEAD_S = 1.5                 # s of the vehicle's own way the pilot allows for when easing onto a spot
+# Close to a spot the pilot taps the sticks instead of holding them: each correction is held PULSE_S of wall time
+# and then centred, so how far it moves the vehicle does not depend on how long a busy host takes to go round the
+# control loop. A held stick on a slow loop overshoots by a metre or more and the pilot then hunts back and forth
+# beside leg C; that hunting drags the tether about and the run north no longer bends it round the anode.
+PULSE_S = 0.25
+NEAR_M = 1.5                 # m (after the lead) inside which corrections are taps
 
 
 def arguments():
@@ -104,14 +116,32 @@ class Pilot:
         flip = -1 if source.startswith('-') else 1
         self.page.evaluate('([i, v]) => { window.__pad.axes[i] = v; }', [index, flip * value])
 
+    def axes(self, **values):
+        """Several pilot axes at once; a pad gets them in one page call (each call is a round trip on a busy host)."""
+        if self.pad == 'none':
+            for name, value in values.items():
+                self.axis(name, value)
+            return
+        buttons, axes = {}, {}
+        for name, value in values.items():
+            source = self.controls[name]['pad']
+            if isinstance(source, list):
+                positive, negative = (int(str(entry).lstrip('b')) for entry in source)
+                buttons[positive] = 1 if value > 0 else 0
+                buttons[negative] = 1 if value < 0 else 0
+            else:
+                flip = -1 if source.startswith('-') else 1
+                axes[int(source.lstrip('+-a').rstrip('~'))] = flip * value
+        self.page.evaluate('([b, a]) => { for (const [i, v] of b) window.__pad.buttons[i] = v; '
+                           'for (const [i, v] of a) window.__pad.axes[i] = v; }',
+                           [list(buttons.items()), list(axes.items())])
+
     def stop(self):
-        for axis in ('surge', 'yaw', 'heave', 'sway'):
-            self.axis(axis, 0)
+        self.axes(surge=0, yaw=0, heave=0, sway=0)
 
     def hold_depth(self, state, depth):
         """Correct the depth like a pilot taps the vertical control (a stalled page can leave it off the anode)."""
-        error = depth - state['pos'][2]
-        self.axis('heave', 0 if abs(error) < 0.6 else (-1 if error > 0 else 1))
+        self.axis('heave', depth_stick(state, depth))
 
     def photo(self):
         if self.pad == 'none':
@@ -174,6 +204,11 @@ class Run:
         self.page.wait_for_function(f'{json.dumps(names)}.includes({BEAT})', timeout=timeout(wait))
 
 
+def depth_stick(state, depth, band=0.6):
+    error = depth - state['pos'][2]
+    return 0 if abs(error) < band else (-1 if error > 0 else 1)
+
+
 def bearing_error(state, target):
     north = target[0] - state['pos'][0]
     east = target[1] - state['pos'][1]
@@ -181,9 +216,9 @@ def bearing_error(state, target):
     return (bearing - state['heading'] + 540) % 360 - 180, math.hypot(north, east)
 
 
-def ensure_unlocked(run, pilot):
+def ensure_unlocked(run, pilot, state=None):
     """A page starved past the heartbeat hold is relocked by the server failsafe (AGENTS.md); unlock like a pilot."""
-    state = run.state()
+    state = state or run.state()
     if not state['locked'] and not state['latched']:
         return
     pilot.stop()
@@ -231,9 +266,12 @@ def face(run, pilot, heading, limit_s=20, done=None):
         error = (heading - state['heading'] + 540) % 360 - 180
         if (abs(error) < 6 and abs(DEPTH - state['pos'][2]) < 0.6) or (done and done(state)):
             break
-        ensure_unlocked(run, pilot)
-        pilot.hold_depth(state, DEPTH)
-        pilot.axis('yaw', max(-0.6, min(0.6, error / 40.0)))
+        ensure_unlocked(run, pilot, state)
+        pilot.axes(heave=depth_stick(state, DEPTH), yaw=max(-0.6, min(0.6, error / 40.0)))
+        if abs(error) < 30:
+            # A tap of the yaw stick near the heading (a slow loop would swing through it and back).
+            run.page.wait_for_timeout(int(PULSE_S * 1000))
+            pilot.axis('yaw', 0)
         run.page.wait_for_timeout(int(STEER_DT * 1000))
     pilot.stop()
 
@@ -342,28 +380,18 @@ def snag(run, pilot, stand, facing):
             page.wait_for_timeout(int(STEER_DT * 1000))
     run.wait_beat('transit', 60000)
     leg_b = page.evaluate('window.__viewer.W.objectives[1].point')
-    # 轉向／前進: turn north on the spot, then straight along the outside of the west face for leg B. Holding the
-    # heading and side-stepping keeps the track off the steel even when a busy host delays the controls.
+    # 轉向／前進: turn north on the spot, then straight along the outside of the west face for leg B, on the line due
+    # south of leg B's photo spot (about 1.6 m outside the west face): the further out to sea the vehicle flies,
+    # the less the tether bends round leg C. Holding the heading and side-stepping keeps the track off the steel.
     moved_on = lambda s: s['beat'] != 'transit'  # noqa: E731
     with without_render(page):
-        # Turn onto the west-face track where the vehicle actually is. Returning south
-        # to the old photo position can unbend a tether that already brushed the anode.
-        turn_at = [run.state()['pos'][0], leg_b[1]]
-        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S, settle=True)
-        # Short legs along the line due south of leg B's photo spot (about 1.6 m outside the west face), so the
-        # track does not wander out to sea: the further out the vehicle flies, the less the tether bends round
-        # leg C.
-        state = run.state()
-        track = leg_b[1]
-        north = state['pos'][0]
-        while state['beat'] == 'transit' and north < leg_b[0] - 3:
-            north += 3
-            state = crab(run, pilot, [north, track], moved_on, 40, radius=0.8, top=CRUISE, heading=0)
-        if state['beat'] == 'transit':
-            state = crab(run, pilot, leg_b, moved_on, 60, radius=0.5, top=CRUISE, heading=0)
-        if state['beat'] == 'transit':
-            # Abeam of leg B without a snag yet: keep going north as a pilot would.
-            crab(run, pilot, [leg_b[0] + 6, leg_b[1]], moved_on, 60, radius=0.3, top=CRUISE, heading=0)
+        # One manoeuvre before the run, so it starts as soon as it can (the tether by leg C keeps rising while the
+        # vehicle waits): bow north, down to the run's depth, and onto the track abeam of where the vehicle is (a
+        # start a metre out to sea is enough for the tether to wrap the leg instead of catching on the anode).
+        crab(run, pilot, [run.state()['pos'][0], leg_b[1]], moved_on, 40, radius=0.4, top=CRUISE, heading=0,
+             lead=LEAD_S, settle=True, depth=RUN_DEPTH)
+        # On past leg B if nothing has caught by then, as a pilot would; the checks below then say what went wrong.
+        run_north(run, pilot, leg_b[1], lambda s: moved_on(s) or s['pos'][0] > leg_b[0] + 6, 120)
     # 先停: a pilot who keeps pulling at full thrust can part the tether at its termination (tether.py).
     pilot.stop()
     state = run.state()
@@ -384,27 +412,30 @@ def snag(run, pilot, stand, facing):
     return state
 
 
-def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, lead=0.0, settle=False):
+def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, lead=0.0, settle=False, depth=None):
     """Slide to `target` (north, east) without turning: surge and side-step, capped at `top` deflection.
 
     This is how the radio asks the pilot to back out. With `heading` (deg) the bow is also kept on that bearing.
     With `lead` (s) the pilot aims at where the vehicle will be that much later, so it comes off the sticks (or
     brakes) in time instead of coasting past the target (the vehicle carries a lot of way); with `settle` it is
-    only there once it has also stopped."""
+    only there once it has also stopped. With `depth` (m) the vehicle is also brought to within 0.2 m of that depth
+    before it counts as there (otherwise the usual hold at DEPTH, which settling does not wait for); the last half
+    metre is taps, as the depth hold carries the vehicle on past a held stick."""
     deadline = time.monotonic() + timeout(int(limit_s * 1000)) / 1000
     state = run.state()
     while time.monotonic() < deadline:
         state = run.state()
         if done(state):
             break
-        ensure_unlocked(run, pilot)
+        ensure_unlocked(run, pilot, state)
         # Position and body velocity come from the same server tick. Two page reads may see
         # the very same tick even while the ROV is coasting past the photo station.
         surge_speed, sway_speed = state['velocity'][:2]
         north = target[0] - state['pos'][0]
         east = target[1] - state['pos'][1]
         error = 0.0 if heading is None else (heading - state['heading'] + 540) % 360 - 180
-        settled = math.hypot(surge_speed, sway_speed) < 0.25 and abs(error) <= 8
+        heave = depth_stick(state, DEPTH) if depth is None else depth_stick(state, depth, band=0.2)
+        settled = math.hypot(surge_speed, sway_speed) < 0.25 and abs(error) <= 8 and (depth is None or not heave)
         if math.hypot(north, east) < radius and (not settle or settled):
             break
         bow = math.radians(state['heading'])
@@ -415,11 +446,54 @@ def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, l
         scale = min(1.0, top / max(abs(ahead) / 2, abs(right) / 2, 1e-6))
         surge = ahead / 2 * scale
         sway = right / 2 * scale
-        pilot.hold_depth(state, DEPTH)
-        pilot.axis('yaw', 0 if abs(error) < 8 else max(-0.5, min(0.5, error / 40.0)))
-        pilot.axis('surge', 0 if abs(ahead) < 0.4 or abs(surge) < top / 4 else surge)
-        pilot.axis('sway', 0 if abs(right) < 0.4 or abs(sway) < top / 4 else sway)
-        run.frame()
+        surge = 0 if abs(ahead) < 0.4 or abs(surge) < top / 4 else surge
+        sway = 0 if abs(right) < 0.4 or abs(sway) < top / 4 else sway
+        pilot.axes(heave=heave, yaw=0 if abs(error) < 8 else max(-0.5, min(0.5, error / 40.0)), surge=surge, sway=sway)
+        taps = {}
+        if (surge or sway) and math.hypot(ahead, right) < NEAR_M:
+            taps.update(surge=0, sway=0)
+        if heave and depth is not None and abs(depth - state['pos'][2]) < 0.6:
+            taps.update(heave=0)
+        if taps:
+            run.page.wait_for_timeout(int(PULSE_S * 1000))
+            pilot.axes(**taps)
+        else:
+            run.frame()
+        run.page.wait_for_timeout(int(STEER_DT * 1000))
+    pilot.stop()
+    return state
+
+
+def run_north(run, pilot, track, done, limit_s):
+    """Leave the anode due north along `track` (east, m) at a steady cruise until done(state); returns the last state.
+
+    The surge stick stays on the whole way, as a pilot heading for leg B would fly it: no stops at waypoints, so the
+    pull that bends the tether round leg C is the same however slowly the loop runs. Drift off the track and off the
+    heading is taken out with taps (a held yaw stick on a slow loop swings the bow, and the tether, from side to
+    side). A hook that lets go at once is flown through; the caller stops once the tether hand calls
+    the snag (the incident beat)."""
+    deadline = time.monotonic() + timeout(int(limit_s * 1000)) / 1000
+    state = run.state()
+    while time.monotonic() < deadline:
+        state = run.state()
+        if done(state):
+            break
+        ensure_unlocked(run, pilot, state)
+        error = (0 - state['heading'] + 540) % 360 - 180
+        right = track - state['pos'][1] - LEAD_S * state['velocity'][1]
+        sway = 0 if abs(right) < 0.4 else math.copysign(CRUISE, right)
+        yaw = 0 if abs(error) < 8 else max(-0.5, min(0.5, error / 40.0))
+        # The depth hold keeps the run's depth from the manoeuvre before it; a tap only if it has wandered off.
+        heave = depth_stick(state, RUN_DEPTH, band=0.4)
+        # Bow well off north (the tether's pull as it comes tight can swing it): turn back before driving on.
+        pilot.axes(heave=heave, yaw=yaw, surge=CRUISE if abs(error) < 15 else 0, sway=sway)
+        # Small corrections are taps; a large one is held for the loop (a tap every slow loop cannot hold the bow
+        # against the tether, and the vehicle crabs in over the anode's side of the leg).
+        taps = {name: 0 for name, value, large in (('sway', sway, abs(right) > 1.0), ('yaw', yaw, abs(error) > 15),
+                                                   ('heave', heave, False)) if value and not large}
+        if taps:
+            run.page.wait_for_timeout(int(PULSE_S * 1000))
+            pilot.axes(**taps)
         run.page.wait_for_timeout(int(STEER_DT * 1000))
     pilot.stop()
     return state
