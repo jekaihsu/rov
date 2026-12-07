@@ -52,8 +52,18 @@
 cd simulator && python -m unittest tests.test_flight_assist
 Ran 16 tests ... OK
 
-cd simulator && python -m unittest discover -s tests
-<見下方「全套結果」>
+cd simulator && python -m unittest discover -s tests -v
+Ran 652 tests in 2115.978s
+FAILED (failures=2, errors=9, skipped=8)
+# 11 項全是缺套件（容器未裝 websockets、numba）：test_flow_bundle、test_geom_accel、test_multiplayer、
+# test_sdk_field_examples、test_sdk_mock、test_sdk_sandbox_examples、test_server_resilience、test_sysid
+
+pip install -r requirements.txt numba
+python -m unittest tests.test_flow_bundle tests.test_geom_accel tests.test_multiplayer \
+  tests.test_sdk_field_examples tests.test_sdk_mock tests.test_sdk_sandbox_examples \
+  tests.test_server_resilience tests.test_sysid
+Ran 60 tests in 70.295s
+OK
 
 python tools/run_checks.py --changed --base HEAD
 全部項目 code 0（本機無 origin/main，故以 --base HEAD 比對工作樹）
