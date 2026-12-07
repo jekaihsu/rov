@@ -53,6 +53,12 @@ STATE = '''() => {
 }'''
 STEER_DT = 0.25
 DEPTH = 12.0                 # m, the anodes' depth at the cold-open jacket (qysim/cold_open.py)
+# m either side of DEPTH the pilot lets go of the vertical control. The vehicle starts at 11.5 m (cold_open.START),
+# so a wider band never takes it down to the anode. From 11.5 m the tether from the vehicle runs over the top of the
+# anode (11.1 m) once it has drifted up leg C during a long wait at the photo spot (a slow host), and the vehicle
+# then reaches leg B without a snag; at the anode's own depth it hooks however long the wait was.
+DEPTH_BAND = 0.25
+HOLD_RADIUS = 1.2            # m off the photo spot before the pilot corrects while the crew talks
 CRUISE = 0.6                 # stick deflection past the structure: 慢慢飛 (also the keyboard's default deflection)
 SNAG_ANODE = 'J leg C anode 12m'
 HANDS_OFF_S = 6.0            # s the snag is watched with the sticks centred before backing out
@@ -111,7 +117,7 @@ class Pilot:
     def hold_depth(self, state, depth):
         """Correct the depth like a pilot taps the vertical control (a stalled page can leave it off the anode)."""
         error = depth - state['pos'][2]
-        self.axis('heave', 0 if abs(error) < 0.6 else (-1 if error > 0 else 1))
+        self.axis('heave', 0 if abs(error) < DEPTH_BAND else (-1 if error > 0 else 1))
 
     def photo(self):
         if self.pad == 'none':
@@ -229,7 +235,7 @@ def face(run, pilot, heading, limit_s=20, done=None):
     while time.monotonic() < deadline:
         state = run.state()
         error = (heading - state['heading'] + 540) % 360 - 180
-        if (abs(error) < 6 and abs(DEPTH - state['pos'][2]) < 0.6) or (done and done(state)):
+        if (abs(error) < 6 and abs(DEPTH - state['pos'][2]) < DEPTH_BAND) or (done and done(state)):
             break
         ensure_unlocked(run, pilot)
         pilot.hold_depth(state, DEPTH)
@@ -334,11 +340,19 @@ def photo(run, pilot):
 
 def snag(run, pilot, stand, facing):
     page = run.page
-    # While the crew talks the pilot holds station off the anode (the slack-water current sets north-north-west).
+    # While the crew talks the pilot holds station off the anode (the slack-water current sets north-north-west):
+    # hands off, and back towards the spot only once the current has set the vehicle well off it. Chasing the spot
+    # until the vehicle has stopped makes a pilot whose controls lag (a slow host) weave round the anode for as
+    # long as the crew talks, brushing the tether against it.
     waiting = lambda s: s['beat'] != 'payoff'  # noqa: E731
     with without_render(page):
-        while run.state()['beat'] == 'payoff':
-            crab(run, pilot, stand, waiting, 5, radius=0.6, top=CRUISE, heading=facing, lead=LEAD_S, settle=True)
+        while True:
+            state = run.state()
+            if state['beat'] != 'payoff':
+                break
+            pilot.hold_depth(state, DEPTH)
+            if math.hypot(stand[0] - state['pos'][0], stand[1] - state['pos'][1]) > HOLD_RADIUS:
+                crab(run, pilot, stand, waiting, 5, radius=0.8, top=CRUISE, heading=facing, lead=LEAD_S)
             page.wait_for_timeout(int(STEER_DT * 1000))
     run.wait_beat('transit', 60000)
     leg_b = page.evaluate('window.__viewer.W.objectives[1].point')
@@ -348,8 +362,10 @@ def snag(run, pilot, stand, facing):
     with without_render(page):
         # Turn onto the west-face track where the vehicle actually is. Returning south
         # to the old photo position can unbend a tether that already brushed the anode.
+        # No waiting for the vehicle to stop there: with lagging controls that wait can
+        # last until the tether has drifted up off the anode.
         turn_at = [run.state()['pos'][0], leg_b[1]]
-        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S, settle=True)
+        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S)
         # Short legs along the line due south of leg B's photo spot (about 1.6 m outside the west face), so the
         # track does not wander out to sea: the further out the vehicle flies, the less the tether bends round
         # leg C.
