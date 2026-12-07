@@ -82,7 +82,17 @@ python -m unittest discover -s tests               # 結果見下
 PYTHONPATH=. python tests/flight_assist_metrics.py # 上表數據來源
 ```
 
-完整單元測試結果：見本節末（執行中，結果另行補上）。
+完整單元測試：安裝 `requirements.txt` 與 `numba` 後，85 個 `test_*.py` 逐模組執行
+（`python -m unittest discover -s tests -p <模組>`，3 個平行）→ **85/85 OK，共 668 項**。
+（依賴尚未安裝的第一輪中，websockets／scipy／numba 相關模組失敗，與本變更無關。）
+
+### 需要審查者特別注意：凍結參考檔的同步修改
+
+`tests/test_sensors.py::test_ideal_sensors_match_frozen_engine_bitwise` 會把引擎逐位元比對
+`tests/legacy_sensor_controller_reference.py`（凍結的控制器副本，**含輔助層**），用來證明理想感測層不改變行為。
+本 PR 刻意改了輔助煞停，所以這個比對會失敗（已確認在基底版本通過、套用本變更後失敗）。
+處理方式是把同一段 `BRAKE` 邏輯同步加進凍結副本：比對仍是逐位元，測試沒有放寬，目的（隔離感測層）也不變。
+這是修改既有測試夾具，請審查者確認接受；若不接受，替代做法是另立一份新基準。
 
 ## 未完成／疑慮
 
