@@ -1,0 +1,10 @@
+# Vendor, model and site trademarks that may not appear in new user-visible text (AGENTS.md rule 8).
+# One case-sensitive Python regex per line. Same list as simulator/tests/test_brand_*.mjs VENDOR.
+\bX1\b
+BlueROV
+\bFalcon\b
+Korean Castle
+QYSEA
+FIFISH
+\bSaab\b
+Seaeye

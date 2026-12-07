@@ -43,3 +43,84 @@ commit `106564f3` (condition A).
 - `rcResendLive` stops repeats when the tab is hidden, the collection is open, replay is on, or a resync is pending.
 - `simulator/tools/diff_contract.py` checks added viewer lines, `app.js`, headers, 2 MB blobs, and showcase edits.
 - `tools/repo_contract.py` checks workflows, Chromium launches, data-URL imports, and a viewer bundler.
+
+## Claim-by-claim audit and the checks added after the ablation
+
+A second audit (branch `task/agent-text-audit`) classified every claim of `main`'s `AGENTS.md` and
+`docs/prompts/R0-common.md` as RESTATES, ENFORCEABLE or JUDGMENT, and added checks in `tools/agent_rules/` only
+where the checks above leave a gap. Those run from `python tools/run_checks.py` (any tier, `--kind all|unit`) and so
+in the Backend CI job; `python tools/agent_rules/run.py --list` lists them. `AGENTS.md` is left as the ablation set it.
+
+### `AGENTS.md` (main, 11 242 bytes)
+
+| # | Claim | Class | Enforced by |
+|---|---|---|---|
+| A1 | Two products: internal training + SDK sandbox; Steam release | JUDGMENT | Not enforced. The ablation found no effect |
+| A2 | Match the real ROV; check `real-rov-research.md` and `own/` first; otherwise state the assumption in the PR | JUDGMENT | Not enforced |
+| A3 | Real mode is the baseline: stick = thrust, closed-loop depth/heading, hold only with a valid DVL, onboard view, tether force, video delay | JUDGMENT / RESTATES | `test_dvl_hold.py` (#173), `test_fidelity.mjs`, `test_protocol_doc.py` |
+| A4 | Assists and beautification can be switched off; off = real | ENFORCEABLE | `registerFidelityItem` throws; **`agent_rules:fidelity_defaults`** |
+| A5 | X1 parameters are provisional; no other vendor's numbers as X1 facts | ENFORCEABLE (partly) | `qysim/evidence.py` + `test_evidence.py` (#173) |
+| A6 | Gamification only in the assist and presentation layers | JUDGMENT | Partly guarded by **`agent_rules:protocol_fields`** |
+| A7–A8 | Directory table, fixed 0.01 s step | RESTATES | The tree, `qysim` |
+| A9 | `docs/showcase/` is generated | ENFORCEABLE | `diff_contract.py` |
+| A10–A13 | Branch, PR title, PR description, task scope, reviewer merges | JUDGMENT (process) | Not enforced (needs PR metadata or review) |
+| B1–B2 | Draft PRs; test locally before pushing | RESTATES / JUDGMENT | Workflows skip drafts |
+| B3–B5 | No paid runners on PR/push; timeouts; cancel-in-progress; browser path filter | ENFORCEABLE | `repo_contract.py` |
+| H1a | Existing `PROTOCOL.md` fields and `sdk_mock` behaviour must not break | ENFORCEABLE | `test_protocol_doc.py`; **`agent_rules:protocol_fields`** (frozen `protocol_fields.json`: 13 viewer message types, 9 RC keys, 190 state names, 6 `state.assist` fields, 19 SDK classes, 3 SDK request types; each must stay in `PROTOCOL.md` and in the host or `sdk_mock` sources) |
+| H1b | New fields optional; update `PROTOCOL.md` | JUDGMENT | No wire schema to diff against |
+| H2a | Tests pass; new backend logic has tests | ENFORCEABLE | CI; **`agent_rules:backend_tests`** (15 or more new code lines in `simulator/qysim/` and no change under `simulator/tests/`) |
+| H2b | Do not delete, skip or loosen tests | ENFORCEABLE (delete/skip) / JUDGMENT (loosen) | **`agent_rules:tests_kept`** (deleted test files, net loss of test functions, new skip markers; a platform-conditional `skipTest` is allowed) |
+| H3 | `app.js` gets only an import and a call; no reformatting | ENFORCEABLE | `diff_contract.py` (line kinds); **`agent_rules:app_js_budget`** (net growth at most 40 lines per branch, at most 5 whitespace-only rewrites) |
+| H4 | One statement per line, 120 characters, header comment, named functions | ENFORCEABLE / JUDGMENT (named functions) | `diff_contract.py` (viewer JS lines, headers under `simulator/`) |
+| H5a | No bundlers or frameworks | ENFORCEABLE | `repo_contract.py` (viewer `package.json`); **`agent_rules:npm_licences`** (bundler and framework packages in any lockfile) |
+| H5b | npm licences MIT/BSD/Apache/zlib/CC0 | ENFORCEABLE | **`agent_rules:npm_licences`** (every new lockfile entry; `package.json` changes need the lockfile) |
+| H5c | Third-party assets recorded in `CREDITS.md` | ENFORCEABLE | **`agent_rules:asset_credits`** (new files under `viewer/models/`, `viewer/audio/`) |
+| H6 | No build output, `node_modules`, recordings; new files over 2 MB need a reason | ENFORCEABLE | `diff_contract.py` (2 MB); **`agent_rules:generated_files`** |
+| H7 | User-visible strings centralised | ENFORCEABLE | `simulator/tools/i18n_extract.py --check --integrated`. Not wired: it fails on current `main` (`KeyError: 'training.editor'` after X6) |
+| H8 | No vendor or model names in new code and UI text | ENFORCEABLE | `diff_contract.py` (viewer JS); **`agent_rules:brand_strings`** (locale JSON, HTML, desktop prose literals; terms in `brand_denylist.txt`, as in `test_brand_*.mjs`) |
+| F1, F3 | Assist fields and `state.assist` semantics | RESTATES | `PROTOCOL.md`; names frozen by `protocol_fields` |
+| F2 | Send `assist`/`profile` only when `state.assist` is an object | ENFORCEABLE | `input_layer.mjs`; **`agent_rules:rc_assist_gate`** (the guard stays in `assistFields`, and no RC packet builder sets the fields directly) |
+| G1 | `fidelity.js` is the only real/assisted switch | ENFORCEABLE | **`agent_rules:fidelity_single_source`** (`rov.fidelity` literals, `?fidelity` reads and realism storage keys outside `fidelity.js` and `saves/registry.js`) |
+| G2–G3, G6, G8 | Presets, precedence, API, panel, test command | RESTATES | `fidelity.js`, `test_fidelity.mjs` |
+| G4–G5 | Subscribe rather than read once; anything beyond the real vehicle registers an item | JUDGMENT | Runtime throw covers "off in real" |
+| G7 | `camera_rig.js` and `state_buffer.js` have no relative imports | ENFORCEABLE | `repo_contract.py` |
+| R1–R2, R5 | Commands, tiers, environment variables | RESTATES | `run_checks.py`, `_browser.py` |
+| R4 | Browser scripts use `_browser.py`: no direct launch, no fixed ports | ENFORCEABLE | `repo_contract.py` (launch); **`agent_rules:browser_helpers`** (host:port literals outside docstrings; one allowlisted fixture script) |
+| I1–I2 | Heartbeat timings; about 2.6 s lock for a frozen page; stop-repeat conditions | RESTATES | `test_rc_scheduler.mjs`, `rcResendLive`, `link_loss.py` (#173). The owner's approval of the 2.6 s trade-off is not recorded anywhere now |
+
+### `docs/prompts/R0-common.md` (5 398 bytes, unchanged)
+
+| Claim | Class | Enforced by |
+|---|---|---|
+| Owner's verdict, reading list, eight cold-open standards, comparison table | JUDGMENT | Review |
+| Standard 6: presentation writes no fidelity or `localStorage` | ENFORCEABLE | `fidelity_single_source` |
+| Physics, SDK and existing fields unchanged; register fidelity items; `app.js` and style | ENFORCEABLE (repeats AGENTS) | As H1, A4, H3, H4 above |
+| i18n in four locales, `i18n_extract.py --check --integrated` | ENFORCEABLE | As H7 (currently failing on `main`) |
+| Pacing logic as DOM-free modules with `node --test` | JUDGMENT | Review |
+| Backend tests; no deleted or skipped tests; no vendor names; CC0 assets in `CREDITS.md` | ENFORCEABLE | `backend_tests`, `tests_kept`, `brand_strings`, `asset_credits` |
+| `browser_gpu_bench.py --check` within `perf_budgets.json`; UHD 620 at 30 fps | ENFORCEABLE (needs a GPU) / JUDGMENT | Manual |
+| Verification commands, `ROV_BROWSER_TIMEOUT_SCALE` | RESTATES | `run_checks.py`, `_browser.py` |
+| New gameplay needs a smoke that passes twice; screenshots and contact sheet; merge bar | JUDGMENT | Review |
+
+Recommendation: now that `AGENTS.md` is minimal, R0's engineering section is the only prose copy of those rules.
+They are all enforced (see the table), so R0 can shrink to the eight standards, the pacing-module rule, the
+performance budget and the delivery bar. Not done here.
+
+### Other files agents are pointed to
+
+| File | Bytes | Recommendation |
+|---|---:|---|
+| `docs/design/ui-direction.md` | 6 331 | JUDGMENT design direction; keep. Delete the stale 「現況的問題（2026-11）」 section. "No emoji icons" and the CSS tokens could become lints |
+| `docs/ci/timings.md` | 12 978 | Measurement report; tier contents restate `check_matrix.py`. Keep for people |
+| `simulator/viewer/input/README.md` | 7 368 | Module doc; keep. Add the owner-approved 2.6 s trade-off here |
+| `simulator/viewer/fx/README.md` | 19 650 | Module doc with an assumptions list (domain); keep |
+| `simulator/README.md` | 17 719 | Human quick start; keep |
+| `docs/prompts/README.md` | 7 793 | Keep the scene rules (JUDGMENT); move the stale queue tables out of the must-read file |
+| `docs/reference/*` | — | Domain research; classified only |
+
+### Rules that stay prose
+
+Realism decisions; "must register a fidelity item" (nothing static can tell that a feature goes beyond the real
+vehicle); subscribe rather than read once; optional new protocol fields plus a `PROTOCOL.md` update (no wire schema);
+do not loosen tests; named functions; branch and PR title format (needs PR metadata); scope, PR description,
+screenshots and the merge bar (review); GPU performance budget (needs a GPU).
