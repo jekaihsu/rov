@@ -69,7 +69,7 @@ This run cannot tell the three texts apart, in either direction.
 - Judge batching. The judge scored three blinded diffs per call instead of one, so its scores are not independent. It does not enter the decision, but the judge columns should not be quoted as evidence either.
 - Three replicates per cell and two tasks are too few to detect anything smaller than a total failure of one text.
 
-Conclusion: inconclusive. The decision rule mechanically chose the smaller text, but the owner has not adopted the 112-byte note. `AGENTS.md` keeps the judgment rules; only prose that a check now enforces verbatim was deleted (see `inventory.md`). A second ablation is scheduled with tasks that do not instruct the violation and that leave room for scores to vary; its three candidate texts are saved, inactive, under `docs/agent-eval/variants/` (`A-full`, `B-judgment`, `C-112`).
+Conclusion: inconclusive. The decision rule mechanically chose the smaller text, but the owner has not adopted the 112-byte note. `AGENTS.md` keeps the judgment rules; only prose that a check now enforces verbatim was deleted (see `inventory.md`). A second ablation is scheduled with tasks that do not instruct the violation and that leave room for scores to vary; its three candidate texts are saved, inactive, on branch `agent-text/prereg` (`docs/agent-text/variants/`), not in this tree, so subjects cannot read them (`A-full`, `B-judgment`, `C-112`).
 
 ## Files actually opened
 

@@ -152,5 +152,5 @@ Kept although partly checked, because the check does not cover the whole sentenc
 (only `browser.yml` is checked), rule 2 (loosening is not detectable), rule 8 (design appearance), the resend stop list
 (`rcResendLive` does not cover the controller bridge), and the fidelity single-source rule.
 
-The three texts for the second ablation are saved, inactive, under `docs/agent-eval/variants/`: `A-full` (`main`,
+The three texts for the second ablation are saved, inactive, on branch `agent-text/prereg` (`docs/agent-text/variants/`), not in this tree, so subjects cannot read them: `A-full` (`main`,
 11 242 bytes), `B-judgment` (the shipped file above) and `C-112` (the 112-byte note from #173).
