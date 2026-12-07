@@ -189,7 +189,7 @@ Input-layer RC clients also send optional `assist` (0 manual, 1 velocity, 2 posi
 The viewer takes both from its fidelity profile (`viewer/fidelity.js`): the `real` preset, which is
 the default for internal training builds and the acceptance baseline, sends `assist:0`
 (manual, stick is thrust) with `profile:"normal"`; only the optional `assisted` preset defaults to
-`assist:2`. Clients MUST omit both fields unless the received `state.assist` is an object.
+`assist:2`, with `profile:"sport"` so new players get linear sticks and quicker braking. Clients MUST omit both fields unless the received `state.assist` is an object.
 A host with flight assistance never rejects a packet because of these two fields: an `assist` that
 is not 0, 1 or 2, or a `profile` that is not one of the three strings (including non-string values),
 falls back to `0` / `"normal"` and the rest of the packet is applied. All other RC values must

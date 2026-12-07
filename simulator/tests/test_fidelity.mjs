@@ -34,6 +34,8 @@ test('assisted preset enables the assists and marks them as exceeding the real v
   const fidelity = createFidelity({search: '?fidelity=assisted'});
   assert.equal(fidelity.preset, 'assisted');
   assert.equal(fidelity.get('assistLevel'), 2);
+  // New players: linear sticks and more braking authority than the normal profile.
+  assert.equal(fidelity.get('flightProfile'), 'sport');
   assert.equal(fidelity.get('videoDelayMs'), 0);
   assert.equal(fidelity.get('gimbal'), true);
   assert.equal(fidelity.get('thirdPerson'), true);

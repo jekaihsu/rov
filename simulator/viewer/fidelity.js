@@ -298,7 +298,9 @@ registerFidelityItem({
     {value: 'normal', labelKey: 'profileNormal'},
     {value: 'sport', labelKey: 'profileSport'}
   ],
-  defaults: {real: 'normal', assisted: 'normal'}, presetNeutral: true
+  // New players start in the assisted preset. Sport uses linear sticks and more braking authority, so partial
+  // stick moves the ROV and it stops sooner after release. The real preset flies manual, where profile is unused.
+  defaults: {real: 'normal', assisted: 'sport'}, presetNeutral: true
 });
 registerFidelityItem({
   // Provisional generic latency from the research report, not a vehicle-specific measurement.
