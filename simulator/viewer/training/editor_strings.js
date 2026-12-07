@@ -1,7 +1,7 @@
 // Instructor mission labels shared by the map, editor and scorecard.
 import {localize} from '../i18n/index.js';
 
-export const labels = localize('training.editor', {
+const STRINGS = localize('training.editor', {
   editor: '任務編輯器',
   courses: '自訂課程',
   newCourse: '新任務',
@@ -67,3 +67,5 @@ export const labels = localize('training.editor', {
     cold_open_jacket: '離岸風場導管架',
   },
 });
+
+export const labels = STRINGS;
