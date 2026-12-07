@@ -17,6 +17,12 @@ import numpy as np
 from .physics import Vehicle, q_conj, q_mul, q_rot, q_from_euler, q_to_euler
 
 ACTIVE = 0.02
+# Assist yaw braking ends once the shaped yaw-rate reference falls below this (rad/s); the heading hold then
+# latches where the vehicle actually came to rest instead of springing back to the stick-release heading.
+YAW_BRAKE_DONE = 0.01
+# Assist yaw reference may slow down this many times faster than it speeds up (still bounded, well inside the
+# manual-mode stop). Braking is what players judge responsiveness by; spin-up keeps the profile's gentle ramp.
+YAW_BRAKE_GAIN = 2.5
 
 # speed fraction, authority/mass acceleration fraction, jerk multiplier,
 # yaw rate fraction, stick exponent. All limits scale with the selected vehicle.
@@ -25,6 +31,21 @@ PROFILES = {
     "normal": (0.52, 0.35, 20.0, 0.50, 1.5),
     "sport": (0.70, 0.90, 30.0, 0.75, 1.0),
 }
+
+
+def _yaw_rate_step(current: float, target: float, step: float) -> float:
+    """One slew step of the assist yaw-rate reference.
+
+    Slowing toward zero may use ``YAW_BRAKE_GAIN`` times the step but never crosses zero in that step;
+    speeding up, or reversing past zero, keeps the profile's normal angular-acceleration step.
+    """
+    if current == 0.0 or (abs(target) >= abs(current) and target * current >= 0):
+        return float(np.clip(target - current, -step, step))
+    limit = step * YAW_BRAKE_GAIN
+    braked = current + float(np.clip(target - current, -limit, limit))
+    if braked * current < 0:
+        braked = 0.0
+    return braked - current
 
 
 @dataclass
@@ -55,6 +76,7 @@ class FlightController:
         self.position_integral = np.zeros(3)
         self.position_hold = None
         self.yaw_rate = 0.0
+        self.yaw_braking = False
         self.limited = False
         self.control_frame = None
 
@@ -171,16 +193,18 @@ class FlightController:
         if mode != "S":
             c["roll"] = 0.0
         rot_active = {k: abs(c[k]) > ACTIVE for k in ("roll", "pitch", "yaw")}
+        # With assist the yaw reference decelerates after release; follow the heading until it has stopped.
+        yaw_free = rot_active["yaw"] or (bool(assist) and self.yaw_braking)
 
         # ── attitude hold target ────────────────────────────────────────────
         if mode == "S":
-            if any(rot_active.values()):
+            if any(rot_active.values()) or yaw_free:
                 self.q_hold = q_now.copy()
         else:
             _, hp, hy = q_to_euler(self.q_hold)
             if rot_active["pitch"]:
                 hp = pitch
-            if rot_active["yaw"]:
+            if yaw_free:
                 hy = yaw
             if heading_target is not None and not rot_active["yaw"]:
                 hy = heading_target
@@ -202,8 +226,12 @@ class FlightController:
         if assist:
             yaw_max = self.v.p.wmax[2] * PROFILES[self.profile][3]
             yaw_target = np.clip(rate_des[2], -yaw_max, yaw_max)
-            self.yaw_rate += float(np.clip(yaw_target - self.yaw_rate, -yaw_max * dt, yaw_max * dt))
+            self.yaw_rate += _yaw_rate_step(self.yaw_rate, float(yaw_target), yaw_max * dt)
             rate_des[2] = self.yaw_rate
+            if rot_active["yaw"]:
+                self.yaw_braking = True
+            elif abs(self.yaw_rate) < YAW_BRAKE_DONE:
+                self.yaw_braking = False
         torque = np.clip(np.array(g.rate_d) * (rate_des - s.omega), -1, 1)
 
         # ── translation ───────────────────────────────────────────────────
