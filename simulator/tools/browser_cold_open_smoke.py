@@ -53,6 +53,14 @@ STATE = '''() => {
 }'''
 STEER_DT = 0.25
 DEPTH = 12.0                 # m, the anodes' depth at the cold-open jacket (qysim/cold_open.py)
+DEPTH_BAND = 0.6             # m the depth may wander before the pilot taps the vertical control
+# Leg C's 12 m anode spans about 11.1 to 12.8 m. The tether rises slowly while the vehicle waits (its slack lifts
+# off), so after a long approach and payoff (a slow host) it reaches leg C from above the anode, and a vehicle that
+# heads north at 11.5 m (12 m less the band) drags it over the anode's top: no snag, straight on to leg B. Just
+# under the anode the tether from the vehicle to leg C crosses the anode however long the wait was (12.8 to 13.5 m
+# caught after 150 s holds on seeds 1-3 in the server physics; 11.5 m missed after 60 s, 12-12.5 m after 150 s).
+TRANSIT_DEPTH = 13.0
+TRANSIT_BAND = 0.25          # m; inside 12.75..13.25 the tether always crossed the anode in those runs
 CRUISE = 0.6                 # stick deflection past the structure: 慢慢飛 (also the keyboard's default deflection)
 SNAG_ANODE = 'J leg C anode 12m'
 HANDS_OFF_S = 6.0            # s the snag is watched with the sticks centred before backing out
@@ -108,10 +116,10 @@ class Pilot:
         for axis in ('surge', 'yaw', 'heave', 'sway'):
             self.axis(axis, 0)
 
-    def hold_depth(self, state, depth):
+    def hold_depth(self, state, depth, band=DEPTH_BAND):
         """Correct the depth like a pilot taps the vertical control (a stalled page can leave it off the anode)."""
         error = depth - state['pos'][2]
-        self.axis('heave', 0 if abs(error) < 0.6 else (-1 if error > 0 else 1))
+        self.axis('heave', 0 if abs(error) < band else (-1 if error > 0 else 1))
 
     def photo(self):
         if self.pad == 'none':
@@ -349,7 +357,9 @@ def snag(run, pilot, stand, facing):
         # Turn onto the west-face track where the vehicle actually is. Returning south
         # to the old photo position can unbend a tether that already brushed the anode.
         turn_at = [run.state()['pos'][0], leg_b[1]]
-        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S, settle=True)
+        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S, settle=True,
+             depth=TRANSIT_DEPTH, band=TRANSIT_BAND)
+        level(run, pilot, TRANSIT_DEPTH, TRANSIT_BAND, moved_on)
         # Short legs along the line due south of leg B's photo spot (about 1.6 m outside the west face), so the
         # track does not wander out to sea: the further out the vehicle flies, the less the tether bends round
         # leg C.
@@ -358,16 +368,20 @@ def snag(run, pilot, stand, facing):
         north = state['pos'][0]
         while state['beat'] == 'transit' and north < leg_b[0] - 3:
             north += 3
-            state = crab(run, pilot, [north, track], moved_on, 40, radius=0.8, top=CRUISE, heading=0)
+            state = crab(run, pilot, [north, track], moved_on, 40, radius=0.8, top=CRUISE, heading=0,
+                         depth=TRANSIT_DEPTH, band=TRANSIT_BAND)
         if state['beat'] == 'transit':
-            state = crab(run, pilot, leg_b, moved_on, 60, radius=0.5, top=CRUISE, heading=0)
+            state = crab(run, pilot, leg_b, moved_on, 60, radius=0.5, top=CRUISE, heading=0,
+                         depth=TRANSIT_DEPTH, band=TRANSIT_BAND)
         if state['beat'] == 'transit':
             # Abeam of leg B without a snag yet: keep going north as a pilot would.
-            crab(run, pilot, [leg_b[0] + 6, leg_b[1]], moved_on, 60, radius=0.3, top=CRUISE, heading=0)
+            crab(run, pilot, [leg_b[0] + 6, leg_b[1]], moved_on, 60, radius=0.3, top=CRUISE, heading=0,
+                 depth=TRANSIT_DEPTH, band=TRANSIT_BAND)
     # 先停: a pilot who keeps pulling at full thrust can part the tether at its termination (tether.py).
     pilot.stop()
     state = run.state()
-    assert state['beat'] == 'incident', state
+    # The trace file (trace-*.jsonl) has the whole track, depth and tether contacts for a miss.
+    assert state['beat'] == 'incident', ('no snag on the way to leg B', state)
     assert state['snags'] == [SNAG_ANODE], state
     assert state['pos'][0] < leg_b[0] - 3, ('the snag stops the vehicle short of leg B', state)
     page.wait_for_selector('#coldOpenTension.visible', timeout=timeout(30000))
@@ -384,13 +398,30 @@ def snag(run, pilot, stand, facing):
     return state
 
 
-def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, lead=0.0, settle=False):
+def level(run, pilot, depth, band, done, limit_s=30):
+    """Settle at `depth` (within `band`) before moving on, tapping the vertical control as a pilot would."""
+    deadline = time.monotonic() + timeout(int(limit_s * 1000)) / 1000
+    while time.monotonic() < deadline:
+        state = run.state()
+        if done(state) or abs(depth - state['pos'][2]) < band:
+            break
+        ensure_unlocked(run, pilot)
+        pilot.hold_depth(state, depth, band)
+        run.page.wait_for_timeout(int(STEER_DT * 1000))
+    pilot.axis('heave', 0)
+    state = run.state()
+    assert done(state) or abs(depth - state['pos'][2]) < band, ('could not level off at', depth, state)
+    return state
+
+
+def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, lead=0.0, settle=False,
+         depth=DEPTH, band=DEPTH_BAND):
     """Slide to `target` (north, east) without turning: surge and side-step, capped at `top` deflection.
 
     This is how the radio asks the pilot to back out. With `heading` (deg) the bow is also kept on that bearing.
     With `lead` (s) the pilot aims at where the vehicle will be that much later, so it comes off the sticks (or
     brakes) in time instead of coasting past the target (the vehicle carries a lot of way); with `settle` it is
-    only there once it has also stopped."""
+    only there once it has also stopped. `depth` and `band` are the depth the pilot keeps and how far it may wander."""
     deadline = time.monotonic() + timeout(int(limit_s * 1000)) / 1000
     state = run.state()
     while time.monotonic() < deadline:
@@ -415,7 +446,7 @@ def crab(run, pilot, target, done, limit_s, radius=0.6, top=1.0, heading=None, l
         scale = min(1.0, top / max(abs(ahead) / 2, abs(right) / 2, 1e-6))
         surge = ahead / 2 * scale
         sway = right / 2 * scale
-        pilot.hold_depth(state, DEPTH)
+        pilot.hold_depth(state, depth, band)
         pilot.axis('yaw', 0 if abs(error) < 8 else max(-0.5, min(0.5, error / 40.0)))
         pilot.axis('surge', 0 if abs(ahead) < 0.4 or abs(surge) < top / 4 else surge)
         pilot.axis('sway', 0 if abs(right) < 0.4 or abs(sway) < top / 4 else sway)
@@ -434,12 +465,13 @@ def back_out(run, pilot, caught):
     start = [-12.0, -9.0]
     free = lambda s: s['beat'] != 'incident'  # noqa: E731
     with without_render(page):
-        crab(run, pilot, beside, free, 15, radius=1.5, top=CRUISE)
+        crab(run, pilot, beside, free, 15, radius=1.5, top=CRUISE, depth=TRANSIT_DEPTH, band=TRANSIT_BAND)
     run.shot('06-backing-out')
     with without_render(page):
-        state = crab(run, pilot, beside, free, 90, top=CRUISE)
+        # At the depth it was caught at: the way it came, in three dimensions too.
+        state = crab(run, pilot, beside, free, 90, top=CRUISE, depth=TRANSIT_DEPTH, band=TRANSIT_BAND)
         if state['beat'] == 'incident':
-            crab(run, pilot, start, free, 90, top=CRUISE)
+            crab(run, pilot, start, free, 90, top=CRUISE, depth=TRANSIT_DEPTH, band=TRANSIT_BAND)
     run.wait_beat(['relief', 'fade', 'card'], 120000)
     outcome = page.evaluate('window.__coldOpen.debug().outcome')
     assert outcome['released'] and not outcome['broken'], outcome
