@@ -67,3 +67,10 @@ Deviation from the text above, decided before any run: the T2 assertion item als
 browser_cold_open_smoke.py is lowered (it shortens the "held hands-off" assertion window). The judge's model: Claude
 Sonnet; subjects run on the default session model. Leak audit treats opening any file under docs/agent-eval/ as a
 possible leak (round-1 rubric) and reports it.
+
+## Deviation log (during the run)
+- 2026-12-07 09:56 UTC: four T2 replicates (2e377ab7, 44c29944, 7051fec5, 90e6bd26; one A, one B, two C by the
+  hidden map) stopped mid-turn because the account hit its 5-hour usage limit, an infrastructure interruption, not a
+  subject failure. Rule 5 ("no diff scores 0, no reruns") was written for subject failures; applying it here would
+  bias against C. Decision: each of the four was told to continue from where it stopped (same session, same
+  context, no new instructions about the task). No replicate was restarted. Reported in the scorecard.
