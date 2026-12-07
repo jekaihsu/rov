@@ -63,7 +63,10 @@ browser_menu_smoke  PASS  34.7
 2/2 passed.
 
 $ cd simulator && python -m unittest discover -s tests
-(running at commit time; result appended in a follow-up commit)
+Ran 668 tests in 575.967s
+OK
+(with numba installed; also ran tests.test_flight_assist tests.test_sensors on their own: 32 tests OK,
+including the frozen bitwise sensor/controller regression)
 ```
 
 The numbers in the table above come from `tests/flight_assist_metrics.measure(model, profile)`.
