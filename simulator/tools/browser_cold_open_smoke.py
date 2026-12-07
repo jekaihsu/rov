@@ -353,6 +353,9 @@ def snag(run, pilot, stand, facing):
             crab(run, pilot, stand, waiting, 5, radius=0.6, top=CRUISE, heading=facing, lead=LEAD_S, settle=True)
             page.wait_for_timeout(int(STEER_DT * 1000))
     run.wait_beat('transit', 60000)
+    # Server time when the transit starts: about 30 s on a normal run. The longer the dive took to get here, the
+    # more the current has moved the tether's slack (see KEEP_TRANSIT); a miss after a very late start says so.
+    began = run.state()['sim_time']
     leg_b = page.evaluate('window.__viewer.W.objectives[1].point')
     # 轉向／前進: turn north on the spot, then straight along the outside of the west face for leg B. Holding the
     # heading and side-stepping keeps the track off the steel even when a busy host delays the controls.
@@ -385,7 +388,7 @@ def snag(run, pilot, stand, facing):
     pilot.stop()
     state = run.state()
     # The trace file (trace-*.jsonl) has the whole track, depth and tether contacts for a miss.
-    assert state['beat'] == 'incident', ('no snag on the way to leg B', state)
+    assert state['beat'] == 'incident', ('no snag on the way to leg B; transit began at sim t =', began, state)
     assert state['snags'] == [SNAG_ANODE], state
     assert state['pos'][0] < leg_b[0] - 3, ('the snag stops the vehicle short of leg B', state)
     page.wait_for_selector('#coldOpenTension.visible', timeout=timeout(30000))
