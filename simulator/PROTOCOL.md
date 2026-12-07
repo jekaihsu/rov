@@ -469,7 +469,11 @@ Profile parameters scale with vehicle specifications rather than a model ID:
 Yaw acceleration is bounded to the profile yaw limit per second. Existing RC
 curvature/limits apply before the profile exponent. The S-curve reference integrates
 bounded jerk and acceleration; a velocity PI with nominal still-water drag feedforward
-produces force. Integration during velocity tracking waits for settling to avoid
+produces force. While the reference slows down (stick eased off, released or reversed)
+`cine` and `normal` use a firmer deceleration bound (authority/mass fraction 0.10 and
+0.45) and feed half the reference deceleration forward with a thruster-lag lead
+(motor time constant x jerk), so the vehicle stops shorter without creeping backwards;
+start-up acceleration and `sport` are unchanged. Integration during velocity tracking waits for settling to avoid
 learning command transients; position holding may integrate persistent current error.
 Both integrators are bounded and frozen when motor allocation saturates.
 

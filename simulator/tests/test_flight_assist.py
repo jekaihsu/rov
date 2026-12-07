@@ -307,3 +307,60 @@ class TestFlightAssist(unittest.TestCase):
             v.step(.01, motors)
         self.assertLess(np.linalg.norm(v.s.pos - origin), .15)
         self.assertTrue(c.assist_state()['holding'])
+
+
+class TestAssistBrake(unittest.TestCase):
+    """Firmer assisted stop for new players: start-up unchanged, stop shorter, no reverse creep or false saturation."""
+
+    # Stop distance (m) from full speed in `normal` before the brake tuning, per model (flight_assist_metrics).
+    PREVIOUS_NORMAL_STOP_M = {'x1': .579, 'bluerov2_heavy': .302, 'falcon': .408}
+
+    def test_normal_stops_shorter_than_before(self):
+        from tests.flight_assist_metrics import measure
+
+        for model in MODELS:
+            with self.subTest(model=model):
+                row = measure(model, 'normal')
+                self.assertLessEqual(row['stop_m'], self.PREVIOUS_NORMAL_STOP_M[model] * .85)
+                self.assertLessEqual(row['stop_s'], 1.0)
+                self.assertLess(row['reverse_m'], .03)
+
+    def test_start_up_unchanged_by_brake(self):
+        from qysim import controller as module
+
+        saved = dict(module.BRAKE)
+        rows = {}
+        try:
+            for tuning in ('tuned', 'neutral'):
+                if tuning == 'neutral':
+                    # Brake equal to the start limit and no feed-forward: the controller before the tuning.
+                    for profile, row in module.PROFILES.items():
+                        module.BRAKE[profile] = (row[1], 0.0)
+                v = Vehicle(model_id='x1')
+                v.s.pos[2] = 20
+                c = FlightController(v)
+                wrenches = []
+                for _ in range(300):
+                    motors = c.update(.01, {'surge': 1}, 'A', False, False, assist=1)
+                    v.step(.01, motors)
+                    wrenches.append(c.last_wrench[0])
+                rows[tuning] = np.asarray(wrenches)
+        finally:
+            module.BRAKE.clear()
+            module.BRAKE.update(saved)
+        # Only the commanded (accelerating) axis is compared: idle axes near zero may count as slowing.
+        np.testing.assert_allclose(rows['tuned'], rows['neutral'], rtol=1e-9, atol=1e-12)
+
+    def test_no_saturation_warning_in_still_water(self):
+        for model in ('x1', 'bluerov2_heavy'):
+            for profile in ('cine', 'normal', 'sport'):
+                with self.subTest(model=model, profile=profile):
+                    v = Vehicle(model_id=model)
+                    v.s.pos[2] = 20
+                    c = FlightController(v)
+                    for i in range(2500):
+                        motors = c.update(.01, {'surge': 1 if i < 1000 else 0}, 'A', False, False,
+                                          assist=2, profile=profile)
+                        v.step(.01, motors)
+                        self.assertFalse(c.limited)
+                    self.assertTrue(c.assist_state()['holding'])

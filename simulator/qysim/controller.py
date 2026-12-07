@@ -26,6 +26,19 @@ PROFILES = {
     "sport": (0.70, 0.90, 30.0, 0.75, 1.0),
 }
 
+# Stop tuning while the assist reference slows down (stick eased off, released or reversed): authority/mass
+# deceleration fraction, and the share of the reference deceleration fed forward with a thruster-lag lead
+# (tau x jerk). New players read a slow stop as sluggish, so `cine` and `normal` stop firmer than before.
+# Without the lead every vehicle trails its reference by its thruster lag and creeps backwards after a firm stop.
+# `normal` stays a softer stop than `sport`, which already brakes at 0.9 authority; feed-forward there only adds
+# saturation, so `sport` keeps its old stop.
+# Assist layer only: manual flight (assist 0) never reads this table. Start-up acceleration is unchanged.
+BRAKE = {
+    "cine": (0.10, 0.5),
+    "normal": (0.45, 0.5),
+    "sport": (0.90, 0.0),
+}
+
 
 @dataclass
 class ControllerGains:
@@ -110,8 +123,11 @@ class FlightController:
             target -= 0.25 * velocity
             target = np.clip(target, -limits, limits)
         jerk_command = 256.0 * (target - self.velocity_target) - 32.0 * self.acceleration
+        slowing = self.velocity_target * (target - self.velocity_target) < 0
+        bound = self.reference_bound(slowing, amax, amax * jerk * dt)
+        previous_acceleration = self.acceleration.copy()
         self.acceleration = np.clip(
-            self.acceleration + np.clip(jerk_command, -amax * jerk, amax * jerk) * dt, -amax, amax)
+            self.acceleration + np.clip(jerk_command, -amax * jerk, amax * jerk) * dt, -bound, bound)
         self.velocity_target += self.acceleration * dt
         error = self.velocity_target - velocity
         old_integral = self.velocity_integral.copy()
@@ -122,7 +138,10 @@ class FlightController:
         # Normalized gains derived from effective mass and independent axis authority.
         drag = np.asarray(v.p.linear_drag[:3]) * self.velocity_target
         drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
-        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral) + drag
+        jerk_now = (self.acceleration - previous_acceleration) / dt if dt > 0 else np.zeros(3)
+        lead = self.acceleration + v.p.motor_tau * jerk_now
+        lead = np.where(slowing, np.clip(lead, -bound, bound), 0.0) * BRAKE[self.profile][1]
+        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral + lead) + drag
         if keep_depth:
             # Depth is controlled in world coordinates even in S mode.
             world_force = q_rot(frame, newtons)
@@ -132,6 +151,15 @@ class FlightController:
         force = q_rot(q_conj(q_now), q_rot(frame, newtons))
         force = np.divide(force, v.authority[:3], out=np.zeros(3), where=v.authority[:3] > 1e-9)
         return force, old_integral
+
+    def reference_bound(self, slowing, amax, jerk_step):
+        """Per-axis acceleration bound of the reference: the profile limit, or the brake limit while slowing.
+
+        The bound never shrinks by more than one jerk step, so leaving a brake stays as smooth as entering it.
+        """
+        brake = self.v.authority[:3] / self.v.M * BRAKE[self.profile][0]
+        bound = np.where(slowing, np.maximum(amax, brake), amax)
+        return np.maximum(bound, np.abs(self.acceleration) - jerk_step)
 
     def reset_holds(self, q_now: np.ndarray | None = None) -> None:
         self.q_hold = (self.v.s.q if q_now is None else q_now).copy()
