@@ -74,6 +74,7 @@ import { readReplay, validateReplay } from './replay_store.js';
 import { installDebrief } from './debrief/install.js';
 import {storedControlLayout, rememberControlLayout} from './control_layout.js';
 import { openRcLink, createRcPump } from './input/rc_link.js';
+import { rcResendLive } from './input/rc_scheduler.js';
 import { createLinkInbox } from './input/link_inbox.js';
 import {installPauseMenu, pauseMenuOpen} from './menu/pause.js';
 import {installFeedbackReport, feedbackOpen} from './feedback/index.js';
@@ -744,7 +745,8 @@ function inputTick() {
   if (rep && S?.rc) for (const c of CH) out[c] = clamp(((S.rc[c] ?? 1500) - 1500) / 500, -1, 1);   // replay: recorded sticks
   const msg = rcMessage();
   // Replay must not send RC or keep the worker repeating a packet (AGENTS.md input heartbeat).
-  const live = !REPLAY && !studio.active && !document.hidden && !!session && !needResync;
+  const live = rcResendLive({
+    replay: REPLAY, photoMode: studio.active, hidden: document.hidden, session: !!session, needResync, collectionOpen});
   rcPump.offer(msg, { live, generation: S?.controller?.generation });
   $('padInfo').textContent = S?.controller
     ? (S.controller.connected ? 'Q-iRC USB 已連接 · 搖桿、波輪、模式、燈光與功能鍵可用' : S.controller.reason)
