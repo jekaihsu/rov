@@ -1,5 +1,8 @@
 """Frozen pre-sensor-layer controller (main 22ece2a), used only for same-runtime bitwise regression.
 
+The assisted-yaw brake (release brakes faster and latches the heading where the turn stops) is shared with
+qysim.controller so this reference keeps isolating the sensor layer; everything else is frozen as at 22ece2a.
+
 Flight controller: pilot intent -> normalised body wrench.
 
 Modes (RC left switch, as documented by the SDK):
@@ -16,6 +19,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from qysim.controller import FlightController as _Current
 from qysim.physics import Vehicle, q_conj, q_mul, q_rot, q_from_euler, q_to_euler
 
 ACTIVE = 0.02
@@ -57,6 +61,7 @@ class FlightController:
         self.position_integral = np.zeros(3)
         self.position_hold = None
         self.yaw_rate = 0.0
+        self.yaw_braking = False
         self.limited = False
         self.control_frame = None
 
@@ -130,6 +135,9 @@ class FlightController:
         force = np.divide(force, v.authority[:3], out=np.zeros(3), where=v.authority[:3] > 1e-9)
         return force, old_integral
 
+    yaw_brake = _Current.yaw_brake
+    ramp_yaw_rate = _Current.ramp_yaw_rate
+
     def reset_holds(self) -> None:
         self.q_hold = self.v.s.q.copy()
         self.depth_hold = None
@@ -163,16 +171,17 @@ class FlightController:
         if mode != "S":
             c["roll"] = 0.0
         rot_active = {k: abs(c[k]) > ACTIVE for k in ("roll", "pitch", "yaw")}
+        braking = self.yaw_brake(assist, rot_active["yaw"], heading_target, s.omega[2])
 
         # ── attitude hold target ────────────────────────────────────────────
         if mode == "S":
-            if any(rot_active.values()):
+            if any(rot_active.values()) or braking:
                 self.q_hold = s.q.copy()
         else:
             _, hp, hy = q_to_euler(self.q_hold)
             if rot_active["pitch"]:
                 hp = pitch
-            if rot_active["yaw"]:
+            if rot_active["yaw"] or braking:
                 hy = yaw
             if heading_target is not None and not rot_active["yaw"]:
                 hy = heading_target
@@ -194,7 +203,7 @@ class FlightController:
         if assist:
             yaw_max = self.v.p.wmax[2] * PROFILES[self.profile][3]
             yaw_target = np.clip(rate_des[2], -yaw_max, yaw_max)
-            self.yaw_rate += float(np.clip(yaw_target - self.yaw_rate, -yaw_max * dt, yaw_max * dt))
+            self.yaw_rate = self.ramp_yaw_rate(float(yaw_target), yaw_max, dt)
             rate_des[2] = self.yaw_rate
         torque = np.clip(np.array(g.rate_d) * (rate_des - s.omega), -1, 1)
 

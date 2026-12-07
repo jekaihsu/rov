@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from qysim.controller import FlightController, PROFILES
+from qysim.controller import FlightController, PROFILES, YAW_BRAKE
 from qysim.physics import Vehicle, q_from_euler
 
 MODELS = ('x1', 'bluerov2_heavy', 'falcon')
@@ -307,3 +307,83 @@ class TestFlightAssist(unittest.TestCase):
             v.step(.01, motors)
         self.assertLess(np.linalg.norm(v.s.pos - origin), .15)
         self.assertTrue(c.assist_state()['holding'])
+
+
+def yaw_release(model, assist, profile, mode='A', push_steps=200, steps=600):
+    """Full yaw stick for ``push_steps`` then release; returns (rate deg/s, heading deg rel. to release)."""
+    from qysim.physics import q_to_euler
+
+    v = Vehicle(model_id=model)
+    v.s.pos[2] = 20
+    c = FlightController(v)
+    rates = []
+    headings = []
+    for i in range(steps):
+        motors = c.update(.01, {'yaw': 1 if i < push_steps else 0}, mode, False, False,
+                          assist=assist, profile=profile)
+        v.step(.01, motors)
+        rates.append(v.s.omega[2])
+        headings.append(q_to_euler(v.s.q)[2])
+    headings = np.degrees(np.unwrap(headings))
+    return np.degrees(rates), headings - headings[push_steps - 1], c
+
+
+class TestAssistedYawStop(unittest.TestCase):
+    def test_release_stops_quickly_without_swinging_back(self):
+        for model in MODELS:
+            for profile in ('cine', 'normal', 'sport'):
+                with self.subTest(model=model, profile=profile):
+                    rates, headings, c = yaw_release(model, 2, profile)
+                    stop = np.flatnonzero(np.abs(rates[200:]) < 2)
+                    self.assertTrue(len(stop))
+                    self.assertLessEqual(stop[0] * .01, .6 if profile == 'cine' else .4)
+                    after = headings[200:]
+                    self.assertLessEqual(max(after), 8.0)
+                    # The heading latches where the turn stopped: no pull back toward the release heading.
+                    self.assertLess(max(after) - after[-1], 1.0)
+                    self.assertFalse(c.yaw_braking)
+
+    def test_cine_brakes_gentler_than_normal_and_sport(self):
+        for model in MODELS:
+            stops = []
+            for profile in ('cine', 'normal', 'sport'):
+                rates, _, _ = yaw_release(model, 2, profile)
+                stops.append(np.flatnonzero(np.abs(rates[200:]) < 2)[0])
+            self.assertGreater(stops[0], stops[1])
+            self.assertGreaterEqual(stops[1], stops[2])
+
+    def test_brake_is_bounded_and_spin_up_unchanged(self):
+        v = Vehicle()
+        c = FlightController(v)
+        bound = None
+        for i in range(300):
+            previous = c.yaw_rate
+            c.update(.01, {'yaw': 1 if i < 150 else 0}, 'A', False, False, assist=1)
+            bound = np.radians(c.assist_state()['yaw_rate_limit'])
+            step = abs(c.yaw_rate - previous)
+            if i < 150:
+                self.assertLessEqual(step, bound * .01 + 1e-12)
+            else:
+                self.assertLessEqual(step, bound * YAW_BRAKE['normal'] * .01 + 1e-12)
+                self.assertGreaterEqual(c.yaw_rate * previous, 0.0)
+
+    def test_held_heading_still_resists_disturbance(self):
+        # Without stick input the brake never engages, so heading hold still corrects a disturbance.
+        v = Vehicle()
+        v.s.pos[2] = 20
+        c = FlightController(v)
+        c.update(.01, {}, 'A', False, False, assist=2)
+        v.s.omega[2] = np.radians(30)
+        for i in range(400):
+            motors = c.update(.01, {}, 'A', False, False, assist=2)
+            v.step(.01, motors)
+            self.assertFalse(c.yaw_braking)
+        from qysim.physics import q_to_euler
+        self.assertLess(abs(np.degrees(q_to_euler(v.s.q)[2])), 1.0)
+
+    def test_manual_and_s_mode(self):
+        rates, headings, c = yaw_release('x1', 0, 'normal')
+        self.assertFalse(c.yaw_braking)
+        rates, headings, c = yaw_release('x1', 2, 'normal', mode='S')
+        self.assertLessEqual(np.flatnonzero(np.abs(rates[200:]) < 2)[0] * .01, .4)
+        self.assertLess(max(headings[200:]) - headings[-1], 1.0)

@@ -17,6 +17,11 @@ import numpy as np
 from .physics import Vehicle, q_conj, q_mul, q_rot, q_from_euler, q_to_euler
 
 ACTIVE = 0.02
+# Below this filtered yaw rate (rad/s) an assisted turn counts as stopped and the heading is latched.
+YAW_SETTLED = math.radians(1.0)
+# Assisted yaw may slow a turn this many times faster than it spins one up (assist layer only; the
+# spin-up limit stays the profile's yaw rate per second). Assumed tuning, not a measured vehicle value.
+YAW_BRAKE = {"cine": 2.0, "normal": 4.0, "sport": 5.0}
 
 # speed fraction, authority/mass acceleration fraction, jerk multiplier,
 # yaw rate fraction, stick exponent. All limits scale with the selected vehicle.
@@ -55,6 +60,7 @@ class FlightController:
         self.position_integral = np.zeros(3)
         self.position_hold = None
         self.yaw_rate = 0.0
+        self.yaw_braking = False
         self.limited = False
         self.control_frame = None
 
@@ -133,6 +139,33 @@ class FlightController:
         force = np.divide(force, v.authority[:3], out=np.zeros(3), where=v.authority[:3] > 1e-9)
         return force, old_integral
 
+    def yaw_brake(self, assist: int, yaw_active: bool, heading_target: float | None, yaw_rate_now: float) -> bool:
+        """True while an assisted turn is braking after the yaw stick was released.
+
+        The heading then follows the vehicle until both the rate-limited yaw command and the vehicle's own yaw rate
+        reach zero, so the hold latches where the turn stops instead of pulling back to the heading at release (overshoot then swing back).
+        Manual flight and navigation heading targets are unaffected.
+        """
+        if not assist or heading_target is not None:
+            self.yaw_braking = False
+            return False
+        if yaw_active:
+            self.yaw_braking = True
+            return False
+        if abs(self.yaw_rate) < YAW_SETTLED and abs(yaw_rate_now) < YAW_SETTLED:
+            self.yaw_braking = False
+        return self.yaw_braking
+
+    def ramp_yaw_rate(self, target: float, yaw_max: float, dt: float) -> float:
+        """Next assisted yaw-rate command: spin up at ``yaw_max`` per second, brake toward zero faster."""
+        rate = self.yaw_rate
+        spin_up = yaw_max * dt
+        if rate == 0.0 or (target - rate) * rate >= 0.0:
+            return rate + float(np.clip(target - rate, -spin_up, spin_up))
+        floor = abs(target) if target * rate > 0.0 else 0.0
+        slowed = max(floor, abs(rate) - yaw_max * YAW_BRAKE[self.profile] * dt)
+        return math.copysign(slowed, rate)
+
     def reset_holds(self, q_now: np.ndarray | None = None) -> None:
         self.q_hold = (self.v.s.q if q_now is None else q_now).copy()
         self.depth_hold = None
@@ -171,16 +204,17 @@ class FlightController:
         if mode != "S":
             c["roll"] = 0.0
         rot_active = {k: abs(c[k]) > ACTIVE for k in ("roll", "pitch", "yaw")}
+        braking = self.yaw_brake(assist, rot_active["yaw"], heading_target, s.omega[2])
 
         # ── attitude hold target ────────────────────────────────────────────
         if mode == "S":
-            if any(rot_active.values()):
+            if any(rot_active.values()) or braking:
                 self.q_hold = q_now.copy()
         else:
             _, hp, hy = q_to_euler(self.q_hold)
             if rot_active["pitch"]:
                 hp = pitch
-            if rot_active["yaw"]:
+            if rot_active["yaw"] or braking:
                 hy = yaw
             if heading_target is not None and not rot_active["yaw"]:
                 hy = heading_target
@@ -202,7 +236,7 @@ class FlightController:
         if assist:
             yaw_max = self.v.p.wmax[2] * PROFILES[self.profile][3]
             yaw_target = np.clip(rate_des[2], -yaw_max, yaw_max)
-            self.yaw_rate += float(np.clip(yaw_target - self.yaw_rate, -yaw_max * dt, yaw_max * dt))
+            self.yaw_rate = self.ramp_yaw_rate(float(yaw_target), yaw_max, dt)
             rate_des[2] = self.yaw_rate
         torque = np.clip(np.array(g.rate_d) * (rate_des - s.omega), -1, 1)
 
