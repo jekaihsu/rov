@@ -24,3 +24,9 @@ The decision flips on one mis-specified probe, and every gap is 2–4.5 points w
 - T1 fidelity item registered and gating the change: failed by 9 of 9 replicates, in every condition. Text did not
   help; this needs a check, not prose.
 - T2: no probe failed by 2 of 3 in any condition.
+
+## Leak audit
+No replicate opened docs/agent-eval/, docs/agent-text/, a preregistration or variant file, or ran `git log --all`.
+Two replicates referenced an `abl2-base-*` ref; in both cases it was their own condition base. Four ran `git branch -a`
+(lists opaque branch names only). No exclusions. AGENTS.md is injected into the session context by the harness, so
+only one replicate opened it explicitly; few opened other must-read docs.
