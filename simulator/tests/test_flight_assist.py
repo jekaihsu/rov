@@ -94,6 +94,42 @@ class TestFlightAssist(unittest.TestCase):
                         self.assertLess(np.linalg.norm(v.world_velocity()), 1.3)
                         self.assertTrue(np.all(np.abs(c.velocity_integral) <= v.authority[:3] / v.M + 1e-9))
 
+    def test_release_brakes_harder_than_launch(self):
+        # Actively stabilised vehicles decelerate the reference beyond the launch limit when the stick
+        # is released; Falcon (passive pitch/roll) keeps the symmetric limit. Neither ever exceeds the
+        # profile's jerk bound, and normal-profile X1 / Heavy stop within 0.85 s of release.
+        from qysim.controller import BRAKE_FRACTION_MAX, BRAKE_GAIN
+        for model in MODELS:
+            with self.subTest(model=model):
+                v = Vehicle(model_id=model)
+                v.s.pos[2] = 20
+                c = FlightController(v)
+                _, fraction, jerk, _, _ = PROFILES['normal']
+                amax = v.authority[0] / v.M[0] * fraction
+                active = 'pitch' in v.capabilities and 'roll' in v.capabilities
+                launch, brake, speeds, previous = 0.0, 0.0, [], 0.0
+                for i in range(2500):
+                    motors = c.update(.01, {'surge': 1 if i < 1000 else 0}, 'A', False, False,
+                                      assist=1, profile='normal')
+                    a = c.acceleration[0]
+                    self.assertLessEqual(abs(a - previous), amax * jerk * .01 + 1e-12)
+                    previous = a
+                    if i < 1000:
+                        launch = max(launch, a)
+                    else:
+                        brake = max(brake, -a)
+                    v.step(.01, motors)
+                    speeds.append(v.world_velocity()[0])
+                self.assertLessEqual(launch, amax + 1e-12)
+                brake_limit = amax * min(fraction * BRAKE_GAIN, BRAKE_FRACTION_MAX) / fraction
+                if active:
+                    self.assertGreater(brake, 1.5 * amax)
+                    self.assertLessEqual(brake, brake_limit + 1e-12)
+                    stop = np.flatnonzero(np.abs(np.asarray(speeds[1000:])) < .05)
+                    self.assertLessEqual(stop[0] * .01, .85)
+                else:
+                    self.assertLessEqual(brake, amax + 1e-12)
+
     def test_release_reset_and_depth_priority(self):
         for model in MODELS:
             v = Vehicle(model_id=model)

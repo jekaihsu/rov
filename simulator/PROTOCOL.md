@@ -436,6 +436,9 @@ and active navigation bypass assistance. Depth keeping retains vertical priority
 A/C interpret velocity in heading-aligned horizontal coordinates; S uses body axes.
 All translation sticks must be within 0.02 and ground speed below 0.05 m/s to
 capture a position. Any translation stick outside that threshold releases it.
+On vehicles that actively control pitch and roll (X1, BlueROV2 Heavy), the velocity reference may
+decelerate toward rest at up to 1.6× the profile's acceleration limit (capped at 0.9 of
+authority/mass), at the same jerk bound; Falcon keeps the symmetric limit.
 The simulator currently assumes bottom lock only at 0.1–100 m bottom altitude
 with finite ground velocity. Outside this window assistance falls back to manual,
 clears history, and reacquires only when the simulated lock is valid again.

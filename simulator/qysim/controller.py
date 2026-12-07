@@ -26,6 +26,14 @@ PROFILES = {
     "sport": (0.70, 0.90, 30.0, 0.75, 1.0),
 }
 
+# Releasing the stick should stop the vehicle promptly: the reference may decelerate toward rest
+# harder than it accelerates, up to BRAKE_FRACTION_MAX of authority/mass. The jerk bound is unchanged,
+# so braking still ramps in smoothly. Playtest feedback: new pilots found the stop slow ("sluggish").
+# Only vehicles that actively hold pitch and roll get the harder brake: a passively trimmed vehicle
+# (Falcon) pitches and drifts back when braked hard, so it keeps the symmetric limit.
+BRAKE_GAIN = 1.6
+BRAKE_FRACTION_MAX = 0.90
+
 
 @dataclass
 class ControllerGains:
@@ -110,8 +118,18 @@ class FlightController:
             target -= 0.25 * velocity
             target = np.clip(target, -limits, limits)
         jerk_command = 256.0 * (target - self.velocity_target) - 32.0 * self.acceleration
+        jerk_max = amax * jerk
+        # Axes whose reference is slowing toward rest may use the larger braking bound. Elsewhere the bound
+        # relaxes back to amax no faster than the jerk limit, so leaving a brake never steps the acceleration.
+        braking = self.velocity_target * (target - self.velocity_target) < 0
+        brake_fraction = accel
+        if "pitch" in v.capabilities and "roll" in v.capabilities:
+            brake_fraction = max(accel, min(accel * BRAKE_GAIN, BRAKE_FRACTION_MAX))
+        brake = amax * brake_fraction / accel
+        relax = np.maximum(amax, np.abs(self.acceleration) - jerk_max * dt)
+        bound = np.where(braking, np.maximum(brake, relax), relax)
         self.acceleration = np.clip(
-            self.acceleration + np.clip(jerk_command, -amax * jerk, amax * jerk) * dt, -amax, amax)
+            self.acceleration + np.clip(jerk_command, -jerk_max, jerk_max) * dt, -bound, bound)
         self.velocity_target += self.acceleration * dt
         error = self.velocity_target - velocity
         old_integral = self.velocity_integral.copy()
