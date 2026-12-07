@@ -460,16 +460,19 @@ optional simulator features, not claims about real vehicle defaults.
 
 Profile parameters scale with vehicle specifications rather than a model ID:
 
-| Profile | Speed / nominal axis vmax | Acceleration / (authority / effective mass) | Jerk / acceleration (s⁻¹) | Yaw / nominal wmax | Stick exponent |
-|---|---:|---:|---:|---:|---:|
-| cine | 0.30 | 0.10 | 12 | 0.30 | 2.0 |
-| normal | 0.52 | 0.35 | 20 | 0.50 | 1.5 |
-| sport | 0.70 | 0.90 | 30 | 0.75 | 1.0 |
+| Profile | Speed / nominal axis vmax | Acceleration / (authority / effective mass) | Braking / (authority / effective mass) | Jerk / acceleration (s⁻¹) | Yaw / nominal wmax | Stick exponent | Feed-forward share | Lead / motor τ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| cine | 0.30 | 0.10 | 0.10 | 12 | 0.30 | 2.0 | 0.75 | 1.0 |
+| normal | 0.52 | 0.35 | 0.70 | 20 | 0.50 | 1.5 | 0.75 | 1.0 |
+| sport | 0.70 | 0.90 | 0.90 | 30 | 0.75 | 1.0 | 0.50 | 0 |
 
 Yaw acceleration is bounded to the profile yaw limit per second. Existing RC
 curvature/limits apply before the profile exponent. The S-curve reference integrates
-bounded jerk and acceleration; a velocity PI with nominal still-water drag feedforward
-produces force. Integration during velocity tracking waits for settling to avoid
+bounded jerk and acceleration. While an axis's reference moves toward zero (stick released,
+eased off or reversed) it may decelerate at the braking bound; the jerk bound is unchanged, and any
+acceleration above the ordinary bound afterwards decays at that jerk limit. A velocity PI with
+nominal still-water drag feedforward, plus the stated share of the reference acceleration
+(led by the stated multiple of the vehicle's thruster time constant), produces force. Integration during velocity tracking waits for settling to avoid
 learning command transients; position holding may integrate persistent current error.
 Both integrators are bounded and frozen when motor allocation saturates.
 
@@ -477,7 +480,8 @@ Still-water acceptance bounds (optional assistance, not hardware specifications)
 cine reaches 90% forward speed and brakes below 0.05 m/s within 2.0 s;
 normal within 1.2 s for each, at most 0.6 m braking, at most 5% overshoot and
 less than 3 cm reverse travel; sport reaches 90% within 0.9 s and brakes within
-1.0 s. Cine is slower than normal, which is slower than sport. These bounds do
+1.0 s. From a 15 s push, normal additionally reaches 90% within 0.75 s, brakes within
+0.8 s and 0.35 m, and sport brakes within 0.6 s (`tests/test_flight_assist_response.py`). Cine is slower than normal, which is slower than sport. These bounds do
 not guarantee performance under contact, tether loading or arbitrary attitude.
 All vehicle parameters, especially unmeasured model-specific values, remain
 provisional; see `docs/reference/real-rov-research.md`.

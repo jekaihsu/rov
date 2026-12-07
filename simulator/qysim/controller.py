@@ -26,6 +26,15 @@ PROFILES = {
     "sport": (0.70, 0.90, 30.0, 0.75, 1.0),
 }
 
+# Braking deceleration as a fraction of authority/mass, used on an axis while the speed reference moves
+# toward zero (stick released, eased off or reversed). "Let go = stop" may be firmer than "push = go"; the
+# jerk bound stays the profile's, so the stop is still an S curve. Cine keeps its gentle, symmetric stop.
+BRAKE = {"cine": 0.10, "normal": 0.70, "sport": 0.90}
+# Share of the reference acceleration fed forward as force, and how much of the thruster time constant it
+# leads by. Without it the vehicle trails the shaped reference by the velocity loop's ~0.25 s. Sport's high
+# jerk limit would turn a lead into thrust spikes, so it gets plain feed-forward only.
+FEED_FORWARD = {"cine": 0.75, "normal": 0.75, "sport": 0.50}
+LEAD = {"cine": 1.0, "normal": 1.0, "sport": 0.0}
 
 @dataclass
 class ControllerGains:
@@ -109,9 +118,13 @@ class FlightController:
             target = q_rot(q_conj(frame), 0.8 * error + 0.15 * self.position_integral)
             target -= 0.25 * velocity
             target = np.clip(target, -limits, limits)
-        jerk_command = 256.0 * (target - self.velocity_target) - 32.0 * self.acceleration
-        self.acceleration = np.clip(
-            self.acceleration + np.clip(jerk_command, -amax * jerk, amax * jerk) * dt, -amax, amax)
+        brake = v.authority[:3] / v.M * BRAKE[self.profile]
+        previous_acceleration = self.acceleration
+        self.acceleration = self.shape_reference(dt, target, amax, amax * jerk, brake)
+        # Lead the feed-forward by the thruster time constant so the delivered force arrives on time.
+        lead = self.acceleration.copy()
+        if dt > 0:
+            lead += LEAD[self.profile] * v.p.motor_tau * (self.acceleration - previous_acceleration) / dt
         self.velocity_target += self.acceleration * dt
         error = self.velocity_target - velocity
         old_integral = self.velocity_integral.copy()
@@ -122,7 +135,8 @@ class FlightController:
         # Normalized gains derived from effective mass and independent axis authority.
         drag = np.asarray(v.p.linear_drag[:3]) * self.velocity_target
         drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
-        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral) + drag
+        # Reference acceleration feed-forward: the vehicle follows the shaped reference instead of lagging it.
+        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral + FEED_FORWARD[self.profile] * lead) + drag
         if keep_depth:
             # Depth is controlled in world coordinates even in S mode.
             world_force = q_rot(frame, newtons)
@@ -132,6 +146,19 @@ class FlightController:
         force = q_rot(q_conj(q_now), q_rot(frame, newtons))
         force = np.divide(force, v.authority[:3], out=np.zeros(3), where=v.authority[:3] > 1e-9)
         return force, old_integral
+
+    def shape_reference(self, dt, target, amax, jerk_max, brake_max):
+        """Advance the jerk-bounded reference acceleration toward ``target``.
+
+        An axis brakes while the reference moves toward zero; it may then decelerate at ``brake_max``.
+        Leaving the braking bound never steps the acceleration: any excess decays at the jerk limit.
+        """
+        jerk_command = 256.0 * (target - self.velocity_target) - 32.0 * self.acceleration
+        acceleration = self.acceleration + np.clip(jerk_command, -jerk_max, jerk_max) * dt
+        braking = (target - self.velocity_target) * self.velocity_target < 0
+        bound = np.where(braking, np.maximum(brake_max, amax), amax)
+        bound = np.maximum(bound, np.abs(self.acceleration) - jerk_max * dt)
+        return np.clip(acceleration, -bound, bound)
 
     def reset_holds(self, q_now: np.ndarray | None = None) -> None:
         self.q_hold = (self.v.s.q if q_now is None else q_now).copy()
