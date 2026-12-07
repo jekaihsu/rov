@@ -51,7 +51,9 @@ const STRINGS = localize('play.onboarding', {
     tether: ['纜線張力升高', '纜線被拉緊或卡到障礙了。停止推桿，沿來時的路線慢慢退回，讓纜線放鬆。'],
     dvl: ['DVL 失去對底鎖定', '速度與定點輔助需要 DVL 量到海床，現在暫時改為手動推力。'],
     visibility: ['能見度很低', '放慢速度，別讓推進器揚起海床泥沙；靠深度、航向與聲納判斷位置，等泥沙沉降。'],
+    coast: ['鬆桿不會煞車', '手動模式下推桿就是推力：鬆開只是斷掉推力，機體會靠水阻慢慢滑停，洋流也會帶著走。想早點停，往反方向短推一下；或開啟速度輔助，鬆桿時會主動煞停。'],
   },
+  coastAction: '開啟速度輔助（按一次）',
   tutorial: {
     title: '操作教學',
     intro: '基本操作與目前的按鍵。完成的項目打勾；新手提示可在設定的「介面」重新顯示。',
@@ -210,7 +212,10 @@ export function installOnboarding({ input, readOnly = false }) {
   function tipContent(id, state) {
     const [heading, text] = STRINGS.tips[id];
     const reason = id === 'dvl' ? dvlReason(state) : null;
-    return { heading, text: reason ? `${text} ${reason.help}` : text, lines: [] };
+    // The coast tip offers the one key that makes letting go brake: velocity assist (manual -> velocity).
+    const caps = id === 'coast' && !state?.controller ? actionCaps('assist', family, controls()) : '';
+    const lines = caps ? [lineOf(caps, STRINGS.coastAction, false)] : [];
+    return { heading, text: reason ? `${text} ${reason.help}` : text, lines };
   }
   function render(content, done) {
     const next = JSON.stringify([shown.kind, shown.id, content, done, family, stepsDone(progress)]);

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 import {
+  COAST_SPEED,
   MOVE_SECONDS,
   ONBOARDING_KEY,
   STEPS,
@@ -131,6 +132,25 @@ test("first-time tips fire on their event once per profile", () => {
   progress.tips.tether = true;
   saveProgress(progress, storage);
   assert.equal(pendingTip(loadProgress(storage), state({ tether: { warn: true } })), null, "seen tips stay quiet");
+});
+
+test("the coast tip fires when manual flight keeps gliding after the sticks are released", () => {
+  const storage = memoryStorage();
+  const progress = loadProgress(storage);
+  const gliding = { locked: false, vel: [1.2, 0.1, 0], rc: { assist: 0, left_ud: 1500, left_lr: 1500, right_ud: 1500,
+    right_lr: 1500 } };
+  assert.equal(pendingTip(progress, state(gliding)), "coast");
+  assert.equal(pendingTip(progress, state({ ...gliding, vel: [-0.1, -COAST_SPEED * 0.9, 0.4] })), null,
+    "slow horizontal drift and vertical motion are not coasting");
+  assert.equal(pendingTip(progress, state({ ...gliding, rc: { ...gliding.rc, right_ud: 1900 } })), null,
+    "a stick still pushed is thrust, not a glide");
+  assert.equal(pendingTip(progress, state({ ...gliding, rc: { ...gliding.rc, assist: 1 } })), null,
+    "velocity assist already brakes");
+  assert.equal(pendingTip(progress, state({ ...gliding, locked: true })), null, "a locked vehicle is not being flown");
+  assert.equal(pendingTip(progress, state({ ...gliding, remote_control: true })), null, "the SDK is flying");
+  progress.tips.coast = true;
+  saveProgress(progress, storage);
+  assert.equal(pendingTip(loadProgress(storage), state(gliding)), null, "seen once per profile, also after a reload");
 });
 
 test("progress survives a reload, and the reset starts over with the hints switched back on", () => {

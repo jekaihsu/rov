@@ -78,8 +78,13 @@
     "visibility": [
       "Very low visibility",
       "Slow down and keep the thrusters from stirring up the seabed; navigate by depth, heading and sonar, and let the silt settle."
+    ],
+    "coast": [
+      "Letting go doesn't brake",
+      "In manual flight the sticks are thrust: letting go only cuts it, so the vehicle glides on until water drag stops it, and the current carries it. To stop sooner, give a short push the other way, or turn on velocity assist and it brakes for you when you let go."
     ]
   },
+  "coastAction": "Velocity assist (press once)",
   "tutorial": {
     "title": "Controls tutorial",
     "intro": "The basic controls and your current bindings. Finished steps are ticked; beginner hints can be shown again under Settings › Interface.",

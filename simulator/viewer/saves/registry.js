@@ -25,7 +25,7 @@ function clamp(value, low, high) {
 
 const ONBOARDING_STEPS = ['unlock', 'move', 'depth', 'light', 'photo', 'objectives', 'pause'];
 const ONBOARDING_MOVES = ['surge', 'yaw', 'heave'];
-const ONBOARDING_TIPS = ['tether', 'dvl', 'visibility'];
+const ONBOARDING_TIPS = ['tether', 'dvl', 'visibility', 'coast'];
 const AUDIO_DEFAULTS = {
   master: 0.65,
   vehicle: 0.7,

@@ -14,12 +14,16 @@ export const ONBOARDING_CHANGED = 'rov-onboarding-changed';
 export const STEPS = ['unlock', 'move', 'depth', 'light', 'photo', 'objectives', 'pause'];
 export const MOVES = ['surge', 'yaw', 'heave'];
 // First-time tips, shown once when their event happens (ahead of the step hint).
-export const TIPS = ['tether', 'dvl', 'visibility'];
+export const TIPS = ['tether', 'dvl', 'visibility', 'coast'];
 // A stick channel counts as used after this much commanded time while the vehicle is unlocked.
 export const MOVE_SECONDS = 0.8;
 const STICK_DEADBAND = 80;
 const LOW_VISIBILITY_M = 1.5;
 const HEAVY_SILT = 0.6;
+// Horizontal ground speed (m/s) above which a manual-flight vehicle with the sticks released counts as coasting.
+// The default X1 stays above it for about 2 s after a full-stick release; real hulls stop by drag alone.
+export const COAST_SPEED = 0.3;
+const STICK_CHANNELS = ['left_ud', 'left_lr', 'right_ud', 'right_lr'];
 
 function storage(store) {
   if (store !== undefined) return store;
@@ -136,6 +140,18 @@ export function observe(progress, tracker, state, context = {}) {
   return done;
 }
 
+// Sticks released in manual flight while the vehicle still moves: letting go cuts thrust but does not brake.
+function coasting(state) {
+  if (state.locked !== false || state.remote_control || state.paused) return false;
+  if ((state.rc?.assist ?? state.assist?.level ?? 0) > 0) return false;
+  const released = STICK_CHANNELS.every(function centred(channel) {
+    const value = state.rc?.[channel];
+    return typeof value !== 'number' || Math.abs(value - 1500) <= STICK_DEADBAND;
+  });
+  const [vx, vy] = Array.isArray(state.vel) ? state.vel : [];
+  return released && typeof vx === 'number' && typeof vy === 'number' && Math.hypot(vx, vy) > COAST_SPEED;
+}
+
 // Whether a tip's event is happening in this state.
 export function tipActive(tip, state) {
   if (!state) return false;
@@ -146,6 +162,7 @@ export function tipActive(tip, state) {
     const visibility = state.turbidity?.visibility_m;
     return (typeof visibility === 'number' && visibility < LOW_VISIBILITY_M) || (state.silt ?? 0) > HEAVY_SILT;
   }
+  if (tip === 'coast') return coasting(state);
   return false;
 }
 
