@@ -358,10 +358,10 @@ def snag(run, pilot, stand, facing):
     # across the anode does not hook on it.
     run.filming = False
     with without_render(page):
-        # Turn onto the west-face track where the vehicle actually is. Returning south
-        # to the old photo position can unbend a tether that already brushed the anode.
-        turn_at = [run.state()['pos'][0], leg_b[1]]
-        crab(run, pilot, turn_at, moved_on, 40, radius=0.6, top=CRUISE, heading=0, lead=LEAD_S, settle=True)
+        # Turn north on the spot; the first leg below side-steps onto the west-face track. Settling onto a point
+        # instead saws north and south beside the anode when a slow host spaces the pilot's decisions out, and
+        # that unbends the tether (as returning south to the photo position does) before the run north.
+        face(run, pilot, 0, done=moved_on)
         # Short legs along the line due south of leg B's photo spot (about 1.6 m outside the west face), so the
         # track does not wander out to sea: the further out the vehicle flies, the less the tether bends round
         # leg C.
