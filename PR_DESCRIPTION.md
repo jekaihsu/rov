@@ -56,7 +56,14 @@ cd .. && python tools/run_checks.py --changed --base HEAD
 cd simulator && ROV_CHROMIUM=/opt/pw-browsers/chromium python tools/run_browser_checks.py browser_cold_open_smoke
 ```
 
-FINAL_RESULT
+```text
+script                   result   seconds  detail
+browser_cold_open_smoke  PASS       191.8
+1/1 passed.
+```
+
+鍵盤版：航段在 t = 29.9 s 開始，在 12.98 m 勾住 `J leg C anode 12m`（北 -3.6），倒退後脫開。
+PlayStation 版：航段在 t = 29.8 s 開始，在 12.95 m 勾住（北 -2.4），倒退後脫開。
 
 13.0 m 版本先前另外跑過兩次，皆 PASS（196.6 s、192.7 s）：兩版都在 13.0–13.07 m 勾住 `J leg C anode 12m` 本體，
 位置在陽極北方約 3–4 m，倒退後脫開。
