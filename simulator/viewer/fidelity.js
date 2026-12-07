@@ -292,13 +292,15 @@ registerFidelityItem({
   defaults: {real: 0, assisted: 2}, exceedsReal: true, exceeds: isAssistOn
 });
 registerFidelityItem({
+  // Assisted (Steam) players start on sport: quicker S-curve start and brake, linear stick. Assist layer only;
+  // the real preset and the vehicle physics are unchanged. Measured in tests/flight_assist_metrics.py.
   id: 'flightProfile', descriptionKey: 'flightProfileHelp', type: 'choice',
   options: [
     {value: 'cine', labelKey: 'profileCine'},
     {value: 'normal', labelKey: 'profileNormal'},
     {value: 'sport', labelKey: 'profileSport'}
   ],
-  defaults: {real: 'normal', assisted: 'normal'}, presetNeutral: true
+  defaults: {real: 'normal', assisted: 'sport'}, presetNeutral: true
 });
 registerFidelityItem({
   // Provisional generic latency from the research report, not a vehicle-specific measurement.

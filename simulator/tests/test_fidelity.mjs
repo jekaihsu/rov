@@ -34,6 +34,7 @@ test('assisted preset enables the assists and marks them as exceeding the real v
   const fidelity = createFidelity({search: '?fidelity=assisted'});
   assert.equal(fidelity.preset, 'assisted');
   assert.equal(fidelity.get('assistLevel'), 2);
+  assert.equal(fidelity.get('flightProfile'), 'sport');
   assert.equal(fidelity.get('videoDelayMs'), 0);
   assert.equal(fidelity.get('gimbal'), true);
   assert.equal(fidelity.get('thirdPerson'), true);
