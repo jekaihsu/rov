@@ -51,14 +51,25 @@ SDK 取得遠端控制或導航模式時輔助本來就停用，行為不變。
 cd simulator
 python -m unittest tests.test_assist_yaw_release tests.test_flight_assist
 # Ran 16 tests ... OK
+python -m unittest tests.test_sensors tests.test_assist_yaw_release tests.test_flight_assist
+# Ran 37 tests ... OK
 python -m unittest discover -s tests
-# 結果見下方
+# 本分支：Ran 652 tests, FAILED (failures=2, errors=11, skipped=8)
+# main 基底（同一台機器、同時執行）：Ran 647 tests, FAILED (failures=2, errors=11, skipped=8)
 cd ..
 python tools/run_checks.py --changed --base HEAD
 # 全部項目 code 0
 ```
 
 （`--changed` 預設的 `origin/main` 在這個工作副本不存在，所以改用 `--base HEAD`。）
+
+完整單元測試：13 項失敗在基底提交上一模一樣，與本變更無關，屬於這台機器的環境問題。包括：
+WebSocket／SDK 連線類測試（setUpClass 與 live 範例）、`test_geom_accel`（numba 加速核心不可用）、
+`test_flow_bundle`、`test_sysid` 匯入失敗。本變更沒有新增任何失敗。
+
+`test_sensors.test_ideal_sensors_match_frozen_engine_bitwise` 會用輔助模式飛行，比對感測層與凍結的
+`tests/legacy_sensor_controller_reference.py`。所以我把同一段偏航放開邏輯照抄進那份凍結參考。比對仍是逐位元，
+沒有放寬；那份參考檔的用途是驗證「理想感測器 = 讀真值」，不是凍結輔助手感。
 
 新測試 `simulator/tests/test_assist_yaw_release.py`：
 
