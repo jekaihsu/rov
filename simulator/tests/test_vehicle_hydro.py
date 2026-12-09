@@ -8,8 +8,10 @@ from qysim.physics import G, Vehicle, momentum_coriolis, q_from_euler, q_to_eule
 from qysim.vehicles import VEHICLE_DEFINITIONS
 
 
-def single_disk(depth=10., speed=0., current=0., command=1.):
+def single_disk(depth=10., speed=0., current=0., command=1., reverse_ratio=None):
     vehicle = Vehicle()
+    if reverse_ratio is not None:
+        vehicle.p.reverse_ratio = reverse_ratio
     vehicle.s.pos[2] = depth
     vehicle.s.vel = speed * vehicle.axes[4]
     vehicle.current_ned = current * vehicle.axes[4]
@@ -95,6 +97,7 @@ class VehicleHydroTests(unittest.TestCase):
         forward = bollard.s.thrust[4]
         self.assertAlmostEqual(bollard.shaft[4], -np.expm1(-.01 / bollard.p.motor_tau))
         self.assertAlmostEqual(single_disk(command=-1.).s.thrust[4], -bollard.p.reverse_ratio * forward)
+        self.assertAlmostEqual(single_disk(command=-1., reverse_ratio=.8).s.thrust[4], -.8 * forward)
         self.assertLess(single_disk(speed=.5).s.thrust[4], forward)
         self.assertAlmostEqual(single_disk(speed=.5, current=.5).s.thrust[4], forward)
         self.assertLess(single_disk(depth=0.).s.thrust[4], forward)
@@ -148,3 +151,45 @@ class VehicleHydroTests(unittest.TestCase):
         self.assertEqual(state["thrust_delivered"], delivered)
         self.assertTrue(any(abs(value) > 0.05 for value in demand))
         self.assertLess(max(abs(value) for value in delivered), max(abs(value) for value in demand))
+
+    def test_wash_is_propeller_thrust_not_delivered_force(self):
+        from qysim.engine import vehicle_world_source
+
+        moving = single_disk(speed=.5)
+        propeller = moving.p.thruster_max * moving.shaft[4] * abs(moving.shaft[4])
+        self.assertLess(moving.s.thrust[4], propeller)
+        self.assertAlmostEqual(moving.efflux_thrust()[4], propeller)
+        dry = single_disk(depth=-1.)
+        self.assertEqual(dry.efflux_thrust()[4], 0.)
+        # A thrust written straight into the state, with no step, is its own wash.
+        written = Vehicle()
+        written.s.thrust[:] = np.arange(6.)
+        np.testing.assert_allclose(written.efflux_thrust(), np.arange(6.))
+
+        class Pilot:
+            vehicle = moving
+            vehicle_id = "rov"
+            rc = type("Rc", (), {"right_switch": 0})()
+
+        jets = vehicle_world_source(Pilot())["jets"]
+        np.testing.assert_allclose([jet[2] for jet in jets], abs(moving.efflux_thrust()))
+
+    def test_station_hold_in_cross_current_holds_the_old_error(self):
+        from qysim.controller import FlightController
+
+        vehicle = Vehicle()
+        vehicle.s.pos[2] = 20
+        vehicle.seabed_depth = 100
+        vehicle.current_ned[1] = .4
+        controller = FlightController(vehicle)
+        controller.depth_hold = 20
+        errors = []
+        for _ in range(1500):
+            motors = controller.update(.01, {}, "A", False, True, 0, assist=2, dvl_valid=True)
+            vehicle.step(.01, motors)
+            errors.append(np.linalg.norm(vehicle.s.pos[:2]))
+        errors = np.asarray(errors)
+        # Before the six-axis model: peak 0.0685 m, RMS 0.0335 m (P0 bench station case).
+        self.assertLess(errors.max(), .0685)
+        self.assertLess(np.sqrt(np.mean(errors ** 2)), .0335)
+        self.assertLess(errors[-1], .01)

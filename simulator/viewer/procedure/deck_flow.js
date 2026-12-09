@@ -51,6 +51,7 @@ export function deckShot(p) {
     return {key: 'thruster', thruster: Math.max(0, index)};
   }
   if (step === 'camera') return {key: 'onboard'};
+  if (step === 'trim') return {key: 'trim'};
   return {key: step};
 }
 
@@ -78,7 +79,13 @@ export function rotorRate(state, index, dt, memory) {
  * (a contract, an exam, the story campaign); ``?predive_defect=<kind|none>`` forces one for authors and tests.
  */
 export function beginFields(query, random = Math.random) {
-  const fields = {flow: 'deck'};
+  const fields = {flow: 'deck', trim: true};
+  const gear = query.get('trim_gear');
+  if (gear) {
+    fields.equipment = gear.split(',').map(function item(part) {
+      return part.trim();
+    }).filter(Boolean);
+  }
   const forced = query.get('predive_defect');
   if (forced) {
     fields.defect = forced;
@@ -119,4 +126,30 @@ export function createEventWatch() {
     seen.clear();
   }
   return {fresh, clear};
+}
+
+function fill(template, values) {
+  return String(template).replace(/\{(\w+)\}/g, function value(_, key) {
+    return String(values[key] ?? '');
+  });
+}
+
+/** Button text for one ballast kit. The pieces are the label; neither kit is marked correct. */
+export function trimChoiceText(choice, strings) {
+  const foam = Number(choice?.foam_l) || 0;
+  const lead = Number(choice?.lead_kg) || 0;
+  if (choice?.id === 'keel' || (foam === 0 && lead === 0)) return strings.keel;
+  if (foam > 0 && lead > 0) return fill(strings.both, {foam, lead});
+  if (foam > 0) return fill(strings.foam, {foam});
+  return fill(strings.lead, {lead});
+}
+
+/**
+ * What the hands-off watch column offers. A bad watch leads with the return to the deck; a level
+ * watch leads with starting the job. ``deck`` and ``start`` are the two actions, not a verdict.
+ */
+export function trimWatchPlan(verdict) {
+  if (!verdict) return {mode: 'watch'};
+  if (verdict === 'ok') return {mode: 'done', primary: 'start', link: 'deck'};
+  return {mode: 'done', primary: 'deck', link: 'start'};
 }

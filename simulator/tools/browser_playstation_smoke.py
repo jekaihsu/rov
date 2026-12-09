@@ -209,6 +209,16 @@ def press_until(page, button, target, limit=16):
     assert focused(page) == target, f'focus stopped at {focused(page)!r}, wanted {target!r}'
 
 
+def press_tab_until(page, button, tab_id, limit=8):
+    """Press a shoulder button until the panel tab with this id is selected; the tab list may grow."""
+    selected = 'id => document.getElementById(id)?.getAttribute("aria-selected") === "true"'
+    for _ in range(limit):
+        if page.evaluate(selected, tab_id):
+            return
+        press(page, button)
+    assert page.evaluate(selected, tab_id), f'{button} never selected {tab_id!r}'
+
+
 def wait_focus(page, target):
     page.wait_for_function('t => (document.activeElement?.id || "") === t', arg=target, timeout=timeout(20000))
 
@@ -250,11 +260,8 @@ def title_to_briefing(page, results):
     press_until(page, DOWN, 'entry-training')
     press(page, CROSS)
     screen(page, 'training')
-    # drills -> scenarios -> collection -> internal tools. The collection tab
-    # sits between scenario training and the internal tools.
-    press(page, R1)
-    press(page, R1)
-    press(page, R1)
+    # Training opens on the drills tab; R1 walks right to the internal-tools tab (past collection).
+    press_tab_until(page, R1, 'training-tab-internal')
     press_until(page, DOWN, 'openInternal')
     press(page, CROSS)
     screen(page, 'internal')
@@ -320,6 +327,8 @@ def walk_checklist(page, results):
                                    arg=before, timeout=timeout(15000))
             steps += 1
         except Exception:
+            print('Checklist waiting', focused(page), procedure_signature(page),
+                  page.locator('#procedurePanel').inner_text(), flush=True)
             # Nothing happened: the focus is on a control with nothing to do; step it with the D-pad.
             press(page, DOWN, hold_ms=120)
     assert page.evaluate('window.__viewer.S.procedure.phase') == 'diving', procedure_signature(page)

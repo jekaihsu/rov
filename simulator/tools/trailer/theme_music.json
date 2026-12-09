@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "duration": 108,
+  "sample_rate": 48000,
+  "loudness": {
+    "integrated_lufs": -23,
+    "true_peak_dbtp": -2,
+    "lra_lu": 20
+  },
+  "recordings": [
+    {
+      "id": "morning",
+      "url": "https://archive.org/download/musopen-dvd/Musopen-DVD.zip/Musopen%20DVD%2FGrieg%20-%20Peer%20Gynt%2FPeer%20Gynt%20Suite%20No.%201%2C%20Op.%2046%20-%20I.%20Morning.mp3",
+      "sha256": "d14bea708905e5eef51549d7565cdcde0db552530dadfc4f43f8e0a118908ea3",
+      "size": 9379028,
+      "title": "Edvard Grieg — Peer Gynt Suite No. 1, Op. 46: I. Morning",
+      "performer": "Czech National Symphony Orchestra (Musopen Kickstarter Project, 2012)",
+      "license": "PDM-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "source_page": "https://archive.org/details/musopen-dvd",
+      "work_page": "https://musopen.org/music/777-peer-gynt-suite-no-1-op-46/",
+      "checked_on": "2026-12-06",
+      "evidence": {
+        "archive_quote": "Public Domain Mark 1.0",
+        "archive_field": "Usage",
+        "recording_page": "https://commons.wikimedia.org/wiki/File:Grieg_-_Peer_Gynt_Suite_No._1,_Op._46_-_I._Morning_Mood_(Musopen_Symphony).flac",
+        "recording_quote": "This work has been released into the public domain by its author, Musopen. This applies worldwide.",
+        "official_project_page": "https://musopen.org/nl/blog/musopen-kickstarter-project-1-complete/"
+      }
+    },
+    {
+      "id": "coriolan",
+      "url": "https://archive.org/download/musopen-dvd/Musopen-DVD.zip/Musopen%20DVD%2FBeethoven%20-%20Coriolan%20Overture%2FCoriolan%20Overture.mp3",
+      "sha256": "c08d620fef2d9a27a292fdb57eaa8fdcf42c412fbbe28170278dee0b2dce978a",
+      "size": 20159767,
+      "title": "Ludwig van Beethoven — Coriolan Overture, Op. 62",
+      "performer": "Czech National Symphony Orchestra (Musopen Kickstarter Project, 2012)",
+      "license": "PDM-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "source_page": "https://archive.org/details/musopen-dvd",
+      "work_page": "https://musopen.org/music/2604-coriolan-overture-op-62/",
+      "checked_on": "2026-12-06",
+      "evidence": {
+        "archive_quote": "Public Domain Mark 1.0",
+        "archive_field": "Usage",
+        "recording_page": "https://commons.wikimedia.org/wiki/File:Beethoven_-_Coriolan_Overture,_Op._62_(Musopen_Symphony).flac",
+        "recording_quote": "This work has been released into the public domain by its author, Musopen. This applies worldwide.",
+        "official_project_page": "https://musopen.org/nl/blog/musopen-kickstarter-project-1-complete/"
+      }
+    },
+    {
+      "id": "egmont",
+      "url": "https://archive.org/download/musopen-dvd/Musopen-DVD.zip/Musopen%20DVD%2FBeethoven%20-%20Egmont%20Overture%20Op.%2084%2FEgmont%20Overture%20Op.%2084.mp3",
+      "sha256": "25947c9390ff028294e2cdd8bd4c4c789e165c1c5428466ad5a89c80b54e7c28",
+      "size": 21847427,
+      "title": "Ludwig van Beethoven — Egmont Overture, Op. 84",
+      "performer": "Czech National Symphony Orchestra (Musopen Kickstarter Project, 2012)",
+      "license": "PDM-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "source_page": "https://archive.org/details/musopen-dvd",
+      "work_page": "https://musopen.org/music/13441",
+      "checked_on": "2026-12-06",
+      "evidence": {
+        "archive_quote": "Public Domain Mark 1.0",
+        "archive_field": "Usage",
+        "recording_page": "https://commons.wikimedia.org/wiki/File:Beethoven_-_Egmont_Overture,_Op._84_(Musopen_Symphony).flac",
+        "recording_quote": "This work has been released into the public domain by its author, Musopen. This applies worldwide.",
+        "official_project_page": "https://musopen.org/nl/blog/musopen-kickstarter-project-1-complete/"
+      }
+    }
+  ],
+  "cues": [
+    {
+      "id": "m01-dawn",
+      "recording_id": "morning",
+      "section": "起",
+      "start": 0,
+      "duration": 30,
+      "source_start": 0,
+      "fade_in": 2,
+      "fade_out": 1.5,
+      "gain_db": 0
+    },
+    {
+      "id": "m02-crisis",
+      "recording_id": "coriolan",
+      "section": "承 30–60 / 高潮 60–86",
+      "start": 30,
+      "duration": 56,
+      "source_start": 0,
+      "fade_in": 0.15,
+      "fade_out": 1.2,
+      "gain_db": 0
+    },
+    {
+      "id": "m03-reconnection",
+      "recording_id": "egmont",
+      "section": "收",
+      "start": 86,
+      "duration": 22,
+      "source_start": 518,
+      "fade_in": 0.8,
+      "fade_out": 4,
+      "gain_db": -4
+    }
+  ]
+}

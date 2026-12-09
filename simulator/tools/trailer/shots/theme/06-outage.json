@@ -1,0 +1,78 @@
+{
+  "format": "rov-trailer-1",
+  "title": "斷聯與停電敘事",
+  "fps": 60,
+  "width": 1920,
+  "height": 1080,
+  "shots": [
+    {
+      "id": "06-outage",
+      "title": "斷聯與停電敘事",
+      "duration": 8,
+      "scenario": "harbor_inspection",
+      "seed": 7,
+      "camera": {
+        "mode": "fixed",
+        "keyframes": [
+          {
+            "t": 0,
+            "position": [
+              26,
+              7,
+              1
+            ],
+            "lookAt": [
+              0,
+              3,
+              42
+            ],
+            "fov": 55
+          },
+          {
+            "t": 8,
+            "position": [
+              26,
+              7,
+              1
+            ],
+            "lookAt": [
+              0,
+              3,
+              42
+            ],
+            "fov": 55
+          }
+        ]
+      },
+      "drive": [
+        {
+          "t": 0,
+          "surge": 0,
+          "sway": 0,
+          "heave": 0,
+          "yaw": 0,
+          "keep_depth": true,
+          "led": 2,
+          "locked": false
+        },
+        {
+          "t": 6,
+          "surge": 0
+        }
+      ],
+      "hud": false,
+      "weather": {
+        "current_kn": 0.15,
+        "visibility_m": 9
+      },
+      "hero_at": 4.4,
+      "cards": {
+        "zh-Hant": "通訊中斷。街區陸續停電。\n劇情示意",
+        "en": "Communications lost. Districts lose power.\nStory illustration",
+        "zh-Hans": "通讯中断。街区陆续停电。\n剧情示意",
+        "ja": "通信断。街区で停電が相次ぐ。\n物語のイメージ"
+      },
+      "notes": "Theme film 044–052s. See docs/design/theme-film/storyboard.md for available-image limits; all numbers are scenario assumptions."
+    }
+  ]
+}

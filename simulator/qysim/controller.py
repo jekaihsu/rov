@@ -17,6 +17,16 @@ import numpy as np
 from .physics import Vehicle, q_conj, q_mul, q_rot, q_from_euler, q_to_euler
 
 ACTIVE = 0.02
+# Assist loops. The velocity PI is per unit effective mass (1/s, 1/s^2); the position hold feeds it a
+# velocity target from the position error (1/s), its integral (1/s^2) and the measured velocity.
+# The hold gains were 0.8 / 0.15 / 0.25 for the old X1 sway and heave added mass (25, 30 kg). With the
+# isotropic 15 kg set the same per-mass velocity loop pushes a smaller force for the same error, so the
+# hold is stiffened and damped to keep the station error in a 0.4 m/s cross current at or below before.
+VELOCITY_KP = 4.0
+VELOCITY_KI = 2.0
+HOLD_KP = 1.2
+HOLD_KI = 0.3
+HOLD_KD = 0.35
 
 # speed fraction, authority/mass acceleration fraction, jerk multiplier,
 # yaw rate fraction, stick exponent. All limits scale with the selected vehicle.
@@ -106,8 +116,8 @@ class FlightController:
                 error[2] = 0
             if not self.limited:
                 self.position_integral = np.clip(self.position_integral + error * dt, -0.5, 0.5)
-            target = q_rot(q_conj(frame), 0.8 * error + 0.15 * self.position_integral)
-            target -= 0.25 * velocity
+            target = q_rot(q_conj(frame), HOLD_KP * error + HOLD_KI * self.position_integral)
+            target -= HOLD_KD * velocity
             target = np.clip(target, -limits, limits)
         # Small speed caps need a faster reference only for high-acceleration
         # profiles. Preserve critical damping as the natural frequency changes.
@@ -125,7 +135,7 @@ class FlightController:
         # Normalized gains derived from effective mass and independent axis authority.
         drag = np.asarray(v.p.linear_drag[:3]) * self.velocity_target
         drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
-        newtons = v.M * (4.0 * error + 2.0 * self.velocity_integral) + drag
+        newtons = v.M * (VELOCITY_KP * error + VELOCITY_KI * self.velocity_integral) + drag
         if keep_depth:
             # Depth is controlled in world coordinates even in S mode.
             world_force = q_rot(frame, newtons)

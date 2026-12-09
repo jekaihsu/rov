@@ -34,6 +34,7 @@ const STRINGS = localize('play.results_model', {
   contract: '委託完成',
   medals: { gold: '金牌', silver: '銀牌', bronze: '銅牌', none: '無獎章' },
   rewards: {
+    wind_grade1: 'YX 一級駕駛員執照',
     first_dive: '首次下潛徽章',
     harbor_badge: '港灣巡檢徽章',
     hull_badge: '船殼巡檢徽章',
@@ -210,7 +211,9 @@ export function chapterOutcome({ campaign, start = {}, overloads = 0 }) {
   const tether = broken ? scoring.brokenPoints : Math.min(scoring.overloadCap, overloads * scoring.overloadPoints);
   const photoRun = result.photos_required > 0;
   const objectives = photoRun ? Math.round(100 * result.photos_accepted / result.photos_required) : 100;
-  const value = Math.max(0, objectives - contacts - tether);
+  const custom = campaign.instructor;
+  const success = custom?.passed ?? true;
+  const value = custom?.score ?? Math.max(0, objectives - contacts - tether);
   const rewards = (campaign.rewards || []).filter(function earned(id) {
     return !(start.rewards || []).includes(id);
   }).map(rewardLabel);
@@ -219,7 +222,9 @@ export function chapterOutcome({ campaign, start = {}, overloads = 0 }) {
   // (Space during failsafe unlock would otherwise start the next story chapter).
   const drill = chapter.category === 'incident';
   const course = chapter.category === 'course';
-  const nextId = (drill || course) ? null : campaign.next_story;
+  const seasonEnd = chapterId === 'wind_return';
+  const signed = result.outcome !== 'aborted';
+  const nextId = (drill || course || seasonEnd) ? null : campaign.next_story;
   const next = (campaign.chapters || []).find(function byId(entry) {
     return entry.id === nextId;
   }) || null;
@@ -229,15 +234,19 @@ export function chapterOutcome({ campaign, start = {}, overloads = 0 }) {
   return {
     kind: drill ? 'drill' : 'chapter',
     id: chapterId,
+    instructorCourse: !!custom,
     recordKey: `chapter:${chapterId}`,
     title: chapter.title || chapterId,
-    success: true,
-    reason: '',
+    success: signed && success,
+    reason: !signed && broken ? STRINGS.tetherBroken : '',
     score: value,
-    medal: medalFor(value, true),
+    medal: medalFor(value, signed && success),
     elapsed: result.elapsed || 0,
     limit: null,
-    rows: [
+    rows: custom ? [
+      {id:'objectives', label:STRINGS.rows.objectives, detail:value + '%', points:value},
+      {id:'time', label:STRINGS.rows.time, detail:formatTime(result.elapsed), points:null},
+    ] : [
       { id: 'objectives', label: STRINGS.rows.objectives,
         detail: photoRun ? `${result.photos_accepted}/${result.photos_required}` : '✓', points: objectives },
       { id: 'time', label: STRINGS.rows.time, detail: formatTime(result.elapsed), points: null },
@@ -307,6 +316,7 @@ export function createOutcomeWatcher() {
   let primed = false;
   let scoreEnded = false;
   let campaignStatus = '';
+  let localResult = null;
   let seenContracts = new Set();
   let chapterStart = null;
   let overloads = 0;
@@ -344,6 +354,19 @@ export function createOutcomeWatcher() {
   }
   function observe(state, world) {
     if (!state) return null;
+    const campaign = state.campaign;
+    // A short instructor beat can finish while the selected site's assets are still loading.
+    // Its room-owned result persists, so the first completed snapshot can also open the scorecard.
+    if (campaign?.instructor && campaign.status === 'completed') {
+      const resultKey = [campaign.chapter, campaign.results?.length].join('/');
+      if (localResult !== resultKey) {
+        localResult = resultKey;
+        campaignStatus = 'completed';
+        return chapterOutcome({campaign, start:chapterStart || {}, overloads});
+      }
+    } else {
+      localResult = null;
+    }
     const key = `${world?.scenario?.key}:${world?.scenario?.seed}`;
     if (!primed || key !== scene) {
       // A new scene starts a new scorer; whatever it reports on its first frame is not a finished run.

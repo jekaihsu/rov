@@ -20,6 +20,7 @@ import { pilotReadings, showsTruth, formatKnots } from './hud/sensor_view.js';
 import {installTetherReel} from './tether_reel.js';
 import {thrusterLabel} from './hud/thruster_names.js';
 import {installStartPresentation} from './start_presentation.js';
+import {installSpawnHold, installSpawnLoadPause, primeSpawnHold} from './spawn_hold.js';
 import {objectiveFade, objectiveNearFade} from './hud/objective_fade.js';
 import {installFlightFeedback} from './story/flight_feedback.js';
 import {installPhotoFeedback} from './hud/photo_feedback.js';
@@ -37,7 +38,7 @@ import { DeployIntro } from './deploy_intro.js';
 import { SpoolStation } from './spool_station.js';
 import { placeSceneModel } from './scene_models.js';
 import { Cable } from './cable.js';
-import { Environment } from './environment.js';
+import { buildDiveEnvironment, createFallbackSeabed } from './environment.js';
 import {updatePenNet} from './aquaculture.js';
 import { buildStructures, structureDetail } from './structures.js';
 import { obstacleDistance } from './structure_sdf.js';
@@ -48,9 +49,10 @@ import { Fleet } from './fleet.js';
 import { installCockpit } from './cockpit.js';
 import { applyVehicleSticker } from './vehicle_stickers.js';
 import { installSurfacePaint } from './surface_paint.js';
-import {updateRenderQuality,renderQualityInfo,canvasAntialias} from './render_quality.js';
+import {updateRenderQuality, renderQualityInfo, canvasAntialias} from './render_quality.js';
 import {installFreeDive} from './free_dive.js';
-import {installPrologue, prologueControlsBlocked} from './story/prologue.js';
+import {installDirectedWatches} from './story/wind_watch.js';
+import {prologueControlsBlocked} from './story/prologue.js';
 import {installCampaign} from './story/campaign.js';
 import {installColdOpen} from './story/cold_open.js';
 import {installTrainingSession} from './training/session.js';
@@ -66,10 +68,13 @@ import { installUnderwaterPipeline } from './fx/pipeline.js';
 import { applyUnderwaterLighting } from './underwater_lighting.js';
 import { SiltRenderer } from './fx/silt.js';
 import { createDaylight } from './fx/daylight.js';
-import { readReplay } from './replay_store.js';
+import { guardPlayback, replayFailure } from './replay_guard.js';
+import { installPhotoMode } from './photo_mode.js';
+import { readReplay, validateReplay } from './replay_store.js';
 import { installDebrief } from './debrief/install.js';
 import {storedControlLayout, rememberControlLayout} from './control_layout.js';
 import { openRcLink, createRcPump } from './input/rc_link.js';
+import { rcResendLive } from './input/rc_scheduler.js';
 import { createLinkInbox } from './input/link_inbox.js';
 import {installPauseMenu, pauseMenuOpen} from './menu/pause.js';
 import {installFeedbackReport, feedbackOpen} from './feedback/index.js';
@@ -88,6 +93,9 @@ import { createWorldLabels } from './hud/world_labels.js';
 import { elementSize } from './hud/canvas.js';
 import { cssVariable } from './hud/css_variables.js';
 import { createShaderWarmup } from './shader_warmup.js';
+import { createWorldBuildQueue } from './world_build_queue.js';
+import { installCableTubeGate } from './cable_quality.js';
+import { isIdleCover } from './idle_cover.js';
 import { installTrailerRecording } from './trailer/recording.js';
 
 const $ = (id) => document.getElementById(id);
@@ -126,15 +134,7 @@ const daylightRig = createDaylight(scene);   // sun, sky light, sky and sea abov
 // structures are dim blue shapes and the ROV's lights make the difference
 function daylight(depth) { return 0.1 + 0.9 * Math.exp(-Math.max(0, depth) / 10); }
 
-// seabed + grid
-const seabed = new THREE.Group(); scene.add(seabed);
-{
-  const g = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ color: 0x4a4636, roughness: 1 }));
-  g.rotation.x = -Math.PI / 2; seabed.add(g); seabed.userData.plane = g;
-  const grid = new THREE.GridHelper(200, 100, 0x6a7a66, 0x39443a); grid.position.y = 0.02; seabed.add(grid);
-  const big = new THREE.GridHelper(800, 40, 0x7d8a70, 0x7d8a70); big.position.y = 0.03; seabed.add(big);
-}
-seabed.position.y = -30;
+const seabed = createFallbackSeabed(scene);
 // sea surface
 const surface = new THREE.Mesh(new THREE.PlaneGeometry(800, 800),
   new THREE.MeshBasicMaterial({ color: 0x6fc3d8, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
@@ -247,7 +247,8 @@ const objG = new THREE.Group(); scene.add(objG);
 let objMarkers = [];
 let structureSet = null;                // structures.js: detailed meshes drawn inside the collision shapes
 
-const spoolStation = new SpoolStation(scene, () => loadIntroAssets());
+const spoolStation = new SpoolStation(scene, () => loadIntroAssets(), renderer);
+const worldQueue = createWorldBuildQueue({budgetMs: 8});
 let env = null;
 function buildWorld() {
   surfacePaint.update(null);
@@ -256,13 +257,11 @@ function buildWorld() {
   worldG.clear(); obstacleMeshes.clear();
   if (env) env.dispose();
   const detail = structureDetail(renderer);
-  env = params.has('noenv') ? null : new Environment(scene, W, {detail});
-  seabed.userData.plane.visible = !env;                         // the environment brings its own sand
-  seabed.userData.plane.userData.paintable=true;
-  seabed.position.y = -W.seabed_depth;
+  env = buildDiveEnvironment(scene, W, detail, seabed, worldQueue, params.has('noenv'));
   structureSet?.dispose();
   structureSet = buildStructures(W, {detail});
   worldG.add(structureSet.group);
+  scene.userData.armourRocks = structureSet.rocks;
   for (const [name, entry] of structureSet.entries) obstacleMeshes.set(name, entry);
   for (const ob of W.obstacles || []) if (ob.type === 'model') placeSceneModel(ob, worldG, P, detail);
   spoolStation.build(W, startPresentation?.introStart(W, S?.pos || [0, 0, 3]) || W.start_pos || [0, 0, 3]);
@@ -321,8 +320,9 @@ brokenLine.frustumCulled = false; brokenLine.visible = false; scene.add(brokenLi
 const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: 0 });
 const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
 let tetherTarget = [], tetherDisp = [], tetherInfo = null;
-const cable = new Cable(tubeMat, { radius: .0065, segments: 240, radial: 8, colors: true });
+const cable = new Cable(tubeMat, {fadeNearCamera: true});
 scene.add(cable.mesh);
+const cableTube = installCableTubeGate(cable, renderer);
 const contactMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff4757 }), 256);
 contactMesh.count = 0; contactMesh.frustumCulled = false; scene.add(contactMesh);
 const wrapG = new THREE.Group(); scene.add(wrapG);
@@ -464,7 +464,7 @@ const vision = installVision({send,canvas:renderer.domElement,getContext:()=>({r
 let photoFeedback=null;
 const photoClient=installExpeditionClient({send,getState:()=>S,getWorld:()=>W,getSession:()=>session,readOnly:!!REPLAY,
   freeDive: () => freeDive,
-  onShutter:()=>{photoFeedback?.shutter();careerDive.photo();},
+  onShutter:()=>{results.photo(S?.t);photoFeedback?.shutter();careerDive.photo();},
   notify:text=>{cockpit.message({message:text});expeditionPanel.notify(text);},
   capture:()=>new Promise((resolve,reject)=>{
     vision.assertPhoto();
@@ -477,14 +477,17 @@ const photoClient=installExpeditionClient({send,getState:()=>S,getWorld:()=>W,ge
     renderer.domElement.toBlob(blob=>resolve({blob,evidence,view}),'image/png');
     restoreCamera();
   })});
-const cockpit = installCockpit({send,getState:()=>S,getWorld:()=>W,getSession:()=>session,wsUrl:WS_URL,canvas:renderer.domElement,renderer,capturePhoto:callback=>{renderer.render(scene,camera);renderer.domElement.toBlob(callback);},takePhoto:options=>photoClient.takePhoto(options),openCollection:()=>collectionPanel.open(),rememberVehicle:!REPLAY,readOnly:!!REPLAY});
+const cockpit = installCockpit({send,getState:()=>S,getWorld:()=>W,getSession:()=>session,wsUrl:WS_URL,canvas:renderer.domElement,renderer,capturePhoto:callback=>{renderer.render(scene,camera);renderer.domElement.toBlob(callback);},takePhoto:options=>photoClient.takePhoto(options),openCollection:()=>collectionPanel.open(),archive:()=>results.archive(),rememberVehicle:!REPLAY,readOnly:!!REPLAY});
 const surfacePaint=installSurfacePaint({THREE,scene,camera,renderer,getState:()=>S,getTargets:()=>[worldG,seabed,...(env?[env.group]:[])],send,readOnly:!!REPLAY});
 const rotorSpin = [];
 const procedurePanel = installProcedure({send, readOnly: !!REPLAY,
   deck: {getIntro: () => intro, rov: rovG, getRotors: () => rotorOf}});
 const campaignPanel = installCampaign({send, readOnly: !!REPLAY});
 const trainingSession = installTrainingSession({
+  THREE, scene,
+  openDiveReport: title => results.reviewFlight(title),
   getState: () => S,
+  location: REPLAY ? {search:""} : location,
   student: new URLSearchParams(location.search).get('name') || '',
 });
 const chapterCards = installChapterCards({readOnly: !!REPLAY});
@@ -492,6 +495,7 @@ const missionPanel=installMissionPanel({send,getState:()=>S,readOnly:!!REPLAY});
 const expeditionPanel=installExpeditionPanel({send,getSession:()=>session,takePhoto:()=>photoClient.takePhoto(),openCollection:()=>collectionPanel.open(),setOnboard:()=>setCam('onboard'),readOnly:!!REPLAY});
 const pilotGuide=installPilotGuide({getState:()=>S,getWorld:()=>W,readOnly:!!REPLAY});
 let startPresentation=null;
+let spawnHold=null;
 installDisplayPrefs();
 const skipFrame = createFrameGate();
 const careerDive = installCareerDive({send, getWorld: () => W, getCamMode: () => camMode, readOnly: !!REPLAY,
@@ -499,7 +503,7 @@ const careerDive = installCareerDive({send, getWorld: () => W, getCamMode: () =>
 const objectiveCard = installObjectiveCard({send, getSession: () => session, readOnly: !!REPLAY, career: careerDive});
 const results = installResults({send, getState: () => S, getWorld: () => W, getSession: () => session,
   readOnly: !!REPLAY, onContracts: () => objectiveCard.showContracts(), onVisible: open => music.showResults(open),
-  career: careerDive});
+  career: careerDive, training: trainingSession});
 const achievements = installAchievements({readOnly: !!REPLAY});
 const steamPresence = installSteamPresence({
   getState: () => S,
@@ -527,7 +531,7 @@ const linkInbox = createLinkInbox({
   },
 });
 function connect() {
-  if (REPLAY) { startReplay(REPLAY); return; }
+  if (REPLAY) { startReplay(REPLAY).catch(replayFailure); return; }
   if (retryTimer != null) { clearTimeout(retryTimer); retryTimer = null; }
   // Drop any previous link before opening another (reconnect storms after a server restart).
   if (ws) {
@@ -575,6 +579,8 @@ function onWorld(m) {
   const firstOrNew = !W || W.scenario?.key !== m.scenario?.key || W.scenario?.seed !== m.scenario?.seed;
   W = m;
   loadModel(m.vehicle);
+  primeSpawnHold({rc, world: m, readOnly: !!REPLAY, generation: S?.controller?.generation,
+    offer: generation => rcPump.offer(rcMessage(), {live: !!wsOpen, generation})});
   buildWorld();
   missionSignature='';
   $('scnName').textContent = m.scenario?.name || '—';
@@ -603,7 +609,7 @@ function onState(m) {
   campaignPanel.update(m);
   trainingSession.update(m);
   coldOpen.update(m, W);
-  if (!REPLAY) prologue.update(m);
+  if (!REPLAY) watches.update(m);
   chapterCards.update(m);
   expeditionPanel.update(m);photoClient.update(m);
   pilotGuide.update(m);
@@ -620,6 +626,7 @@ function onState(m) {
     rc.rc_lock = m.rc.rc_lock; rc.keep_depth = m.rc.keep_depth; rc.left_switch = m.rc.left_switch; rc.right_switch = m.rc.right_switch;
     needResync = false;
   }
+  spawnHold?.update(m, W);
   setConn('run', rep ? '回放 · 錄製的訓練飛行' : m.paused ? '已連線 · 暫停' : '已連線');
   if (W) connectionNotice.connected();
   target.pos = P(m.pos, target.pos); Q(m.q, target.q);
@@ -670,7 +677,13 @@ function checkEvents(evs) {
 
 /* ═════════════════════════ input → RC ═════════════════════════ */
 const CH = ['left_ud', 'left_lr', 'right_ud', 'right_lr', 'left_wave', 'right_wave'];
-const input = installInput({blocked: () => freeDive?.blocked || prologueControlsBlocked(S) || collectionOpen || pauseMenuOpen()
+const studio = installPhotoMode({scene, camera, renderer, vehicle: rovG, world: () => W,
+  obstacles: () => [...(structureSet?.raycastMeshes() || []), ...(env ? [env.group] : [])],
+  onPhoto: () => results.photo(S?.t),
+  aids: () => [guide, objG, routeLine, navTarget, curArrow, topMark],
+  pad: () => input.padSnapshot(), model: () => activeModel?.model || placeholder,
+  resume: () => pauseMenu.releasePause()});
+const input = installInput({blocked: () => studio.active || freeDive?.blocked || prologueControlsBlocked(S) || collectionOpen || pauseMenuOpen()
     || resultsOpen() || feedbackOpen(),
   camera: () => cameraRig.cycle(), tick: () => inputTick(),
   preferred: () => preferredPad, gain: () => +$('kbGain').value,
@@ -678,9 +691,19 @@ const input = installInput({blocked: () => freeDive?.blocked || prologueControls
   arm: () => { $('armMode').click(); }});
 const {rc, hold, keys, touch, out, toggleLock, toggleDepth, cycleMode, cycleLed} = input;
 startPresentation = installStartPresentation({send, rc, readOnly: !!REPLAY});
+spawnHold = installSpawnHold({rc, readOnly: !!REPLAY});
+installSpawnLoadPause({
+  send, readOnly: !!REPLAY,
+  holdsLaunch: () => !!(W?.scenario?.start_depth_hold && (S == null || S.t < 20)),
+  alreadyPaused: () => !!S?.paused,
+  onResumed: () => primeSpawnHold({
+    rc, world: W, readOnly: !!REPLAY, generation: S?.controller?.generation,
+    offer: generation => rcPump.offer(rcMessage(), {live: !!wsOpen, generation}),
+  }),
+});
 const onboarding = installOnboarding({input, readOnly: !!REPLAY});
-const pauseMenu = installPauseMenu({input, send, state: () => S, replay: !!REPLAY, tutorial: onboarding,
-  extraActions: () => [...(freeDive?.pauseActions() ?? procedurePanel.pauseActions()), ...careerDive.pauseActions()]});
+const pauseMenu = installPauseMenu({input, send, state: () => S, replay: !!REPLAY, tutorial: onboarding, studio,
+  extraActions: () => [...(freeDive?.pauseActions() ?? procedurePanel.pauseActions()), ...careerDive.pauseActions(), ...results.pauseActions()]});
 installFeedbackReport({
   input,
   getState: () => S,
@@ -722,7 +745,8 @@ function inputTick() {
   if (rep && S?.rc) for (const c of CH) out[c] = clamp(((S.rc[c] ?? 1500) - 1500) / 500, -1, 1);   // replay: recorded sticks
   const msg = rcMessage();
   // Replay must not send RC or keep the worker repeating a packet (AGENTS.md input heartbeat).
-  const live = !REPLAY && !document.hidden && !!session && !needResync;
+  const live = rcResendLive({
+    replay: REPLAY, photoMode: studio.active, hidden: document.hidden, session: !!session, needResync, collectionOpen});
   rcPump.offer(msg, { live, generation: S?.controller?.generation });
   $('padInfo').textContent = S?.controller
     ? (S.controller.connected ? 'Q-iRC USB 已連接 · 搖桿、波輪、模式、燈光與功能鍵可用' : S.controller.reason)
@@ -1003,7 +1027,7 @@ function updateUI() {
   const bn = $('banner');
   if (sc.failed) { bn.className = 'banner fail'; bn.innerHTML = `任務失敗<small>${esc(sc.failed)}</small>`; bn.hidden = false; }
   else if (t.broken) { bn.className = 'banner fail'; bn.innerHTML = '纜線斷裂<small>ROV 失去連線，請重置情境</small>'; bn.hidden = false; }
-  else if (sc.finished) { bn.className = 'banner win'; bn.innerHTML = `任務完成 · ${sc.score} 分<small>用時 ${fmtT(sc.elapsed)}，扣分 ${sc.penalty_total || 0}</small>`; bn.hidden = false; }
+  else if (sc.finished && objs.length) { bn.className = 'banner win'; bn.innerHTML = `任務完成 · ${sc.score} 分<small>用時 ${fmtT(sc.elapsed)}，扣分 ${sc.penalty_total || 0}</small>`; bn.hidden = false; }
   else if (t.warn) { bn.className = 'banner warn'; bn.innerHTML = `纜線張力 ${Math.round(t.tension_max || 0)} N<small>減少拉扯、檢查纏繞</small>`; bn.hidden = false; }
   else bn.hidden = true;
   drawProfile();
@@ -1048,6 +1072,8 @@ function renderTether(dt) {
   for (let i = 0; i < n; i++) { lp[i * 3] = tetherDisp[i].x; lp[i * 3 + 1] = tetherDisp[i].y; lp[i * 3 + 2] = tetherDisp[i].z; }
   tetherLine.geometry.attributes.position.needsUpdate = true;
   if (t.broken) { cable.hide(); return; }
+  // Thick tube rebuild is the expensive part; the thin polyline above stays every frame for snag readability.
+  if (!cableTube.shouldRebuild(performance.now())) return;
   cable.update(tetherDisp, (s, out) => cableTensionColor(t, s, tetherDisp, out));
 }
 
@@ -1132,8 +1158,8 @@ function setReplayTime(t, {pause} = {}) {
 }
 async function startReplay(url) {
   setConn('wait', '載入回放…'); connectionNotice.connected();
-  let data;
-  try { data = url.startsWith('local:')?await readReplay(url.slice(6)):await (await fetch(url)).json(); } catch (e) { setConn('stop', '回放檔載入失敗');cockpit.message({message:e.message}); return; }
+  const source = url.startsWith('local:') ? await readReplay(url.slice(6)) : await (await fetch(url)).json();
+  const data = validateReplay(source);
   rep = { data, ci: 0, t: 0, playing: true, speed: 1, endHold: 0 };
   document.body.classList.add('replaying');
   data.clips.forEach(prepClip);
@@ -1250,23 +1276,32 @@ const audio = installAudio({
 installAudioSettings(audio, document.querySelector('.rack.left'));
 const music = installMusic({engine: audio});
 installVoice({engine: audio, music});
-const prologue = installPrologue({input, send, camera, scene, rovG, setCam, music});
-const coldOpen = installColdOpen({input, setCam, camera, rovG, hidden: [objG, guide, curArrow, wrapG, contactMesh],
-  music, readOnly: !!REPLAY, plain: () => structureSet?.highlight(new Set())});
+const surveyView = {hidden: [objG, guide, curArrow, wrapG, contactMesh],
+  plain: () => structureSet?.highlight(new Set())};
+const watches = installDirectedWatches({input, send, camera, scene, rovG, setCam, music, ...surveyView});
+const coldOpen = installColdOpen({input, setCam, camera, rovG, music, readOnly: !!REPLAY, ...surveyView});
 const freeDive = installFreeDive({params, rc, camera, rovG, setCam, radio: procedurePanel.radio, readOnly: !!REPLAY});
 const flightFeedback = installFlightFeedback({canvas: renderer.domElement, radio: procedurePanel.radio,
   onboard: () => camMode === 'onboard'});
 photoFeedback = installPhotoFeedback({viewport: vp, audio, haptics: input.haptics});
-const shaderWarmup = createShaderWarmup({renderer, scene, camera});
+const shaderWarmup = createShaderWarmup({renderer, scene, camera, getLamps: () => leds, getEnvironment: () => env});
+const _topMarkLift = new THREE.Vector3(0, .6, 0);
+const _curArrowLift = new THREE.Vector3(0, .55, 0);
 let last = performance.now(), fpsN = 0, fpsT = 0, fps = 0;
-function frame(now) {
+const frame = REPLAY ? guardPlayback(renderFrame) : renderFrame;
+function renderFrame(now) {
   linkInbox.flush();
+  worldQueue.update(now);
   if (!CAPTURE && skipFrame(now)) {
     requestAnimationFrame(frame);
     return;
   }
   const frameSeconds=Math.max(0,(now-last)/1000);
   const dt = Math.min(.25, frameSeconds); last = now;
+  if (studio.frame(dt)) {
+    requestAnimationFrame(frame);
+    return;
+  }
   updateRenderQuality(renderer,frameSeconds,{suspended:CAPTURE||!!cockpit.recording||introActive()});
   // pose (smoothed toward latest state)
   replayTick(dt);
@@ -1293,7 +1328,7 @@ function frame(now) {
   const camDepth = clamp(-camera.position.y, 0, 60);
   installUnderwaterPipeline(renderer, { surface });
   applyUnderwaterLighting(scene, S, renderer);
-  shaderWarmup.update(now);
+  shaderWarmup.update(now, {idleCover: isIdleCover({coldOpen})});
   fleet.update(dt);
   _wc.copy(waterSurf).lerp(waterDeep, 1 - Math.exp(-camDepth / 13));
   siltFx.update({camera, state: S, world: W, waterColour: _wc, real: $('optFog').checked && camMode !== 'top',
@@ -1308,11 +1343,11 @@ function frame(now) {
   topMark.visible = camMode === 'top';
   if (topMark.visible) {
     _f.set(0, 0, 1).applyQuaternion(rovG.quaternion);
-    topMark.position.copy(rovG.position).add(new THREE.Vector3(0, .6, 0));
+    topMark.position.copy(rovG.position).add(_topMarkLift);
     topMark.rotation.set(-Math.PI / 2, 0, Math.atan2(-_f.x, -_f.z), 'XYZ');
     topMark.scale.setScalar(cameraRig.topH / 22);
   }
-  curArrow.position.copy(rovG.position).add(new THREE.Vector3(0, .55, 0));
+  curArrow.position.copy(rovG.position).add(_curArrowLift);
   // objectives + guide line
   const cur = updateObjectives(now / 1000);
   const gp = guide.geometry.attributes.position.array;
@@ -1330,7 +1365,7 @@ function frame(now) {
   if (displayed && !freeDive) flightFeedback.update(displayed, W,
     !!(rep || introActive() || pauseMenuOpen() || collectionOpen || resultsOpen()));
   coldOpen.frame(dt);
-  prologue.frame();
+  watches.frame();
   freeDive?.frame(now, W, S, env);
   cameraLook.update();
   if (!window.__skipRender && !coldOpen.coversCamera) renderer.render(scene, camera);

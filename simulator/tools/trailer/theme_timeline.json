@@ -1,0 +1,259 @@
+{
+  "format": "rov-theme-1",
+  "duration": 108,
+  "shots": [
+    {
+      "id": "01-harbor-dawn",
+      "start": 0,
+      "duration": 10,
+      "storyboard": "shots/theme/01-harbor-dawn.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 10,
+          "text": {
+            "zh-Hant": "霧汀邦・青嶼港｜早班出港",
+            "en": "Wuting · Qingyu Port | Morning departure",
+            "zh-Hans": "雾汀邦・青屿港｜早班出港",
+            "ja": "ウーティン邦・セイショ港｜朝の出港"
+          }
+        }
+      ],
+      "social": {
+        "start": 2,
+        "duration": 3,
+        "crop_x": 0.7
+      }
+    },
+    {
+      "id": "02-piles",
+      "start": 10,
+      "duration": 8,
+      "storyboard": "shots/theme/02-piles.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 8,
+          "text": {
+            "zh-Hant": "每一張影像，都是交班的依據。",
+            "en": "Every image informs the next shift.",
+            "zh-Hans": "每一张影像，都是交班的依据。",
+            "ja": "一枚の記録を、次の班へ。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "03-pen",
+      "start": 18,
+      "duration": 8,
+      "storyboard": "shots/theme/03-pen.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 8,
+          "text": {
+            "zh-Hant": "折帆灣｜例行巡檢",
+            "en": "Zhefan Bay | Routine inspection",
+            "zh-Hans": "折帆湾｜例行巡检",
+            "ja": "折帆湾｜定期点検"
+          }
+        }
+      ],
+      "social": {
+        "start": 2,
+        "duration": 3,
+        "crop_x": 0.65
+      }
+    },
+    {
+      "id": "04-wreck",
+      "start": 26,
+      "duration": 8,
+      "storyboard": "shots/theme/04-wreck.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 8,
+          "text": {
+            "zh-Hant": "留下可辨認的範圍。",
+            "en": "Record what can be seen.",
+            "zh-Hans": "留下可辨认的范围。",
+            "ja": "見えた範囲を、記録する。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "05-news",
+      "start": 34,
+      "duration": 10,
+      "storyboard": "shots/theme/05-news.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 10,
+          "text": {
+            "zh-Hant": "汐頁台｜礫環海峽情勢升高\n序岬國入侵霧汀邦，攻擊海底通訊電纜。",
+            "en": "Xiye TV | Tensions in the Lihuan Strait\nSekava invades Wuting and attacks undersea communications cables.",
+            "zh-Hans": "汐页台｜砾环海峡情势升高\n序岬国入侵雾汀邦，攻击海底通讯电缆。",
+            "ja": "汐頁台｜礫環海峡の緊張高まる\nセカヴァ国がウーティン邦へ侵攻、海底通信ケーブルを攻撃。"
+          }
+        }
+      ],
+      "social": {
+        "start": 0,
+        "duration": 4,
+        "crop_x": 0.5
+      },
+      "overlay": "fictional-map"
+    },
+    {
+      "id": "06-outage",
+      "start": 44,
+      "duration": 8,
+      "storyboard": "shots/theme/06-outage.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 8,
+          "text": {
+            "zh-Hant": "通訊中斷。街區陸續停電。\n劇情示意",
+            "en": "Communications lost. Districts lose power.\nStory illustration",
+            "zh-Hans": "通讯中断。街区陆续停电。\n剧情示意",
+            "ja": "通信断。街区で停電が相次ぐ。\n物語のイメージ"
+          }
+        }
+      ]
+    },
+    {
+      "id": "07-search",
+      "start": 52,
+      "duration": 10,
+      "storyboard": "shots/theme/07-search.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 10,
+          "text": {
+            "zh-Hant": "回查九月原片｜礫環海峽\n記錄可見範圍",
+            "en": "Reviewing September footage | Lihuan Strait\nDocument the visible area",
+            "zh-Hans": "回查九月原片｜砾环海峡\n记录可见范围",
+            "ja": "九月の記録を再確認｜礫環海峡\n見える範囲を記録"
+          }
+        }
+      ],
+      "social": {
+        "start": 2,
+        "duration": 3,
+        "crop_x": 0.5
+      }
+    },
+    {
+      "id": "08-evidence",
+      "start": 62,
+      "duration": 8,
+      "storyboard": "shots/theme/08-evidence.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 8,
+          "text": {
+            "zh-Hant": "工單記述｜回收段確認船錨拖斷\n背景為巡檢示意",
+            "en": "Case notes | Recovered section confirms anchor damage\nInspection imagery illustrates the story",
+            "zh-Hans": "工单记述｜回收段确认船锚拖断\n背景为巡检示意",
+            "ja": "作業記録｜回収部から錨による破断を確認\n背景は点検のイメージ"
+          }
+        }
+      ]
+    },
+    {
+      "id": "09-flashback",
+      "start": 70,
+      "duration": 16,
+      "storyboard": "shots/theme/09-flashback.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 16,
+          "text": {
+            "zh-Hant": "回想｜八月二十八日・風場 C 腿\n這是自己的臍帶纜。",
+            "en": "Recollection | August 28 · Wind farm, leg C\nThis is our own tether.",
+            "zh-Hans": "回想｜八月二十八日・风场 C 腿\n这是自己的脐带缆。",
+            "ja": "回想｜八月二十八日・風場 C 脚\nこれは機体のテザー。"
+          }
+        }
+      ],
+      "social": {
+        "start": 5,
+        "duration": 7,
+        "crop_x": 0.5
+      }
+    },
+    {
+      "id": "10-reinspection",
+      "start": 86,
+      "duration": 8,
+      "storyboard": "shots/theme/10-reinspection.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 8,
+          "text": {
+            "zh-Hant": "十月｜修纜班完成接續\n落底複查後，岸端另做測試。",
+            "en": "October | Repair crew completes the splice\nSeabed inspection, then separate shore tests.",
+            "zh-Hans": "十月｜修缆班完成接续\n落底复查后，岸端另做测试。",
+            "ja": "十月｜修理班が接続を完了\n着底後の目視確認と、陸上での試験。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "11-call",
+      "start": 94,
+      "duration": 8,
+      "storyboard": "shots/theme/11-call.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 8,
+          "text": {
+            "zh-Hant": "診所接了。\n第一盞燈，亮回來。",
+            "en": "The clinic answers.\nThe first light returns.",
+            "zh-Hans": "诊所接了。\n第一盏灯，亮回来。",
+            "ja": "診療所につながった。\n最初の灯りが戻る。"
+          }
+        }
+      ],
+      "social": {
+        "start": 1,
+        "duration": 4,
+        "crop_x": 0.5
+      }
+    },
+    {
+      "id": "12-title",
+      "start": 102,
+      "duration": 6,
+      "storyboard": "shots/theme/12-title.json",
+      "cards": [
+        {
+          "start": 0,
+          "end": 6,
+          "text": {
+            "zh-Hant": "ROV Solution",
+            "en": "ROV Solution",
+            "zh-Hans": "ROV Solution",
+            "ja": "ROV Solution"
+          },
+          "style": "title"
+        }
+      ],
+      "social": {
+        "start": 0,
+        "duration": 6,
+        "crop_x": 0.5
+      }
+    }
+  ]
+}

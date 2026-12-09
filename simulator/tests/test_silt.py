@@ -280,10 +280,7 @@ class IncidentSiltTests(unittest.TestCase):
         self.assertEqual(sim.scenario.visibility_m, 3)
         self.assertEqual(sim.world.silt_field.seabed_type, "fluff")
         sim, worst = self.fly("left_wave", 1900, 1.0)
-        # Heave drag is fitted to installed thrust and heave added mass is 15 kg,
-        # so the camera climbs out of the fluff a little sooner. Visibility still
-        # collapses from the 3 m water; the old 0.30 m bound was the previous fit.
-        self.assertLess(worst, 0.35)
+        self.assertLess(worst, 0.3)
         self.assertGreater(sim.world.silt_field.emitted, 0.05)
 
 
