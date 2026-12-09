@@ -23,7 +23,7 @@ def main():
         wait_ready(page)
         original = page.evaluate(SNAPSHOT)
         assert not original[-1]
-        for film in ('harbor', 'strait'):
+        for film in ('harbor', 'ch3'):
             card = page.locator(f'[data-chapter="film-{film}"]')
             dialog = page.locator('#cinematicPlayer')
             for skip in (True, False):

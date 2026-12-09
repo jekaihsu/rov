@@ -114,7 +114,8 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     if (beat.storyboard) {
       voice.stop();
       playback = new AbortController();
-      playBoard(beat.storyboard, {signal: playback.signal, onEnd() { filmEnded = true; }});
+      const variant = s.campaign.results?.at(-1)?.outcome === 'aborted' ? 'unchecked' : 'photo';
+      playBoard(beat.storyboard, {signal: playback.signal, variant, onEnd() { filmEnded = true; }});
       return;
     }
     if (s.campaign.missed && !beat.card) {

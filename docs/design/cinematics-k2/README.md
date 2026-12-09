@@ -1,43 +1,61 @@
-# K2 分鏡與審查畫面
+# K2 過場引擎與審查畫面
 
-劇情與教學選單提供《清晨出港》（34 秒）與《海峽航圖》（36 秒）。每格取自對應鏡頭的中段，原圖皆為 1600 × 900。
+過場以遊戲本身的 3D 場景為主：港口、海峽海面、修纜船與水下都由 `story/cinematic/stage3d.js` 用遊戲的天空、海面、
+太陽、水下光學與 `cutscene_look.js`（光束、焦散、暗角）繪製，與開場同一套。2D 只用於疊圖：新聞框、地圖、字卡、
+班簿紙頁、原檔時間與字幕（`frame.js`、`chart.js`）。
 
-![兩支示範各兩鏡的聯絡表](contact-sheet.jpg)
+劇情與教學選單提供兩支：
 
-| 示範 | 第一鏡 | 第二鏡 |
-| --- | --- | --- |
-| 清晨出港 | [09 秒 · 外港錨地](harbor-09s.jpg) | [26 秒 · 海事簡報](harbor-26s.jpg) |
-| 海峽航圖 | [10 秒 · 航跡與中斷點](strait-10s.jpg) | [28 秒 · 對岸城區](strait-28s.jpg) |
+- 《修纜船出港》（示範，38 秒）：外港錨地 → 海峽海面＋汐頁台新聞 → 航圖 → 落底複查。
+- 《第三章 外海也報障》（正式，34 秒）：依 `docs/story/cinematics.md` 三 1–3。班簿、地圖報障單、次晨甲板與 K1-W01。
+  班簿紙夾依倒敘結果顯示實拍頁或「未查」欄（`variant`：`photo`／`unchecked`）。
+
+每支三個關鍵影格，原圖 1600 × 900。聯絡表第一格是開場的建立鏡頭，作為品質基準。
+
+![開場建立鏡頭與六個關鍵影格](contact-sheet.jpg)
+
+| 片 | 影格一 | 影格二 | 影格三 |
+| --- | --- | --- | --- |
+| 修纜船出港 | [外港錨地](harbor-port.jpg) | [海峽新聞](harbor-news.jpg) | [落底複查](harbor-seabed.jpg) |
+| 第三章 | [班簿](ch3-logbook.jpg) | [地圖](ch3-chart.jpg) | [甲板](ch3-deck.jpg) |
+
+改版前後（同一個外港鏡頭）：
+
+![左：2D 向量示範；右：3D 場景](before-after.jpg)
+
+所有地名、國名、電視台與船名皆為虛構（見 `docs/story/content-safety.md`）。修纜船是程序生成的無標誌船型。
 
 ## 接到章節
 
-在 campaign JSON 的 `beats` 加入獨立節拍，將前一節拍的 `next` 指向它。以下片段會在播完或跳過後接到 `briefing`。
-`limit` 沿用 beat schema 的必填格式，過場的實際長度由分鏡決定。暫停時主機會等待玩家。
-舊章節沿用原有節拍。多人以主機的播放進度決定何時交棒。
+在 campaign JSON 的 `beats` 加入獨立節拍，將前一節拍的 `next` 指向它。播完或跳過後接到 `next`。
+`limit` 沿用 beat schema 的必填格式，過場的實際長度由分鏡決定。
 
 ```json
-{"id":"departure","storyboard":"harbor","next":"briefing","limit":34,"hud":[]}
+{"id":"film","storyboard":"ch3","next":"done","limit":34,"hud":[]}
 ```
 
-## 分鏡座標與聲音
+序章播放器會依最近一筆 `campaign.results[].outcome` 選班簿頁：`aborted` 顯示未查欄，其餘顯示實拍頁。
 
-每支片放在 `simulator/viewer/story/cinematic/<id>.json`，依序播放 `shots`。時間單位為秒，每鏡重新起算。
+## 分鏡格式
+
+每支片放在 `simulator/viewer/story/cinematic/<id>.json`。時間單位為秒；`camera.path` 每鏡重新起算，
+場景中演員的 `path` 使用整支片的時間，換鏡時動作連續。座標是 three.js 世界座標（公尺，y 向上）。
 
 | 欄位 | 用法 |
 | --- | --- |
-| scene、duration | 選 harbor、night 或 chart，並給正的鏡長。night 的 blackout 可啟用逐區熄燈。 |
-| camera | path 以遞增的 t 與 position [x,y] 描述取景中心，使用預告工具的 Catmull–Rom。畫幅 1600 × 900，原點在左上。焦距 focalLength 以 36 mm 為基準；focus 指定清晰的景層。 |
-| actors | kind 選 repair、fishing、cargo、patrol、buoy、rov 或 tether。path 與鏡頭使用相同座標；scale、depth、color 和出現區間 start、end 可選。 |
-| map | cable 是 SVG 路徑。track 是起點、控制點、終點三組座標；arrival 決定標記抵達時間。breakPoint 與 breakAt 決定中斷標記的位置與出現時間。 |
-| location、date、news、subtitle | 填 story.cinematic 的 i18n 鍵。news 依序為台標、主播字卡、跑馬燈；subtitle 依序為說話者與台詞。可用四語字典擴充。 |
-| bars、fade | 上下黑邊像素數，每鏡首尾淡入淡出的秒數。 |
-| cue、ambient | 使用 music.js 的過場 cue；ambient 為環境噪聲低通截止頻率（Hz）。兩者分別走既有音樂和環境音量。 |
+| sets | 場景表。`world` 取 `scene_previews.json` 的場景鍵；`sky` 選 `morning`（片用天空，不影響遊戲）；水下可給 `visibility`、`waterType`。 |
+| actors | `cableShip`、`workBoat`（`crew` 可給 `pose`：stand、rail、phone、tablet）、`vehicle`（`tetherTo` 拉出纜線）、`seabedCable`（`route` 為 x、z 折線）。固定位置用 `position`、`heading`，移動用 `path`。 |
+| shots | `set`、`duration`、`camera.path`（t、position、target、fov）。`focus` 以畫面座標做景深；`warmth` 加暖光洗色。 |
+| card、news、map、logbook、files、subtitle | 2D 疊圖，文字一律是 `story.cinematic` 的 i18n 鍵，四語齊備。 |
+| snapshots | 片頭先渲染的靜態照（班簿照片），由 `logbook.photo` 引用。 |
+| keyframes | 審查用的三個影格（整支片時間）。 |
+| bars、fade、cue、ambient | 黑邊像素、淡入淡出秒數、music.js 過場 cue、環境噪聲低通截止頻率。 |
 
-這些畫面是虛構港區的分層插畫。船型比例、焦距效果與海岸線供敘事構圖使用。玩家可用空白鍵或按鈕暫停，
-Esc、跳過按鈕或按住 ○ 約 0.8 秒結束。
+播放時空白鍵或按鈕暫停，Esc、跳過按鈕或按住 ○ 約 0.8 秒結束。畫質沿用遊戲設定（`?quality=` 或 `rov.quality`，
+自動時用 medium）；沒有 WebGL 時只播疊圖。
 
 ## 錄製
 
-在儲存庫根目錄執行 `python simulator/tools/trailer/cinematic.py`，會以固定 24 fps 產生畫面、
-依分鏡混合配樂和環境聲，輸出 `output/trailer/harbor.mp4` 與 `strait.mp4`。
-`--stills-only` 只更新審查圖，`--fps 30` 可更改影片幀率。
+在儲存庫根目錄執行 `python simulator/tools/trailer/cinematic.py`，以固定 24 fps 產生畫面並混入配樂與環境聲，
+輸出 `output/trailer/harbor.mp4` 與 `ch3.mp4`。`--stills-only` 只更新本資料夾的關鍵影格與聯絡表，
+`--variant unchecked` 產生未查版，`--lang en` 換語言，`--quality` 選 performance／medium／high。
