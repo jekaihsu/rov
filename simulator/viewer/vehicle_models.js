@@ -334,7 +334,7 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
 }
 
 function loadTrainingX1Lod(minLod = 0, coverMetres) {
-  return loadRotorLod(TRAINING_X1_LODS, minLod, 'X1', coverMetres);
+  return loadRotorLod(TRAINING_X1_LODS, minLod, 'Training', coverMetres);
 }
 
 // Centre the pre-I1 rov.glb had under the loose (per-mesh) Box3: its sheared node scales inflated the box to
