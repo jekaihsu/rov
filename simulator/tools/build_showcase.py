@@ -42,7 +42,7 @@ def pages() -> list[Path]:
     return found
 
 
-MODELS = ["rov.glb", "workboat.glb", "worker.glb", "korean_castle.glb", "waternormals.jpg", "CREDITS.md"]
+MODELS = ["rov.glb", "workboat.glb", "worker.glb", "korean_castle.glb", "waternormals.webp", "CREDITS.md"]
 MODELS += ["bluerov2_heavy.glb", "falcon.glb"]
 # Both near and distant cast assets are requested by the replay's production deck.
 MODELS += [f"crew/{path.name}" for path in sorted((VIEWER / "models/crew").glob("*.glb"))]
