@@ -153,9 +153,16 @@
     {
       "id": "end",
       "limit": 6,
-      "next": "done",
+      "next": "film",
       "hud": [],
       "card": "end"
+    },
+    {
+      "id": "film",
+      "limit": 34,
+      "next": "done",
+      "hud": [],
+      "storyboard": "ch3"
     }
   ],
   "nodes": [],

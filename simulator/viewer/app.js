@@ -45,6 +45,7 @@ import { obstacleDistance } from './structure_sdf.js';
 import { createFlowField } from './flow_field.js';
 import { PilotPiP } from './pilot_pip.js';
 import { createVehicleModel } from './vehicle_models.js';
+import { releaseLodQuality } from './model_lod.js';
 import { Fleet } from './fleet.js';
 import { installCockpit } from './cockpit.js';
 import { applyVehicleSticker } from './vehicle_stickers.js';
@@ -52,7 +53,7 @@ import { installSurfacePaint } from './surface_paint.js';
 import {updateRenderQuality, renderQualityInfo, canvasAntialias} from './render_quality.js';
 import {installFreeDive} from './free_dive.js';
 import {installDirectedWatches} from './story/wind_watch.js';
-import {prologueControlsBlocked} from './story/prologue.js';
+import {activeStoryboard, prologueControlsBlocked} from './story/prologue.js';
 import {installCampaign} from './story/campaign.js';
 import {installColdOpen} from './story/cold_open.js';
 import {installTrainingSession} from './training/session.js';
@@ -255,6 +256,7 @@ function buildWorld() {
   surfacePaint.update(null);
   for(const ring of wrapG.children){ring.geometry.dispose();ring.material.dispose();}wrapG.clear();
   fleet.reset(W);
+  releaseLodQuality(worldG);
   worldG.clear(); obstacleMeshes.clear();
   if (env) env.dispose();
   const detail = structureDetail(renderer);
@@ -592,6 +594,10 @@ function onWorld(m) {
 }
 
 function onState(m) {
+  if (activeStoryboard(m) !== activeStoryboard(S)) {
+    if (activeStoryboard(m)) ws?.release?.();
+    else if (activeStoryboard(S)) needResync = true;
+  }
   sonarPanel.receive(m);
   if(m.model_id !== S?.model_id)needResync=true;
   if(m.control_generation !== S?.control_generation)needResync=true;
@@ -747,7 +753,7 @@ function inputTick() {
   if (rep && S?.rc) for (const c of CH) out[c] = clamp(((S.rc[c] ?? 1500) - 1500) / 500, -1, 1);   // replay: recorded sticks
   const msg = rcMessage();
   // Replay must not send RC or keep the worker repeating a packet (AGENTS.md input heartbeat).
-  const live = rcResendLive({
+  const live = !activeStoryboard(S) && rcResendLive({
     replay: REPLAY, photoMode: studio.active, hidden: document.hidden, session: !!session, needResync, collectionOpen});
   rcPump.offer(msg, { live, generation: S?.controller?.generation });
   $('padInfo').textContent = S?.controller
@@ -1298,7 +1304,9 @@ const frame = REPLAY ? guardPlayback(renderFrame) : renderFrame;
 function renderFrame(now) {
   linkInbox.flush();
   worldQueue.update(now);
-  if (!CAPTURE && skipFrame(now)) {
+  const inStoryboard = activeStoryboard(S);
+  if (inStoryboard) last = now;
+  if (!CAPTURE && (inStoryboard || skipFrame(now))) {
     requestAnimationFrame(frame);
     return;
   }

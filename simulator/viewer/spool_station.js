@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import {deinterleaveGeometry, mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {assetTextureTier, renderQualityState} from './render_quality.js';
 import {Humanoid} from './humanoid.js';
+import {releaseLodQuality} from './model_lod.js';
 import {shotById} from './crew/stage.js';
 import {DistanceCrew, crewDetailAllowed} from './crew/distance.js';
 import {placeWorkBoat} from './deploy_intro.js';
@@ -217,7 +218,10 @@ export class SpoolStation {
     for (const geometry of this.batches || []) geometry.dispose();
     this.batches = [];
     this.generation++;
-    if (this.boat) this.scene.remove(this.boat);
+    if (this.boat) {
+      releaseLodQuality(this.boat);
+      this.scene.remove(this.boat);
+    }
     this.boat = null;
     this.crew = null;
     this.people = [];
