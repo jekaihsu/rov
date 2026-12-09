@@ -65,8 +65,8 @@ finally:
 |---|---|---|
 | 觀察深度 | `python examples/telemetry_plot.py` | 每 0.2 秒取樣，終端機保留最近 60 點。左方是目前視窗的最小／最大深度，曲線越高代表越深，右方是最新讀值。 |
 | 定深定向巡航 | `python examples/depth_heading_cruise.py --target-depth 3` | 以壓力深度與羅盤回授維持目標深度及起始航向；DVL 失鎖時停止前進。摘要包含深度及航向誤差。 |
-| 港口入口逐樁拍照 | `python examples/pile_photos.py` | 依巡檢圖走訪入口雙樁 Outer dolphin、Outer dolphin twin。在每根樁南側約 2 m 朝北拍一張，照片進入模擬 SD 卡，終端機列出拍攝時的 DVL 估位。失鎖或單站逾時即中止。 |
-| 聲納找目標 | `python examples/sonar_target.py` | 以觀察者訂閱一次掃描，輸出最強有效第一回波的相對方位、斜距及強度。另用 `--scenario sonar_search` 啟動時可看到起點右前方約 18 m 的搜索目標。空水域可能回傳 null；回波可能來自結構、魚或纜線。 |
+| 港口逐樁拍照 | `python examples/pile_photos.py` | 從場景海圖讀出起點附近的 Lane post south 與 Harbor pile A2 位置，依序走訪。在每根樁南側約 2 m 朝北拍一張，照片進入模擬 SD 卡，終端機列出拍攝時的 DVL 估位。失鎖或單站逾時即中止。 |
+| 聲納找目標 | `python examples/sonar_target.py` | 以觀察者訂閱一次掃描，輸出最強有效第一回波所在目標（相鄰連續回波）的中心相對方位、斜距、張角及最強強度。另用 `--scenario sonar_search` 啟動時可看到起點正前方約 8 m 的搜索目標。空水域可能回傳 null；回波可能來自結構、魚或纜線。 |
 | 記錄及回放下潛 | `python examples/dive_log.py record dive.jsonl --seconds 30`，接著 `python examples/dive_log.py replay dive.jsonl --speed 2` | 在駕駛前開始記錄，把經過秒數與 SDK 原始狀態逐行存入新檔。離線回放依原間隔兩倍速送往標準輸出，可接入分析程式。 |
 | 接上影像辨識 | `python examples/ai_frames.py --seconds 3` | 讀取 BGR uint8 影像，印出尺寸與空偵測清單。在 Python 搜尋路徑放入自有模組，傳入 `--detector my_module:detect`；函式接收一張影像，回傳可 JSON 序列化的 `[{cls, score, box}]`，box 為左上角起算的正規化 xywh。 |
 

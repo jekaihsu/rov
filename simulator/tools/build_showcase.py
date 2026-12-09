@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import re
 import shutil
@@ -75,8 +76,25 @@ def build(out: Path, glb_json: bool, overrides: dict | None = None) -> None:
             (out / "models" / (f + ".json")).write_text(json.dumps(data), encoding="ascii")
         else:
             shutil.copy2(src, out / "models" / f)
+    write_stamp(out)
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"wrote {out} ({size / 1e6:.1f} MB)")
+
+
+STAMP = ".build-stamp"
+
+
+def write_stamp(out: Path) -> None:
+    """Record a digest of every built file.
+
+    simulator/tools/diff_contract.py accepts a docs/showcase change only together with this stamp (or a change
+    to this generator), so a hand edit that skips the build is caught.
+    """
+    digest = hashlib.sha256()
+    for path in sorted(p for p in out.rglob("*") if p.is_file() and p.name != STAMP):
+        digest.update(path.relative_to(out).as_posix().encode("utf-8"))
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    (out / STAMP).write_text(digest.hexdigest() + "\n", encoding="ascii")
 
 
 def main() -> None:

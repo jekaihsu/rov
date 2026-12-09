@@ -39,6 +39,12 @@ contextBridge.exposeInMainWorld('rovDesktop', Object.freeze({
   productName,
   record(code) { ipcRenderer.send('rov:diagnostic', code); },
   openLogs() { return ipcRenderer.invoke('rov:logs'); },
+  dive(method, payload) {
+    return ipcRenderer.invoke('rov:dive', method, payload);
+  },
+  saveScreenshot(bytes) {
+    return ipcRenderer.invoke('rov:screenshot', bytes);
+  },
   steamStatus() {
     return ipcRenderer.invoke('rov:steam', 'status');
   },

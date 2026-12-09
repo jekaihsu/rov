@@ -119,9 +119,14 @@ class Simulator:
         self.load_scenario(scenario, seed, shared_world=shared_world)
 
     # ── setup ─────────────────────────────────────────────────────────────
-    def load_scenario(self, key: str, seed: int | None = None, *, shared_world=None) -> None:
+    def load_scenario(self, key: str, seed: int | None = None, *, shared_world=None, instructor=None) -> None:
         mission_mode = getattr(getattr(getattr(self, "world", None), "mission_run", None), "mode", "scenario_training")
         sc = sc_mod.build(key, seed)
+        if shared_world is not None:
+            instructor = getattr(shared_world, "instructor_course", None)
+        if instructor:
+            from .campaign.custom import configure
+            configure(sc, instructor)
         self.rng = np.random.default_rng(sc.seed)
         self.current_rng = np.random.default_rng(sc.seed)
         self.scenario = sc
@@ -129,6 +134,8 @@ class Simulator:
         self.paused = False
         self.world = shared_world if shared_world is not None else World(sc.seabed_depth)
         if shared_world is None:
+            if instructor:
+                self.world.instructor_course = instructor
             self.world.obstacles = list(sc.obstacles)
             self.world.current = sc.current
             self.world.current.reseed(sc.seed or 0)
@@ -140,6 +147,8 @@ class Simulator:
             self.world.visibility_m = sc.visibility_m
         self.geo = GeoFrame()
         self.vehicle = Vehicle(model_id=self.model_id)
+        from .trim import scenario_trim
+        self.vehicle.trim_load = scenario_trim(self.vehicle, sc)
         self._flow_accel = FlowAccelerometer()
         self._flow_points = hull_flow_points(self.vehicle.definition)
         self._flow_grid = None
@@ -436,11 +445,27 @@ class Simulator:
     def world_source(self) -> dict:
         return vehicle_world_source(self)
 
+    def flow_query_points(self) -> np.ndarray:
+        """World points for ``_sample_flow``: the CG, then the hull extremes.
+
+        The room samples this array once per tick together with the tether and the loose objects.
+        """
+        s = self.vehicle.s
+        body = self._flow_points
+        world = s.pos + body @ q_matrix(s.q).T
+        query = np.vstack([s.pos, world])
+        self._hull_flow_query = query
+        return query
+
     def _sample_flow(self, s) -> np.ndarray:
         """Local flow at the CG plus hull points (uneven flow gives torque, see Vehicle)."""
         body = self._flow_points
-        world = s.pos + body @ q_matrix(s.q).T
-        flows = self.world.current_at_many(np.vstack([s.pos, world]), self.t)
+        query = getattr(self, "_hull_flow_query", None)
+        self._hull_flow_query = None
+        if query is None:
+            world = s.pos + body @ q_matrix(s.q).T
+            query = np.vstack([s.pos, world])
+        flows = self.world.current_at_many(query, self.t)
         self.vehicle.current_points = (body, flows[1:])
         return flows[0]
 
@@ -1051,6 +1076,9 @@ class Simulator:
         # Optional: only a vehicle that opted into the deployment procedure reports it (PROTOCOL.md).
         if self.procedure.active:
             state["procedure"] = self.procedure.state()
+        # Optional trim. Absent unless a density, a tool or a ballast plan was actually applied.
+        if self.vehicle.trim_load is not None:
+            state["trim"] = self.vehicle.trim_load.public()
         return state
 
     def flow_field_state(self) -> dict:

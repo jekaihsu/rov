@@ -90,30 +90,16 @@ class FieldClientTest(unittest.TestCase):
     def test_sonar_finds_charted_target(self):
         out = self.example("sonar_target", "--url", f"ws://127.0.0.1:{self.ws_port}")
         hit = json.loads(out)["target"]
-        from qysim.scenarios import sonar_search
-        scenario = sonar_search()
-        target = scenario.obstacles[0]
-        # A return must land on the charted box's visible face. The launch moved
-        # nearer during route authoring, so its old 18 m range is no longer valid.
-        heading = math.radians(scenario.start_heading_deg + hit["bearing_deg"])
-        north = scenario.start_pos[0] + hit["range_m"] * math.cos(heading)
-        east = scenario.start_pos[1] + hit["range_m"] * math.sin(heading)
-        yaw = math.radians(target.yaw_deg)
-
-        def target_local(n, e):
-            dn, de = n - target.center[0], e - target.center[1]
-            return (dn * math.cos(yaw) + de * math.sin(yaw),
-                    -dn * math.sin(yaw) + de * math.cos(yaw))
-
-        returned = target_local(north, east)
-        origin = target_local(*scenario.start_pos[:2])
-        near_faces = []
-        for position, launch, half in zip(returned, origin, target.half[:2]):
-            self.assertLessEqual(abs(position), half + 0.35, "return is outside the charted target")
-            if abs(launch) > half:
-                near_faces.append(abs(position - math.copysign(half, launch)))
-        self.assertTrue(near_faces, "the observer must start outside the target")
-        self.assertLess(min(near_faces), 0.35, "return must be on a visible face, not inside or behind the box")
+        # The 2 m wide box is level with the transducer; expect its near face along the line from the launch.
+        from qysim.scenarios import build
+        scenario = build("sonar_search")
+        box = next(o for o in scenario.obstacles if type(o).__name__ == "Box")
+        dn = box.center[0] - scenario.start_pos[0]
+        de = box.center[1] - scenario.start_pos[1]
+        expected_range = math.hypot(dn, de) - box.half[0]
+        expected_bearing = (math.degrees(math.atan2(de, dn)) - scenario.start_heading_deg + 180) % 360 - 180
+        self.assertAlmostEqual(hit["range_m"], expected_range, delta=1.5)
+        self.assertAlmostEqual(hit["bearing_deg"], expected_bearing, delta=4)
 
     def test_image_adapter_reads_camera_frames(self):
         out = self.example("ai_frames", "--port", str(self.port), "--seconds", "1")
