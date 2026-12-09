@@ -324,7 +324,7 @@
       "condition": {
         "path": "pos.2",
         "op": "gt",
-        "value": 2.5
+        "value": 3.3
       },
       "next": "approach"
     },

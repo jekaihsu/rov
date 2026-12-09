@@ -55,12 +55,13 @@ def at_coast_depth(sim):
 
 
 class HarborShallowsDriftTests(unittest.TestCase):
-    def test_vehicle_waits_by_the_transom_while_the_crew_talk_it_in(self):
-        """Locked at the surface through the opening shots, the near-still surface layer keeps it short of the piles."""
+    def test_vehicle_settles_under_water_short_of_the_piles(self):
+        """Locked through 20 s of opening shots, it is still under water and well short of the piles."""
         sim = Simulator('harbor_shallows', seed=42)
         for _ in range(int(20.0 / sim.dt)):
             sim.step()
-        self.assertLess(sim.vehicle.s.pos[0], site.START[0] + 1.5)
+        self.assertGreater(sim.depth, 1.0)
+        self.assertLess(sim.vehicle.s.pos[0], site.PILE_2_FACE[0] - 4.0)
 
     def test_slack_current_drifts_unlocked_vehicle_toward_pile_2(self):
         """Hands-off with thrusters unlocked: the northward set carries the vehicle toward pile 2 within 18 s.

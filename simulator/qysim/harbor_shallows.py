@@ -7,16 +7,17 @@ scenario data for the existing physics (AGENTS.md): piles and debris reuse the s
 Layout (NED metres, origin at the launch lane):
 
 * seabed 6 m (within the 4–8 m training band), clear morning, slack tide, visibility 8 m;
-* the vehicle starts afloat at the transom, as at a real launch, about 9 m short of pile 2, so the slack
-  set during the opening shots still leaves the pilot an approach to fly;
+* the vehicle starts just after the splash, settling at 3 m below the transom about 9 m short of pile 2. It is
+  slightly buoyant and rises about 0.05 m/s while locked, so it is still under water when the pilot takes over
+  (the waterline view is not a place to hand over control);
 * three concrete piles on a short jetty face, pile 2 dead ahead and inside the start visibility cone;
 * a floating pontoon with marker, anchor chain and a mid-depth shackle (the last photo station);
 * a crab pot (about 0.75 m across, 0.66 m tall) on the bed beside pile 2, a tyre, cut cable and rubble;
 * fish schools parked between the piles (a jetty is an artificial reef);
 * the spool sits south of the start so the tether rises aft of the camera when the pilot faces the piles;
 * a light northward set at mid-water (0.18 kn) drifts an unlocked vehicle toward pile 2 when the sticks are
-  released at working depth. The surface layer is near still (0.03 kn) in the lee of the jetty, so the vehicle
-  waits by the transom while the crew talk it into the water (provisional values, not a survey).
+  released at working depth. The surface layer is near still (0.03 kn) in the lee of the jetty (provisional
+  values, not a survey).
 
 No full quay Wall (kind=quay): the viewer's 20 m quay back-face only matches harbour_inspection's wide cope.
 A plain backdrop wall, 2 m above the water like a working quay, keeps a depth cue without that mesh/collision
@@ -40,7 +41,7 @@ STRINGS = {
 
 SEABED = 6.0
 VISIBILITY_M = 8.0
-START = (-3.5, 0.0, 0.4)
+START = (-3.5, 0.0, 3.0)
 START_HEADING = 0.0
 SPOOL = (-9.0, 0.0, 0.0)
 TETHER_LENGTH = 22.0

@@ -14,7 +14,7 @@ export const STRINGS = localize('story.prologue_copy', {
   "establish": "尾板淨空。線我看著，慢慢放。",
   "unlock": "R-1，港裡平潮。解鎖，我陪你飛。",
   "approach": "慢慢前進，讓 2 號樁進到畫面中央。蟹籠在樁根旁。",
-  "descend": "R-1，先下潛到兩公尺半。2 號樁就在正前方。",
+  "descend": "R-1，下潛過三公尺。2 號樁就在正前方。",
   "coast": "現在鬆桿。平潮還有一點流，看會不會往樁飄。",
   "hold": "R-1，在漂。開定深，再用微推修回來。",
   "trim": "記下這個感覺。定深先穩，再對準。",

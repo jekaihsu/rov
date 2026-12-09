@@ -120,7 +120,7 @@ def play_prologue(page, shots=None, keys=None):
             want.add(keys['heave'][1])
         elif beat == 'approach':
             want.add(keys['surge'][0])
-            if state['p'][2] < 2.6:
+            if state['p'][2] < 3.3:
                 want.add(keys['heave'][1])
         elif beat == 'hold' and not state['hold']:
             tap = 'depth'
