@@ -1,0 +1,78 @@
+{
+  "format": "rov-trailer-1",
+  "title": "診所回電敘事",
+  "fps": 60,
+  "width": 1920,
+  "height": 1080,
+  "shots": [
+    {
+      "id": "11-call",
+      "title": "診所回電敘事",
+      "duration": 8,
+      "scenario": "harbor_inspection",
+      "seed": 7,
+      "camera": {
+        "mode": "fixed",
+        "keyframes": [
+          {
+            "t": 0,
+            "position": [
+              26,
+              7,
+              1
+            ],
+            "lookAt": [
+              0,
+              3,
+              42
+            ],
+            "fov": 55
+          },
+          {
+            "t": 8,
+            "position": [
+              22,
+              6,
+              4
+            ],
+            "lookAt": [
+              0,
+              3,
+              42
+            ],
+            "fov": 55
+          }
+        ]
+      },
+      "drive": [
+        {
+          "t": 0,
+          "surge": 0,
+          "sway": 0,
+          "heave": 0,
+          "yaw": 0,
+          "keep_depth": true,
+          "led": 2,
+          "locked": false
+        },
+        {
+          "t": 6,
+          "surge": 0
+        }
+      ],
+      "hud": false,
+      "weather": {
+        "current_kn": 0.15,
+        "visibility_m": 9
+      },
+      "hero_at": 4.4,
+      "cards": {
+        "zh-Hant": "診所接了。\n第一盞燈，亮回來。",
+        "en": "The clinic answers.\nThe first light returns.",
+        "zh-Hans": "诊所接了。\n第一盏灯，亮回来。",
+        "ja": "診療所につながった。\n最初の灯りが戻る。"
+      },
+      "notes": "Theme film 094–102s. See docs/design/theme-film/storyboard.md for available-image limits; all numbers are scenario assumptions."
+    }
+  ]
+}

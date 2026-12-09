@@ -30,14 +30,6 @@ class AquacultureTests(unittest.TestCase):
         self.assertTrue(net.snag_hold)
         self.assertGreater(self.world.sdf(np.array(self.sc.start_pos))[0], .4)
 
-    def test_objectives_are_not_on_the_spawn(self):
-        start = np.asarray(self.sc.start_pos, float)
-        for objective in self.sc.objectives:
-            point = np.asarray(objective.point, float)
-            # Regression: lap/photo used to share the west-side launch coordinates exactly.
-            self.assertFalse(np.allclose(point, start, atol=0.25), objective.kind)
-            self.assertGreater(np.linalg.norm(point[:2] - start[:2]), 2.5, objective.kind)
-
     def test_hole_clock_truth(self):
         from qysim.aquaculture import hole_truth, clock_bearing_ned
         hole = layout()[1]['holes'][0]

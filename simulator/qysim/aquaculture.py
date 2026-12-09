@@ -17,10 +17,6 @@ RADIUS = 18.
 SEGMENTS = 48
 DEPTH = 16.
 HOLES = ((23, 3), (24, 6))
-# Outside the net on the north-east arc — clear of the west-side launch (3, 0, 7).
-LAP_WAYPOINT = (42.19, 10.5, 7.)
-# First hole centre (panel 23); kept as a named constant so scenarios and tests stay aligned.
-HOLE_PHOTO_POINT = (6.08, 1.17, 7.)
 BASKET_POS = (16., 0., 15.5)
 
 

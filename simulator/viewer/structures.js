@@ -15,6 +15,7 @@
 //   'attached'  thin dressing on a collider's surface (within SCENE_TOLERANCE outside it)
 //   'above'     above the waterline, out of the vehicle's reach
 import * as THREE from 'three';
+import {chainSegment, harborStructures} from './harbor.js';
 import {buildPenPart, penMaterial} from './aquaculture.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {aftEnd, halfBreadth, obstacleDistance, shipHullParams, snagCapsule} from './structure_sdf.js';
@@ -42,6 +43,7 @@ const P = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
  * entry-level GPU, where shading cost grows with every texture read (render_quality.js automaticSceneDetail).
  */
 export function structureDetail(renderer = null) {
+  if (new URLSearchParams(globalThis.location?.search).has('safe')) return 'low';
   let mode = 'auto';
   try {
     mode = globalThis.localStorage?.getItem('rov.quality') || 'auto';
@@ -231,10 +233,18 @@ class StructureSet {
   }
 
   raycastMeshes() {
-    return this.group.children.filter((o) => o.isMesh && o.userData.role !== 'above');
+    const meshes = [];
+    for (const object of this.group.children) {
+      if (object.isMesh && object.userData.role !== 'above') meshes.push(object);
+      if (object.isLOD && object.userData.role === 'solid' && object.levels.length) {
+        meshes.push(object.levels[0].object);
+      }
+    }
+    return meshes;
   }
 
   dispose() {
+    this.group.dispatchEvent({type: 'dispose'});
     this.group.removeFromParent();
     this.group.traverse((o) => {
       if (o.geometry && !rockCacheHas(o.geometry)) o.geometry.dispose();
@@ -470,6 +480,15 @@ function rockArmour(set, colliders, kind) {
     mesh.setMatrixAt(i, m);
   });
   mesh.instanceMatrix.needsUpdate = true;
+  // Instances and their scanned replacements fit inside these world-space spheres.
+  const bounds = new THREE.Box3();
+  const sphere = new THREE.Sphere();
+  const box = new THREE.Box3();
+  for (const {centre, rho} of items) {
+    sphere.set(centre, rho).getBoundingBox(box);
+    bounds.union(box);
+  }
+  set.rocks.push({mesh, bounds});
   mesh.userData.colliders = colliders.map((ob) => ob.name);
   mesh.userData.role = 'solid';
   mesh.userData.paintable = true;
@@ -667,7 +686,8 @@ function propeller(set, obs) {
     const b = edges.find((o) => o.name === a.name.slice(0, -1) + 'b');
     if (b) parts.push(bladeGeometry(a, b));
   }
-  const mesh = set.add(merged(parts), 'bronze', [hub.name, ...edges.map((o) => o.name)], 'solid', [hub, ...edges]);
+  const material = set.world.scenario?.key === 'free_dive_wreck' ? 'steelPlate' : 'bronze';
+  const mesh = set.add(merged(parts), material, [hub.name, ...edges.map((o) => o.name)], 'solid', [hub, ...edges]);
   mesh.material.side = THREE.DoubleSide;
 }
 
@@ -909,7 +929,11 @@ function buildOne(set, ob, consumed) {
   }
   if (ob.type !== 'cylinder') return;
   const kind = ob.kind;
-  if (kind === 'anode') {
+  if (kind === 'mooring_chain') {
+    chainSegment(set, ob);
+  } else if (kind === 'hawser') {
+    simpleTube(set, ob, 'rubber', 0);
+  } else if (kind === 'anode') {
     const straps = (world.obstacles || []).filter((o) => o.kind === 'anode_strap' && o.name.startsWith(ob.name));
     for (const s of straps) consumed.add(s.name);
     anodeBar(set, ob, straps);
@@ -944,7 +968,7 @@ function buildOne(set, ob, consumed) {
  * Build the visible structures for a world message. Habitat colliders and GLB models are left to the caller.
  * ``makeMaterial(kind)`` defaults to the procedural structure materials (browser only).
  */
-export function buildStructures(world, {detail = 'medium', makeMaterial} = {}) {
+export function buildStructures(world, {detail = 'medium', makeMaterial, harborLoader} = {}) {
   const rockHex = siteRockColor(world);
   const baseMaterial = makeMaterial || ((kind) => structureMaterial(kind, detail));
   const paint = (kind) => {
@@ -954,8 +978,11 @@ export function buildStructures(world, {detail = 'medium', makeMaterial} = {}) {
     return material;
   };
   const set = new StructureSet(world, detail, paint);
+  set.harborLoader = harborLoader;
+  if (harborLoader) set.pendingHarbor = [];
   const consumed = new Set();
   const obstacles = (world.obstacles || []).filter((ob) => ob.kind !== 'habitat' && ob.type !== 'model' && !ob.embedded);
+  harborStructures(set, obstacles, consumed, seeded, boxAt);
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'scour_rock'), 'scour_rock');
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'toe_rock'), 'toe_rock');
   for (const ob of obstacles) {
