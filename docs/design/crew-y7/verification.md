@@ -11,73 +11,76 @@
 
 ## 指令與結果
 
-瀏覽器使用系統 Chromium；共用環境如下：
+2026-12-09 退回修正後重跑（合併 `main` `5c3707ac` 之後）。瀏覽器使用 Playwright Chromium：
 
 ```sh
-export ROV_CHROMIUM=/usr/bin/chromium
-export ROV_BROWSER_EXTRA_ARGS='--no-sandbox --disable-dev-shm-usage'
+export ROV_CHROMIUM=/opt/pw-browsers/chromium
 export ROV_BROWSER_TIMEOUT_SCALE=3
 ```
 
-完整 Python：
+完整 Python 與 Node：
 
 ```sh
-cd simulator
-python ../tools/run_with_subreaper.py -- python -m unittest discover -s tests
-```
-
-```text
-Ran 603 tests in 1158.865s
-OK
-```
-
-容器的 PID 1 不回收孤兒程序，因此用 Linux subreaper 啟動同一個 unittest 指令；沒有改測試、
-逾時或環境變數。初次完整執行暴露的兩項 SDK 範例問題已在乾淨 `main` 重現：聲納測試仍使用舊出生點，
-拍照範例到位時仍有速度。修正後聲納改驗證實際目標表面，拍照收緊到位及速度條件，原有精度門檻不變。
-
-```sh
+cd simulator && python -m unittest discover -s tests
 node --test simulator/tests/*.mjs
 ```
 
 ```text
-tests 514 / pass 514 / fail 0 / skipped 0
-duration_ms 4146.890617
+Ran 672 tests in 744.391s
+OK (skipped=1)
+tests 525 / pass 525 / fail 0 / skipped 0
 ```
+
+瀏覽器：
 
 ```sh
 cd simulator
-python tools/run_browser_checks.py browser_smoke browser_menu_smoke
-python tools/run_browser_checks.py browser_smoke browser_menu_smoke
+python tools/run_browser_checks.py browser_smoke browser_menu_smoke browser_crew_portraits
 ```
 
 ```text
-第一輪：browser_smoke PASS 99.5 s；browser_menu_smoke PASS 93.1 s；2/2 passed
-第二輪：browser_smoke PASS 117.6 s；browser_menu_smoke PASS 115.7 s；2/2 passed
+browser_smoke PASS 236.1 s；browser_menu_smoke PASS 93.7 s；browser_crew_portraits PASS 42.5 s；3/3 passed
+六人各 54 個動作取樣 PASS；最大救生衣邊長伸展 1.380x
+實際下水流程：4 個骨架 × 8 個時間點 PASS
 ```
 
-```sh
-# 已啟動本機伺服器 HTTP 3000 / WS 8765
-ROV_HTTP_PORT=3000 ROV_WS_PORT=8765 python simulator/tools/browser_crew_portraits.py
-ROV_HTTP_PORT=3000 ROV_WS_PORT=8765 python simulator/tools/browser_gpu_bench.py --check
-```
+### 近景角色的載入條件
 
-```text
-六人各54個動作取樣 PASS，共324；最大救生衣邊長伸展1.380x
-實際下水流程：4個骨架 × 8個時間點 PASS，共32
-browser_crew_portraits PASS
-```
+潛水時船上四人預設只用遠景蒙皮模型（`*_lod2.glb`）。近景角色只在同時符合下列條件時載入
+（`crew/distance.js`、`spool_station.js`）：畫質為 medium 以上（auto 只在保留完整畫面效果時），
+且鏡頭站在甲板上：在船體水平範圍內、高於甲板 0.3–3.5 m，並在角色 10 m 內。
+第三人稱追蹤鏡頭在船旁水面或水下時不會載入。下水動畫（`deploy_intro.js`）不受影響，仍用近景角色。
+單元測試：`node --test simulator/tests/test_crew_distance.mjs`。
 
-最終坐姿固定站立片段的0.85秒基準；六人 × 九個時間點的椅面三角形交叉為零，
-臀部支撐間隙3.44–7.26mm，腳底落在甲板上。對照圖已用最終相同姿態重新拍攝。
+### GPU 預算（`browser_gpu_bench.py --check`，本分支兩次、`main` 兩次）
 
+伺服器在空閒埠啟動，再以 `ROV_HTTP_PORT`／`ROV_WS_PORT` 執行
+`python tools/browser_gpu_bench.py --check`。四次皆 `budget check: PASS`。
+本分支第二次的完整量測在 [gpu-check.json](gpu-check.json)。以下為近景角色載入條件修正後的實測，
+texture MiB 欄是本分支／`main`：
 
-GPU：`budget check: PASS`，10 個場景皆通過；完整量測在 [gpu-check.json](gpu-check.json)。
-開放水域 performance 第三人稱為 76 draws / 127,501 triangles / 10.7 MiB；
-medium 第三人稱為 79 / 137,392 / 30.9 MiB。
+| 場景 | 本分支 draws（兩次） | main draws（兩次） | 本分支 triangles | main triangles | texture MiB |
+|---|---:|---:|---:|---:|---:|
+| open_water performance onboard | 34 / 34 | 34 / 34 | 36,162 | 36,162 | 13.2 / 13.9 |
+| open_water performance third | 76 / 76 | 84 / 84 | 127,501 | 132,620 | 13.2 / 13.9 |
+| open_water medium onboard | 41 / 41 | 41 / 41 | 51,270–51,350 | 51,270–52,614 | 30.9 / 31.6 |
+| open_water medium third | 79 / 80 | 88 / 88 | 137,392–139,249 | 144,368 | 30.9 / 31.7 |
+| harbor_inspection medium onboard | 57 / 57 | 56 / 56 | 41,700 | 45,588 | 37.6–37.7 / 38.5 |
+| cold_open_jacket performance onboard | 29 / 29 | 29 / 29 | 20,866 | 20,866 | 13.2 / 13.9–17.2 |
+| cold_open_jacket performance third | 65 / 65 | 65 / 65 | 101,760 | 101,760 | 13.2 / 13.9–17.2 |
+| cold_open_jacket medium onboard | 36 / 35 | 35 / 35 | 47,948 | 47,948 | 36.2 / 42.3 |
+| cold_open_jacket medium third | 73 / 72 | 72 / 73 | 128,698–129,320 | 128,716–129,392 | 39.6 / 45.6 |
 
-另用四個完整 LOD0 骨架連同遊戲甲板量測：88 draws / 147,359 triangles / 35.0 MiB / 1 pass，
-低於既有對應預算 101 / 154,702 / 35.4 MiB。沒有用立牌替代，也不是只計角色網格。
+每個場景的貼圖記憶體都不高於 `main`。open_water medium third 的 passes 在兩邊都會在 5 與 6 之間變動
+（鏡頭在水面上時多一個日光調色 pass），不是角色造成。harbor_inspection 的 draws 兩次都多 1（57 對 56；triangles 與貼圖較少），推測是四人中有一人的遠景模型
+（每人 1 draw）落在畫面內，尚未逐物件確認；
+cold_open_jacket medium 的 draws 在兩邊都在 35–36、72–73 之間浮動。
+
+另用四個完整 LOD0 骨架連同遊戲甲板量測（`browser_crew_portraits`）：88 draws / 147,359 triangles /
+35.0 MiB / 1 pass，這是近景角色全部載入後的實測。沒有用立牌替代，也不是只計角色網格。
 本機為軟體 GL，資源計數可檢查回歸，fps 不代表實體目標筆電的效能。
+
+以下為 2026-12-06 的檢查，本輪未重跑：
 
 ```sh
 python simulator/tools/i18n_extract.py --check --integrated
@@ -104,8 +107,6 @@ JSON artifact 兩種輸出均包含六個近距離、六個遠距離模型及外
 - [近／遠骨架 LOD](lod-validation.json)：遠景四人 4 draws / 6,817 triangles。
 - [資源釋放](lifecycle-validation.json)：49 張實例骨架貼圖釋放，重建沿用共享幾何。
 - [真正遊戲下水畫面](live-app-launch.jpg) 與 [量測](live-app-launch.json)。
-- performance 遠景魚貼圖由 1024×640 改為 512×320，修正原先的 11.2 MiB 預算超標；
-  [改前](perf-fish-before.png)／[改後](perf-fish-after.png) 同視角比較。
 
-本輪執行了使用者指定的完整 Python、Node、兩輪 smoke/menu、角色與 GPU 檢查，沒有聲稱跑過
-選測器的整套 40 支瀏覽器腳本。
+本輪執行了完整 Python、Node、smoke/menu、角色檢查，以及本分支與 `main` 各兩次 GPU 預算檢查，
+沒有聲稱跑過選測器的整套瀏覽器腳本。
