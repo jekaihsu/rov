@@ -123,6 +123,7 @@ export function installChapter1({
   let lastFrameAt = null;
   let queue = [];
   let speaking = null;
+  let lineToken = 0;
   let cineMode = false;
   let cutAt = -Infinity;
   let hintSignature = '';
@@ -310,12 +311,20 @@ export function installChapter1({
     const next = queue.shift();
     const language = getLanguage();
     const scale = getFidelity().get('radioDuration') ?? 1;
-    speaking = {...next, until: clock + lineSeconds(next.text, language) * scale};
+    lineToken += 1;
+    const token = lineToken;
+    const startedAt = clock;
+    speaking = {...next, token, until: clock + lineSeconds(next.text, language) * scale};
     stage.speaker.textContent = next.speaker;
     stage.words.textContent = next.text;
     stage.radio.classList.add('speaking');
     log.push({id: next.id, at: Math.round(clock * 10) / 10, text: next.text});
+    // A recorded clip holds its caption for as long as it plays (audio clock), as in the cold open.
     Promise.resolve(voice.playLine?.({speaker: next.speaker, text: next.text, language}))
+      .then(function synced(result) {
+        if (!speaking || speaking.token !== token || !result?.duration) return;
+        speaking.until = Math.max(speaking.until, startedAt + result.duration * scale);
+      })
       .catch(function quiet() {});
   }
   // The work hint names the next deliverable, so the one hint on screen also says where to go.
