@@ -1,5 +1,6 @@
 // Harbor construction and attached marine colonies, dimensioned from the collision obstacles.
 import * as THREE from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 import {prop} from './harbor_props.js';
 
@@ -33,8 +34,8 @@ function pileSkin(set) {
   const displacementMap = load('height');
   for (const texture of [map, orm, normalMap, displacementMap]) texture.wrapS = THREE.RepeatWrapping;
   const material = new THREE.MeshStandardMaterial({map, normalMap, roughnessMap: orm,
-    aoMap: orm, metalness: 0, displacementMap, displacementScale: .055});
-  // Scale only radial relief. The instance stretches vertically to the full pile length.
+    aoMap: orm, metalness: 0, displacementMap, displacementScale: .033});
+  // Displace only the shafts' radial relief, in metres. Crown caps keep their sealed outline.
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace('#include <displacementmap_vertex>',
       'if (abs(objectNormal.y) < .5) {\n#include <displacementmap_vertex>\n}');
@@ -49,49 +50,48 @@ function pileSkin(set) {
   return material;
 }
 
-function pileRow(set, piles, seeded, material) {
-  const geometry = new THREE.CylinderGeometry(1, 1, 1, set.detailName === 'high' ? 32 : 18, set.detailName === 'high' ? 36 : 9);
-  const uv = geometry.attributes.uv;
-  const top = piles[0].p0[2];
-  const bottom = piles[0].p1[2];
-  for (let i = 0; i < uv.count; i++) {
-    const depth = bottom + (top - bottom) * uv.getY(i);
-    uv.setX(i, uv.getX(i) * Math.max(1, Math.round(piles[0].radius / .15)));
-    uv.setY(i, (18 - depth) / 20);
-  }
-  const mesh = new THREE.InstancedMesh(geometry, material, piles.length);
-  mesh.userData = {paintable: true, role: 'solid', colliders: piles.map(ob => ob.name)};
-  const item = new THREE.Object3D();
-  for (const [i, ob] of piles.entries()) {
-    const height = ob.p1[2] - ob.p0[2];
-    item.position.set(-ob.p0[1], -ob.p0[2] - height / 2, ob.p0[0]);
-    item.scale.set(ob.radius, height, ob.radius);
-    item.rotation.y = seeded(ob.name)() * Math.PI * 2;
-    item.updateMatrix();
-    mesh.setMatrixAt(i, item.matrix);
-    set.anchor(ob, mesh);
-    if (ob.p0[2] > 0) {
+// One draw for every shaft and cut-off crown. They share the banded coating unwrap.
+function buildPiles(set, piles, seeded, material) {
+  const high = set.detailName === 'high';
+  const parts = [];
+  for (const ob of piles) {
+    const [north, east, top] = ob.p0;
+    const bottom = ob.p1[2];
+    const wraps = Math.max(1, Math.round(ob.radius / .15));
+    const turn = seeded(ob.name)() * Math.PI * 2;
+    const shaft = new THREE.CylinderGeometry(ob.radius, ob.radius, bottom - top, high ? 32 : 18, high ? 36 : 9);
+    shaft.rotateY(turn);
+    shaft.translate(-east, -(top + bottom) / 2, north);
+    const {uv} = shaft.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      const depth = bottom + (top - bottom) * uv.getY(i);
+      uv.setXY(i, uv.getX(i) * wraps, (18 - depth) / 20);
+    }
+    parts.push(shaft);
+    if (top > 0) {
       // The cut-off dolphins end underwater. Their capsule crown is exposed to the hull and tether.
       const crown = new THREE.SphereGeometry(ob.radius, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2);
       const crownUV = crown.attributes.uv;
       for (let vertex = 0; vertex < crownUV.count; vertex++) {
-        const depth = ob.p0[2] - crown.attributes.position.getY(vertex);
-        crownUV.setXY(vertex, crownUV.getX(vertex) * Math.max(1, Math.round(ob.radius / .15)), (18 - depth) / 20);
+        const depth = top - crown.attributes.position.getY(vertex);
+        crownUV.setXY(vertex, crownUV.getX(vertex) * wraps, (18 - depth) / 20);
       }
-      crown.rotateY(item.rotation.y);
-      crown.translate(-ob.p0[1], -ob.p0[2], ob.p0[0]);
-      set.addBatched('pile-crowns', crown, 'pileCrown', [ob.name], 'solid', [ob]);
+      crown.rotateY(turn);
+      crown.translate(-east, -top, north);
+      parts.push(crown);
     }
     colony(set, ob, seeded);
   }
+  const mesh = new THREE.Mesh(mergeGeometries(parts), material);
+  for (const part of parts) part.dispose();
+  mesh.userData = {paintable: true, role: 'solid', colliders: piles.map(ob => ob.name)};
+  for (const ob of piles) set.anchor(ob, mesh);
   set.group.add(mesh);
 }
 export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
   if (set.world.scenario?.key !== 'harbor_inspection') return;
-  let skin;
   const makeMaterial = set.makeMaterial;
   set.makeMaterial = function harborMaterial(kind) {
-    if (kind === 'pileCrown') return skin;
     if (kind === 'fenderMarker' || kind === 'quayRunoff') {
       const color = kind === 'fenderMarker' ? 0xc6a34c : 0x924a27;
       const paint = new THREE.MeshStandardMaterial({color, roughness: .93});
@@ -121,17 +121,8 @@ export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
     consumed.add(debris.name);
   }
   const piles = obstacles.filter(ob => ob.kind === 'pile');
-  const rows = new Map();
-  for (const ob of piles) {
-    const key = [ob.p0[2], ob.p1[2], ob.radius].join();
-    if (!rows.has(key)) rows.set(key, []);
-    rows.get(key).push(ob);
-    consumed.add(ob.name);
-  }
-  if (rows.size) {
-    skin = pileSkin(set);
-    for (const row of rows.values()) pileRow(set, row, seeded, skin);
-  }
+  if (piles.length) buildPiles(set, piles, seeded, pileSkin(set));
+  for (const ob of piles) consumed.add(ob.name);
   const solids = [];
   const metal = [];
   const roof = [];

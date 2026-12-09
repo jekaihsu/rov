@@ -43,6 +43,7 @@ const P = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
  * entry-level GPU, where shading cost grows with every texture read (render_quality.js automaticSceneDetail).
  */
 export function structureDetail(renderer = null) {
+  if (new URLSearchParams(globalThis.location?.search).has('safe')) return 'low';
   let mode = 'auto';
   try {
     mode = globalThis.localStorage?.getItem('rov.quality') || 'auto';
@@ -479,6 +480,15 @@ function rockArmour(set, colliders, kind) {
     mesh.setMatrixAt(i, m);
   });
   mesh.instanceMatrix.needsUpdate = true;
+  // Instances and their scanned replacements fit inside these world-space spheres.
+  const bounds = new THREE.Box3();
+  const sphere = new THREE.Sphere();
+  const box = new THREE.Box3();
+  for (const {centre, rho} of items) {
+    sphere.set(centre, rho).getBoundingBox(box);
+    bounds.union(box);
+  }
+  set.rocks.push({mesh, bounds});
   mesh.userData.colliders = colliders.map((ob) => ob.name);
   mesh.userData.role = 'solid';
   mesh.userData.paintable = true;
@@ -676,7 +686,8 @@ function propeller(set, obs) {
     const b = edges.find((o) => o.name === a.name.slice(0, -1) + 'b');
     if (b) parts.push(bladeGeometry(a, b));
   }
-  const mesh = set.add(merged(parts), 'bronze', [hub.name, ...edges.map((o) => o.name)], 'solid', [hub, ...edges]);
+  const material = set.world.scenario?.key === 'free_dive_wreck' ? 'steelPlate' : 'bronze';
+  const mesh = set.add(merged(parts), material, [hub.name, ...edges.map((o) => o.name)], 'solid', [hub, ...edges]);
   mesh.material.side = THREE.DoubleSide;
 }
 

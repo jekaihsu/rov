@@ -1,5 +1,6 @@
 // Training screen: internal course map (S6), story chapters, incident drills, and
 // scenario training. The course map is hidden on the Steam edition.
+import { internalLabel } from './front_page.js';
 import { chapterStatus, chaptersByCategory, trainingScenarios } from './catalogue.js';
 import { chapterCard, scenarioCard } from './cards.js';
 import { createSettingsPanel } from './settings.js';
@@ -8,6 +9,8 @@ import { replayCard } from '../story/cold_open_menu.js';
 import { isInternalEdition } from '../training/edition.js';
 import { buildCourseMap } from '../training/map.js';
 import { localize } from '../i18n/index.js';
+
+import {labels as editorLabels} from '../training/editor_strings.js';
 
 const STRINGS = localize('menu.training', {
   title: '訓練',
@@ -89,7 +92,31 @@ export function buildTraining(ctx) {
       mount: function mountCourses(container) {
         container.append(element('p', 'menu-help', STRINGS.coursesHelp));
         const host = element('div', 'training-map-host');
-        container.append(host);
+        const editor = element('button', 'menu-link', editorLabels.editor);
+        editor.hidden = true;
+        editor.onclick = function openEditor() {
+          location.assign('mission-editor/' + location.search);
+        };
+        container.append(editor);
+        const custom = element('div', 'training-group');
+        container.append(custom, host);
+        async function loadLocal() {
+          try {
+            const response = await fetch('/api/missions');
+            if (!response.ok) return;
+            const lessons = await response.json();
+            editor.hidden = false;
+            custom.replaceChildren();
+            if (lessons.length) custom.append(element('h3', 'training-group-title', editorLabels.courses));
+            for (const lesson of lessons) {
+              const button = element('button', 'menu-link', lesson.title);
+              button.dataset.lesson = lesson.id;
+              button.onclick = () => ctx.chooseTrainingLesson(lesson);
+              custom.append(button);
+            }
+          } catch { /* Older hosts have no local course folder. */ }
+        }
+        loadLocal();
         function refresh() {
           host.replaceChildren(buildCourseMap({
             catalogue: ctx.data.training || {courses: [], incidents: []},
@@ -102,8 +129,8 @@ export function buildTraining(ctx) {
     });
   }
 
-  tabs.push(
-    {
+  if (isInternalEdition()) {
+    tabs.push({
       id: 'story',
       label: STRINGS.tabs.story,
       mount: list(STRINGS.storyHelp, function storyRows() {
@@ -111,7 +138,9 @@ export function buildTraining(ctx) {
         if (ctx.replayColdOpen) rows.push(replayCard(rows.length, ctx.replayColdOpen));
         return rows;
       }),
-    },
+    });
+  }
+  tabs.push(
     {
       id: 'drills',
       label: STRINGS.tabs.drills,
@@ -147,6 +176,18 @@ export function buildTraining(ctx) {
     });
   }
 
+  if (isInternalEdition()) {
+    tabs.push({
+      id: 'internal',
+      label: internalLabel(),
+      mount(pane) {
+        const open = element('button', 'bp-primary', internalLabel());
+        open.id = 'openInternal';
+        open.onclick = function openTools() { ctx.go('internal'); };
+        pane.append(open);
+      },
+    });
+  }
   const panel = createSettingsPanel({
     idPrefix: 'training',
     tabs,
