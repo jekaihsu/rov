@@ -26,8 +26,8 @@ VOICE = SIMULATOR / 'tools' / 'voice'
 IDS = 'P1-001,P1-019,K1-N01'
 LINE = 'P1-019'
 BROADCAST = 'K1-N01'
-# Audio-clock tolerances. The clip must be at its end (voice.js END_SLACK_S) when the caption clears.
-END_POSITION_S = 0.15
+# Audio-clock tolerances. The clip must be at its end when the caption clears.
+END_POSITION_S = 0.05
 SYNC_S = 0.8
 SKIP_MARGIN_S = 0.3
 
@@ -130,7 +130,6 @@ def run():
         assert done['colour'] == 'radio', done
         assert done['position'] is not None and done['position'] >= done['duration'] - END_POSITION_S, done
         assert done['elapsed'] is not None and abs(done['elapsed'] - done['duration']) < SYNC_S, done
-        print(f'sync detail: {done}', flush=True)
 
         page.evaluate("(id) => window.__voiceLab.select(id)", BROADCAST)
         page.click('#voiceLabPlay')

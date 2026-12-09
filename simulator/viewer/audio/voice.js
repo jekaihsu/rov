@@ -21,8 +21,10 @@ const LANGUAGE_ALIASES = {
   'zh-CN': ['zh-CN', 'zh-Hans'],
 };
 
-// A clip counts as finished this close to its end on the audio clock.
-const END_SLACK_S = 0.15;
+// Decoded clips kept in memory, the scheduling lead for a clip start, and how long to wait for resume().
+const CLIP_CACHE = 24;
+const START_LEAD_S = 0.02;
+const RESUME_WAIT_MS = 300;
 
 let sharedVoice;
 let indexCache = null;
@@ -161,10 +163,10 @@ function createController() {
   let engine = null;
   let music = null;
   let base = VOICE_BASE;
-  let element = null;
-  let sourceNode = null;
   let gainNode = null;
   let radio = null;
+  let source = null;
+  let clipDuration = null;
   let currentKey = '';
   let revision = 0;
   let utterance = null;
@@ -174,8 +176,8 @@ function createController() {
   let endWaiter = null;
   let colour = 'radio';
   let startedAt = null;
-  let endMarker = null;
   let lastFinish = null;
+  const clips = new Map();
   const boundEngines = new WeakSet();
 
   function audioNow() {
@@ -187,60 +189,11 @@ function createController() {
     radio?.apply(colourSettings(colour, engine?.settings || {}));
   }
 
-  // Audio-clock time of clip position 0: the position is subtracted, so a late event does not shift it.
-  // Refreshed on every time update, so a stall while buffering moves the start instead of counting as lag.
-  function markStart() {
+  // Clip position on the audio clock, clamped to the clip.
+  function position() {
     const now = audioNow();
-    if (!live || !element || now === null || element.ended || element.paused) return;
-    if (!Number.isFinite(element.currentTime)) return;
-    startedAt = now - element.currentTime;
-    armEnd();
-  }
-
-  function disarmEnd() {
-    if (!endMarker) return;
-    endMarker.onended = null;
-    try {
-      endMarker.stop();
-    } catch {
-      // Already stopped.
-    }
-    endMarker.disconnect();
-    endMarker.silent.disconnect();
-    endMarker = null;
-  }
-
-  // The media element reports 'ended' only after its output pipeline drains, which can be most of a second
-  // after the last sample is heard. A silent node scheduled on the audio clock marks the real end instead,
-  // so the caption clears with the sound. A stall moves the projected end; the marker then re-arms.
-  function armEnd() {
-    const duration = element?.duration;
-    if (!live || startedAt === null || !Number.isFinite(duration) || !engine?.ctx?.createConstantSource) return;
-    const endAt = startedAt + duration;
-    if (endMarker && Math.abs(endMarker.endAt - endAt) < END_SLACK_S) return;
-    disarmEnd();
-    const marker = engine.ctx.createConstantSource();
-    const silent = engine.ctx.createGain();
-    silent.gain.value = 0;
-    marker.connect(silent);
-    silent.connect(engine.ctx.destination);
-    marker.endAt = endAt;
-    marker.silent = silent;
-    marker.onended = function clipEndOnAudioClock() {
-      silent.disconnect();
-      if (endMarker !== marker) return;
-      endMarker = null;
-      if (!live || !element) return;
-      if (element.ended || element.currentTime >= element.duration - END_SLACK_S) {
-        finish('ended');
-        element.pause();
-      } else {
-        markStart();
-      }
-    };
-    marker.start();
-    marker.stop(Math.max(engine.ctx.currentTime + END_SLACK_S / 3, endAt));
-    endMarker = marker;
+    if (startedAt === null || now === null || clipDuration === null) return null;
+    return Math.min(clipDuration, Math.max(0, now - startedAt));
   }
 
   function voiceLevel() {
@@ -253,13 +206,11 @@ function createController() {
     if (!live) return;
     live = false;
     const now = audioNow();
-    const position = element && Number.isFinite(element.currentTime) ? element.currentTime : null;
     lastFinish = {
       reason,
-      position,
+      position: position(),
       audioElapsed: startedAt !== null && now !== null ? now - startedAt : null,
     };
-    disarmEnd();
     radio?.setTalking(false);
     if (opened) {
       opened = false;
@@ -323,24 +274,65 @@ function createController() {
   }
 
   function ensureGraph() {
-    if (!engine?.ctx || !engine.buses?.voice) return null;
-    if (element) return element;
-    element = new Audio();
-    element.preload = 'auto';
-    sourceNode = engine.ctx.createMediaElementSource(element);
+    if (!engine?.ctx || !engine.buses?.voice) return false;
+    if (radio) return true;
     gainNode = engine.ctx.createGain();
     gainNode.gain.value = 1;
     radio = createRadioProcessor(engine.ctx);
     applyColour();
-    sourceNode.connect(radio.input);
     radio.output.connect(gainNode);
     gainNode.connect(engine.buses.voice);
-    element.onended = function clipEnded() {
-      finish('ended');
-    };
-    element.onplaying = markStart;
-    element.ontimeupdate = markStart;
-    return element;
+    return true;
+  }
+
+  // Clips are decoded into AudioBuffers and played on the audio clock. A media element reports 'ended' only
+  // after its output pipeline drains, which can be most of a second after the last sample, and the caption
+  // would linger by that much.
+  function loadClip(url) {
+    if (clips.has(url)) return clips.get(url);
+    const ctx = engine.ctx;
+    const pending = fetch(url)
+      .then(function readBytes(response) {
+        if (!response.ok) throw new Error(`voice clip ${response.status}`);
+        return response.arrayBuffer();
+      })
+      .then(function decode(bytes) {
+        return ctx.decodeAudioData(bytes);
+      });
+    pending.catch(function forget() {
+      clips.delete(url);
+    });
+    clips.set(url, pending);
+    while (clips.size > CLIP_CACHE) clips.delete(clips.keys().next().value);
+    return pending;
+  }
+
+  async function contextRunning() {
+    const ctx = engine?.ctx;
+    if (!ctx || ctx.state === 'closed') return false;
+    if (ctx.state === 'running') return true;
+    const resumed = ctx.resume().then(function ok() {
+      return true;
+    }, function failed() {
+      return false;
+    });
+    const waited = new Promise(function giveUp(resolve) {
+      setTimeout(resolve, RESUME_WAIT_MS, false);
+    });
+    await Promise.race([resumed, waited]);
+    return ctx.state === 'running';
+  }
+
+  function releaseSource() {
+    if (!source) return;
+    source.onended = null;
+    try {
+      source.stop();
+    } catch {
+      // Not started or already stopped.
+    }
+    source.disconnect();
+    source = null;
   }
 
   function stop() {
@@ -351,13 +343,7 @@ function createController() {
       utterance = null;
       globalThis.speechSynthesis.cancel();
     }
-    if (!element) {
-      currentKey = '';
-      return;
-    }
-    element.pause();
-    element.removeAttribute('src');
-    element.load();
+    releaseSource();
     currentKey = '';
   }
 
@@ -367,13 +353,13 @@ function createController() {
       stop();
       return {played: false, missing: true};
     }
-    if (key === currentKey && element && !element.paused) {
+    if (key === currentKey && source && live) {
       return {
         played: true,
         missing: false,
         reused: true,
         id: id || lineId(language, speaker, text),
-        duration: element.duration,
+        duration: clipDuration,
       };
     }
     const request = ++revision;
@@ -382,6 +368,7 @@ function createController() {
     if (request !== revision) return {played: false, superseded: true};
     const resolved = resolveClip(index, language, speaker, text, id, base, catalog);
     stop();
+    const ticket = revision;
     currentKey = key;
     if (!resolved || resolved.missing || !resolved.url) {
       if (localRate && speakLocal(text, language, localRate)) return {played: true, local: true};
@@ -390,33 +377,43 @@ function createController() {
       }
       return {played: false, missing: true, id: resolved?.id};
     }
-    const audio = ensureGraph();
-    if (!audio) {
-      playStaticFallback(engine);
+    if (!ensureGraph() || !await contextRunning()) {
+      if (ticket === revision) playStaticFallback(engine);
       return {played: false, missing: true, id: resolved.id, reason: 'no-audio-context'};
     }
-    audio.src = resolved.url;
+    let buffer;
+    try {
+      buffer = await loadClip(resolved.url);
+    } catch {
+      if (ticket === revision) playStaticFallback(engine);
+      return {played: false, missing: true, id: resolved.id};
+    }
+    if (ticket !== revision) return {played: false, superseded: true};
+    const node = engine.ctx.createBufferSource();
+    node.buffer = buffer;
+    node.connect(radio.input);
+    source = node;
+    clipDuration = buffer.duration;
     colour = speakerColour(catalog, speaker);
-    startedAt = null;
     lastFinish = null;
     applyColour();
-    radio?.setTalking(true);
-    radio?.click('open');
+    radio.setTalking(true);
+    radio.click('open');
     opened = true;
     live = true;
     const ended = new Promise(function settle(resolve) {
       endWaiter = resolve;
     });
+    node.onended = function clipEnded() {
+      if (source !== node) return;
+      finish('ended');
+      source = null;
+      node.disconnect();
+    };
     music?.duck?.(4);
-    try {
-      await audio.play();
-      const duration = Number.isFinite(audio.duration) ? audio.duration : null;
-      return {played: true, missing: false, id: resolved.id, duration, ended};
-    } catch {
-      finish('error');
-      playStaticFallback(engine);
-      return {played: false, missing: true, id: resolved.id};
-    }
+    startedAt = engine.ctx.currentTime + START_LEAD_S;
+    node.start(startedAt);
+    return {played: true, missing: false, id: resolved.id, duration: clipDuration, ended};
   }
 
   async function warm() {
@@ -426,11 +423,10 @@ function createController() {
 
   // Audio-clock view of the current or last clip, for caption sync checks.
   function clock() {
-    const now = audioNow();
     return {
-      audioTime: now,
+      audioTime: audioNow(),
       startedAt,
-      position: element && Number.isFinite(element.currentTime) ? element.currentTime : null,
+      position: live ? position() : null,
       last: lastFinish ? {...lastFinish} : null,
     };
   }
@@ -447,14 +443,14 @@ function createController() {
       const index = await loadIndex(base);
       return {
         currentKey,
-        paused: !element || element.paused,
+        paused: !live,
         languages: Object.keys(index).filter(name => name !== 'ext'),
         counts: Object.fromEntries(Object.entries(index)
           .filter(([name, ids]) => name !== 'ext' && Array.isArray(ids))
           .map(([lang, ids]) => [lang, ids.length])),
         radio: radio ? radio.snapshot() : null,
         colour,
-        duration: element && Number.isFinite(element.duration) ? element.duration : null,
+        duration: clipDuration,
       };
     },
   };
