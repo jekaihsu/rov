@@ -1,0 +1,55 @@
+{
+  "intro": {
+    "t": 2.8999999999999995,
+    "playing": true,
+    "starts": 2,
+    "held": false
+  },
+  "characters": [
+    {
+      "id": "fang_qing",
+      "triangles": 1704
+    },
+    {
+      "id": "lin_cen",
+      "triangles": 1703
+    },
+    {
+      "id": "ma_li",
+      "triangles": 1705
+    },
+    {
+      "id": "zhou_kai",
+      "triangles": 1705
+    },
+    {
+      "id": "fang_qing",
+      "triangles": 24513
+    },
+    {
+      "id": "zhou_kai",
+      "triangles": 24113
+    },
+    {
+      "id": "lin_cen",
+      "triangles": 24113
+    },
+    {
+      "id": "ma_li",
+      "triangles": 24113
+    }
+  ],
+  "camera": [
+    -3.9272593062327337,
+    1.8568018688087318,
+    0.1697493047059827
+  ],
+  "quality": {
+    "mode": "medium",
+    "effectsSuppressed": false,
+    "scale": 100
+  },
+  "errors": [],
+  "urlParameters": "play=1&scenario=open_water&seed=1&quality=medium&fidelity=real&procedure=quick&nopip",
+  "note": "Live app cutscene; procedure=quick allows its launch clock to run without manually completing pre-dive checks. State sampled after screenshot. Final compositor counters are omitted; use gpu-check.json for frame budgets."
+}

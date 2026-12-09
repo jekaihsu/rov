@@ -1,0 +1,74 @@
+{
+  "format": "rov-trailer-1",
+  "title": "無名沉船外觀",
+  "fps": 60,
+  "width": 1920,
+  "height": 1080,
+  "shots": [
+    {
+      "id": "04-wreck",
+      "title": "無名沉船外觀",
+      "duration": 8,
+      "scenario": "wreck_survey",
+      "seed": 7,
+      "camera": {
+        "mode": "fixed",
+        "keyframes": [
+          {
+            "t": 0,
+            "position": [
+              -25,
+              -22,
+              41
+            ],
+            "lookAt": [
+              -16,
+              -26,
+              40
+            ],
+            "fov": 65
+          },
+          {
+            "t": 8,
+            "position": [
+              -24,
+              -22,
+              43
+            ],
+            "lookAt": [
+              -16,
+              -26,
+              40
+            ],
+            "fov": 65
+          }
+        ]
+      },
+      "drive": [
+        {
+          "t": 0,
+          "surge": 0,
+          "sway": 0,
+          "yaw": 0,
+          "heave": 0,
+          "keep_depth": true,
+          "led": 2,
+          "locked": false
+        }
+      ],
+      "hud": false,
+      "weather": {
+        "current_kn": 0.15,
+        "visibility_m": 22
+      },
+      "hero_at": 4.4,
+      "cards": {
+        "zh-Hant": "留下可辨認的範圍。",
+        "en": "Record what can be seen.",
+        "zh-Hans": "留下可辨认的范围。",
+        "ja": "見えた範囲を、記録する。"
+      },
+      "notes": "Theme film 026–034s. See docs/design/theme-film/storyboard.md for available-image limits; all numbers are scenario assumptions. Fixed exterior camera; 22 m visibility is a cinematic scenario assumption, not a measurement."
+    }
+  ]
+}

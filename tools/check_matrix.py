@@ -18,10 +18,12 @@ DEFAULT_CHECKS = (
     'browser_feedback_smoke',
     'browser_feel_smoke',
     'browser_gamepad_matrix_smoke',
+    'browser_controllers_smoke',
     # Four PlayStation profiles (standard and raw, DualSense and DualShock 4), each from title to dive and back.
     'browser_playstation_smoke',
     'browser_slow_render_smoke',
     'browser_connection_smoke',
+    'browser_robustness_smoke',
     'browser_hud_smoke',
     'browser_overlay_smoke',
     'browser_camera_smoke',
@@ -40,6 +42,7 @@ DEFAULT_CHECKS = (
     'browser_paint_smoke',
     'browser_campaign_smoke',
     'browser_training_smoke',
+    'browser_mission_editor_smoke',
     'browser_results_smoke',
     'browser_objective_card_smoke',
     # S1 small-fix: Esc opens pause on the deck checklist; first-dive guide is not duplicated.
@@ -79,6 +82,7 @@ BROWSER_PATHS = {
     # Identity marks decorate the launch menu; the chapter title card runs when a campaign chapter starts.
     'simulator/viewer/brand/': ('browser_brand_smoke', 'browser_menu_smoke', 'browser_menu_gamepad_smoke',
                                 'browser_campaign_smoke'),
+    'simulator/viewer/mission-editor/': ('browser_mission_editor_smoke',),
     'simulator/viewer/training/': ('browser_training_smoke', 'browser_menu_smoke', 'browser_campaign_smoke'),
     'simulator/viewer/feedback/': ('browser_feedback_smoke', 'browser_menu_smoke', 'browser_hud_smoke',
                                    'browser_menu_gamepad_smoke'),
@@ -148,5 +152,7 @@ def unit_checks(tier, paths=None):
     changed = {changed_test_module(p) for p in paths} - {None}
     product = [p for p in paths if not inert_for_python(p) and changed_test_module(p) is None]
     selected = set(names) if product else set()
+    if tier == "full" and any(p.startswith("docs/sdk/") for p in paths):
+        selected.update(("test_sdk_field_examples", "test_sdk_sandbox_examples"))
     selected.update(name for name in changed if name in all_names)
     return [n for n in all_names if n in selected]

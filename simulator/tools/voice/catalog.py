@@ -3,7 +3,8 @@
 
 Reads docs/story/lines.csv. Existing columns and ids are left as they are.
 Missing intensity, language and per-language duration estimates are filled in.
-Voice clips stay dry; radio colour is applied at playback.
+Voice clips stay dry; radio colour is applied at playback. A news broadcast plays with a
+broadcast colour instead of the radio chain (see COLOURS).
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ URGENT_MARKS = ('急', '喊', '厲', '告警', '緊張', '焦', '加壓', '吼',
 TOO_LONG_FLOOR_S = 8.0
 TOO_LONG_FACTOR = 1.75
 
-# Recording directions from docs/story/bible.md §3–§4. Playback applies the radio colour.
+# Recording directions from docs/story/bible.md §3–§4 and the K1 contacts. Playback applies the colour.
 CREW = {
     '林岑': {
         'key': 'supervisor',
@@ -92,7 +93,43 @@ CREW = {
         'tone': '乾、急、專業；安穩後明顯降速',
         'radio': '海上對講、風噪略重',
     },
+    '余禾': {
+        'key': 'telecom',
+        'age': '28–36',
+        'pace': '中等、逐項確認',
+        'tone': '值班口吻、有禮但不寒暄；接通時才放鬆',
+        'radio': '岸台電話感',
+    },
+    '谷弦': {
+        'key': 'cableship',
+        'age': '40–50',
+        'pace': '慢、短句',
+        'tone': '甲板領班，穩住呼吸；不催人',
+        'radio': '甲板對講、風噪略重',
+    },
+    '播報': {
+        'key': 'newsreader',
+        'age': '35–50',
+        'pace': '中等、播報節奏',
+        'tone': '新聞主播，只讀已核實的事實，不帶情緒',
+        'radio': '廣播音色：收音機／電視喇叭，不加無線電失真',
+        'colour': 'broadcast',
+    },
 }
+# Playback colour per speaker. Anything not listed here plays through the player's radio chain.
+COLOURS = ('radio', 'broadcast')
+
+
+def speaker_colours() -> dict:
+    """Speakers whose clips skip the radio chain, keyed by on-screen speaker name."""
+    colours = {}
+    for name, profile in CREW.items():
+        colour = profile.get('colour', 'radio')
+        if colour not in COLOURS:
+            raise ValueError(f'{name} has unknown colour {colour}')
+        if colour != 'radio':
+            colours[name] = colour
+    return dict(sorted(colours.items()))
 
 
 def line_hash(language: str, speaker: str, text: str) -> str:
@@ -209,7 +246,7 @@ def build_catalog(rows: list[dict]) -> dict:
             digest = line_hash(code, speaker, text)
             by_hash[code].setdefault(digest, row['id'])
     ordered = {code: dict(sorted(by_hash[code].items())) for code in LANGUAGE_ORDER}
-    return {'version': 1, 'byHash': ordered}
+    return {'version': 1, 'byHash': ordered, 'colours': speaker_colours()}
 
 
 def check_rows(rows: list[dict], catalog: dict | None = None) -> list[str]:
@@ -238,6 +275,8 @@ def check_rows(rows: list[dict], catalog: dict | None = None) -> list[str]:
         built = build_catalog(rows)
         if catalog.get('byHash') != built['byHash']:
             errors.append('catalog.json is out of date with lines.csv')
+        if catalog.get('colours') != built['colours']:
+            errors.append('catalog.json speaker colours are out of date with catalog.py')
         seen_hash = {}
         for row in rows:
             if not voiced(row):

@@ -1,0 +1,75 @@
+{
+  "fixture": "Four actual DistanceCrew actors, same rig/actions, no boat or shadow pass. Full scene budget measured separately.",
+  "far": {
+    "counts": {
+      "frame": 1,
+      "calls": 4,
+      "triangles": 6817,
+      "points": 0,
+      "lines": 0
+    },
+    "members": [
+      {
+        "id": "fang_qing",
+        "near": false,
+        "detailed": false,
+        "bones": 31
+      },
+      {
+        "id": "zhou_kai",
+        "near": false,
+        "detailed": false,
+        "bones": 31
+      },
+      {
+        "id": "lin_cen",
+        "near": false,
+        "detailed": false,
+        "bones": 31
+      },
+      {
+        "id": "ma_li",
+        "near": false,
+        "detailed": false,
+        "bones": 31
+      }
+    ],
+    "error": null
+  },
+  "near": {
+    "counts": {
+      "frame": 2,
+      "calls": 47,
+      "triangles": 96888,
+      "points": 0,
+      "lines": 0
+    },
+    "members": [
+      {
+        "id": "fang_qing",
+        "near": true,
+        "detailed": true,
+        "bones": 31
+      },
+      {
+        "id": "zhou_kai",
+        "near": true,
+        "detailed": true,
+        "bones": 31
+      },
+      {
+        "id": "lin_cen",
+        "near": true,
+        "detailed": true,
+        "bones": 31
+      },
+      {
+        "id": "ma_li",
+        "near": true,
+        "detailed": true,
+        "bones": 31
+      }
+    ],
+    "error": null
+  }
+}

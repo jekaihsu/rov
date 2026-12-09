@@ -1,0 +1,11 @@
+{
+ "_doc": "Justified exceptions. Each entry: {\"path\": ..., optional \"name\": ..., \"reason\": ...}. Reviewers check every new entry.",
+ "browser-helpers": [
+  {"path": "simulator/tools/browser_expedition_perf.py",
+   "reason": "Starts its own deterministic photo fixture host on fixed ports (see check_matrix.DEFAULT_CHECKS note); not a standard smoke."}
+ ],
+ "large-asset": [],
+ "npm-licence": [],
+ "brand-strings": [],
+ "tests-kept": []
+}
