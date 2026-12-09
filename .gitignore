@@ -13,6 +13,7 @@ node_modules/
 simulator/output/
 output/
 simulator/viewer/_trailer_clips/
+simulator/viewer/audio/voice/lab/
 simulator/desktop/backend/
 simulator/desktop/out/
 simulator/desktop/steam/logs/

@@ -9,6 +9,10 @@ try {
   const { installSaves } = await import('./saves/bootstrap.js');
   await installSaves();
   const query = new URLSearchParams(location.search);
+  if (query.has('voicelab')) {
+    const { installVoiceLab } = await import('./audio/voice_lab.js');
+    installVoiceLab();
+  }
   const replay = query.has('replay') || document.documentElement.dataset.replay || window.QYSIM_REPLAY;
   if (query.get('play') === '1' || replay) {
     document.documentElement.classList.add('in-game');

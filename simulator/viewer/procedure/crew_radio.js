@@ -104,10 +104,20 @@ export function createCrewRadio() {
     root.setAttribute(OPEN_ATTRIBUTE, '');
     const locale = localRate ? getLanguage() : 'zh-Hant';
     const language = {'zh-Hant': 'zh-TW', 'zh-Hans': 'zh-CN'}[locale] || locale;
-    Promise.resolve(voice.playLine({speaker: name, text: line, language, localRate})).catch(function ignore() {});
-    const duration = LINE_MS * (getFidelity().get("radioDuration") ?? 1);
-    busyUntil = performance.now() + duration;
-    timer = setTimeout(showNext, duration + (queue.length ? GAP_MS : 0));
+    const scale = getFidelity().get('radioDuration') ?? 1;
+    const fallback = LINE_MS * scale;
+    const started = performance.now();
+    Promise.resolve(voice.playLine({speaker: name, text: line, language, localRate})).then(function synced(result) {
+      if (root.hidden || text.textContent !== line || !result?.duration) return;
+      const hold = Math.max(fallback, result.duration * 1000 * scale);
+      const remaining = hold - (performance.now() - started);
+      if (remaining <= 0) return;
+      clearTimeout(timer);
+      busyUntil = performance.now() + remaining;
+      timer = setTimeout(showNext, remaining + (queue.length ? GAP_MS : 0));
+    }).catch(function ignore() {});
+    busyUntil = started + fallback;
+    timer = setTimeout(showNext, fallback + (queue.length ? GAP_MS : 0));
   }
   function say(call) {
     if (!call) return;
@@ -115,12 +125,14 @@ export function createCrewRadio() {
     if (!timer && performance.now() >= busyUntil) showNext();
   }
   function clear() {
+    const wasOpen = !root.hidden;
     queue.length = 0;
     clearTimeout(timer);
     timer = null;
     busyUntil = 0;
     root.hidden = true;
     root.removeAttribute(OPEN_ATTRIBUTE);
+    if (wasOpen) voice.stop();
   }
   /** The text on screen and the calls waiting behind it (browser checks). */
   function debug() {
