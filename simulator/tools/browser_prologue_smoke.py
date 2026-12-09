@@ -11,8 +11,9 @@ OUT = Path(__file__).resolve().parents[1] / 'output' / 'prologue-harbor'
 DOCS = Path(__file__).resolve().parents[2] / 'docs' / 'design' / 'prologue-harbor'
 STATE = """() => {
   const s = window.__viewer.S;
-  return {beat:s.campaign.node?.id, status:s.campaign.status, p:s.pos, yaw:s.euler[2],
-          locked:s.locked, hold:s.keep_depth, target:s.campaign.node?.target};
+  return {beat:s.campaign.node?.id, status:s.campaign.status, t:s.t, p:s.pos, yaw:s.euler[2],
+          locked:s.locked, hold:s.keep_depth, target:s.campaign.node?.target, photos:s.photos,
+          accepted:s.campaign.accepted};
 }"""
 
 RECORD_BEATS = """() => {
@@ -21,6 +22,8 @@ RECORD_BEATS = """() => {
   new MutationObserver(function record() {
     const beats = window.__prologueBeats;
     if (beats[beats.length - 1] !== root.dataset.beat) beats.push(root.dataset.beat);
+    // The report card is short. Keep its words: the radio line is set in the same step as the beat.
+    if (root.dataset.beat === 'report') window.__prologueReport = root.querySelector('.cold-open-words').textContent;
   }).observe(root, {attributes: true, attributeFilter: ['data-beat']});
 }"""
 
@@ -61,6 +64,8 @@ HOLD_BEATS = ('hold', 'trim', 'A', 'B', 'C')
 # Photo stations sit this far short of each landmark, facing it (qysim/harbor_shallows.py), so the landmark is
 # centred. The shutter only counts from at least 2 m short along the launch-lane bearing (campaign/beats.py).
 STATION_M = 2.6
+# Number plate on pile 2 (qysim/harbor_shallows.py PILE_2_FACE): the hold and trim beats keep it centred.
+PILE_2_FACE = (5.3, 0.0, 2.8)
 # Hold the camera half a metre over the crab pot lid rather than at the bed.
 FLOOR_DEPTH = 5.1
 
@@ -77,21 +82,48 @@ def station_keys(state, keys):
     east = target[1] - pos[1]
     down = min(target[2], FLOOR_DEPTH) - pos[2]
     stand_off = (north * target[0] + east * target[1]) / radial
-    # The host only asks for a radial stand-off and a centred landmark, not the exact station. Once in that band,
-    # stop flying and just face the landmark, so a current cannot keep the bot chasing the station point.
-    in_band = 2.1 <= stand_off <= 5 and math.hypot(north, east) < 5.5
+    # The host only asks for a radial stand-off and a centred landmark. Near the station, stop flying and just face
+    # the landmark, so a current cannot keep the bot chasing the exact point.
+    in_band = 2.1 <= stand_off <= 3.4 and math.hypot(to_north, to_east) < 1.1
     travel = not in_band and math.hypot(to_north, to_east) > .55
-    bearing = math.atan2(to_east, to_north) if travel else math.atan2(east, north)
+    face = math.atan2(east, north)
+    # A station behind the landmark-facing heading is reached in reverse, keeping the landmark in view.
+    back = travel and math.cos(math.atan2(to_east, to_north) - face) < -.5
+    bearing = math.atan2(to_east, to_north) if travel and not back else face
     error = (math.degrees(bearing) - state['yaw'] + 540) % 360 - 180
+    # Lead the turn by the measured yaw rate. A held key at every sample overshoots by tens of degrees.
+    rate = state.get('rate', 0)
+    lead = error - rate * .8
     want = set()
-    if abs(error) > 8:
-        want.add(keys['yaw'][int(error < 0)])
+    if abs(lead) > 6:
+        want.add(keys['yaw'][int(lead < 0)])
     if travel and abs(error) < 25:
-        want.add(keys['surge'][0])
+        want.add(keys['surge'][int(back)])
     if abs(down) > .35:
         want.add(keys['heave'][int(down > 0)])
-    framed = not travel and abs(error) < 9 and stand_off >= 2.1 and abs(down) < .5
+    framed = not travel and abs(error) < 9 and abs(rate) < 5 and stand_off >= 2.1 and abs(down) < .5
     return want, 'photo' if framed else None
+
+
+def yaw_rate(previous, state):
+    """Degrees per second of host time between two samples; zero across a gap or a paused host."""
+    if not previous or not 0 < state['t'] - previous['t'] < 1.5:
+        return previous.get('rate', 0) if previous else 0
+    turn = (state['yaw'] - previous['yaw'] + 540) % 360 - 180
+    return turn / (state['t'] - previous['t'])
+
+
+def pile_keys(state, keys):
+    """Keys that hold the pile 2 station at the current depth, facing the number plate."""
+    return station_keys({**state, 'target': [*PILE_2_FACE[:2], state['p'][2]]}, keys)[0]
+
+
+def speed(previous, state):
+    """Horizontal ground speed in m/s between two samples; the last value across a gap."""
+    if not previous or not 0 < state['t'] - previous['t'] < 1.5:
+        return previous.get('speed', 0) if previous else 0
+    moved = math.hypot(state['p'][0] - previous['p'][0], state['p'][1] - previous['p'][1])
+    return moved / (state['t'] - previous['t'])
 
 
 def play_prologue(page, shots=None, keys=None):
@@ -102,11 +134,16 @@ def play_prologue(page, shots=None, keys=None):
     frames = []
     seen = []
     held = set()
+    previous = None
+    entered = time.monotonic()
     last_press = 0
     last_report = 0
     deadline = time.monotonic() + timeout(420000) / 1000
     while time.monotonic() < deadline:
         state = page.evaluate(STATE)
+        state['rate'] = yaw_rate(previous, state)
+        state['speed'] = speed(previous, state)
+        previous = state
         if state['status'] == 'completed':
             break
         beat = state['beat']
@@ -123,9 +160,9 @@ def play_prologue(page, shots=None, keys=None):
                 # A slow capture must not leave a stick held: the vehicle would spin or run on while the page waits.
                 held = release(page, held)
                 path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
-                if beat == 'black':
-                    # The black card is DOM over the canvas: no frame needs drawing, and the short establishing
-                    # shot that follows must not be lost to a slow capture.
+                if beat in ('black', 'harbor'):
+                    # Both cards are DOM over the canvas: no frame needs drawing. The establishing shot after the
+                    # black card is short, and the chapter card leaves after 3.5 s; neither may wait on a render.
                     page.screenshot(path=str(path), type='jpeg', quality=82, timeout=timeout(30000))
                 elif beat in ('establish', 'ais'):
                     # Live frames so the scripted shot and the letterbox settle.
@@ -137,24 +174,31 @@ def play_prologue(page, shots=None, keys=None):
                     page.wait_for_timeout(450)
                     capture(page, path)
                 frames.append((path, beat))
-            if beat == 'report':
-                assert '3/3' in page.locator('#prologue .cold-open-words').inner_text()
+            entered = time.monotonic()
         if time.monotonic() - last_report > 5:
             last_report = time.monotonic()
             print('  ', beat, [round(v, 2) for v in state['p']], 'locked' if state['locked'] else 'armed',
-                  'hold' if state['hold'] else '', flush=True)
+                  'hold' if state['hold'] else '', 'photos', state['photos'], 'accepted', state['accepted'], flush=True)
         # A captured or stalled page can outlast the RC worker's hold, and the failsafe locks the motors. Re-arm.
         if beat == 'unlock' or beat in FLIGHT_BEATS and state['locked']:
             if state['locked']:
                 tap = 'lock'
+        elif beat == 'hold' and not state['hold'] and time.monotonic() - entered < 8 and pile_keys(state, keys):
+            # Back off the drift toward pile 2 first, then engage depth hold.
+            want = pile_keys(state, keys)
         elif beat in HOLD_BEATS and not state['hold']:
             tap = 'depth'
         elif beat == 'descend':
             want.add(keys['heave'][1])
         elif beat == 'approach':
-            want.add(keys['surge'][0])
+            # Creep in. A fast run would carry the vehicle onto the pile once the pilot lets go in the coast beat.
+            if state['speed'] < .2:
+                want.add(keys['surge'][0])
             if state['p'][2] < 3.8:
                 want.add(keys['heave'][1])
+        elif beat in ('hold', 'trim'):
+            # With depth hold on, trim back off the drift with small pushes and keep pile 2 centred.
+            want = pile_keys(state, keys)
         elif state['target']:
             want, tap = station_keys(state, keys)
         for key in held - want:
@@ -163,14 +207,30 @@ def play_prologue(page, shots=None, keys=None):
             page.keyboard.down(key)
         held = want
         if tap and time.monotonic() - last_press > 1:
-            # The shutter records the pose first. The slower documentation frame follows with the sticks released.
-            page.keyboard.press(keys[tap])
-            last_press = time.monotonic()
-            if shots and tap == 'photo' and not any(name == beat for _, name in frames):
+            if tap == 'photo':
+                # Taking the picture stalls the page, and the RC worker repeats the last packet meanwhile. Centre
+                # the sticks first, or a held turn key keeps turning the vehicle off the landmark.
                 held = release(page, held)
-                path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
-                capture(page, path)
-                frames.append((path, beat))
+                page.wait_for_timeout(200)
+            if tap:
+                # Hold the key like a person would, so the press reaches the RC worker as a held button.
+                page.keyboard.press(keys[tap], delay=250 if tap == 'photo' else 0)
+                last_press = time.monotonic()
+                if tap == 'photo':
+                    # The viewer renders the picture before the host records the pose. Hold still until it lands.
+                    before = state['photos']
+                    settle = time.monotonic() + timeout(8000) / 1000
+                    while state['photos'] == before and state['beat'] == beat and time.monotonic() < settle:
+                        page.wait_for_timeout(150)
+                        state = page.evaluate(STATE)
+                    print('   shutter', beat, [round(v, 2) for v in state['p']], round(state['yaw']),
+                          'photos', state['photos'], 'accepted', state['accepted'], flush=True)
+                    if shots and state['photos'] > before:
+                        # Document what the shutter saw: the sticks are still centred. A retry overwrites the frame.
+                        path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
+                        capture(page, path)
+                        if not any(name == beat for _, name in frames):
+                            frames.append((path, beat))
         page.wait_for_timeout(110)
     skip_render(page, False)
     assert state['status'] == 'completed', state
@@ -182,6 +242,8 @@ def play_prologue(page, shots=None, keys=None):
         assert seen[0] in expected[:3], seen
         expected = expected[expected.index(seen[0]):]
     assert seen == expected, seen
+    words = page.evaluate('window.__prologueReport')
+    assert '3/3' in words, words
     if shots:
         contact_sheet(frames, shots / 'contact-sheet.jpg')
 

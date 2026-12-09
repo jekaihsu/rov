@@ -73,21 +73,21 @@ function aisShot(camera, progress) {
 /** Boat-stern establishing shot: from the work-boat transom above the water, looking at the ROV as it settles. */
 function sternLaunchShot(camera, rovG, spool, progress) {
   const k = Math.min(1, Math.max(0, progress));
-  // Three.js: (-east, -depth, north). Eye sits on the work-boat deck aft of the spool so the hull, ROV and piles
-  // share the frame.
+  // Three.js: (-east, -depth, north). Eye on the work-boat deck aft of the spool. It opens on the harbour skyline
+  // (cranes, sheds, town, hills) over the jetty, then tilts down to the tether entering the water.
   const spoolN = spool?.[0] || -5;
   const eye = new THREE.Vector3(
     0.35 + 0.4 * k,
-    1.55 - 0.35 * k,
+    2.2 - 0.4 * k,
     spoolN - 1.4 + 0.9 * k,
   );
   camera.position.copy(eye);
   const look = rovG.position.clone();
-  look.y = -0.55 - 0.7 * k;
-  look.z += 3.2 + 2.4 * k;
+  look.y = 8.5 - 5.5 * k;
+  look.z += 44 - 14 * k;
   camera.up.set(0, 1, 0);
   camera.lookAt(look);
-  camera.fov = 48 - 4 * k;
+  camera.fov = 54 - 6 * k;
   camera.updateProjectionMatrix();
 }
 

@@ -343,7 +343,7 @@
       "condition": {
         "path": "pos.0",
         "op": "gt",
-        "value": 3.0
+        "value": 1.5
       },
       "next": "coast"
     },

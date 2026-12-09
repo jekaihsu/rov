@@ -140,7 +140,10 @@ function distantShip(set) {
     boxPart(-38.5, 17.6, 0, 8, 3, 14.5),
     boxPart(-44, 15, 0, 2.6, 9, 2.6),
   ];
-  const mast = [boxPart(30, 13, 0, .5, 9, .5), boxPart(-2, 12, 0, .5, 7, .5), boxPart(14, 9.5, 0, 22, 2.2, 12)];
+  const mast = [boxPart(30, 13, 0, .5, 9, .5), boxPart(-2, 12, 0, .5, 7, .5), boxPart(14, 9.5, 0, 22, 2.2, 12),
+    // Bridge and deck window bands, funnel cap, radar mast and yard: enough to read as a ship at long range.
+    boxPart(-38.5, 18.2, 0, 8.2, .9, 14.6), boxPart(-38.5, 14.9, 0, 10.1, .6, 12.1),
+    boxPart(-44, 19.9, 0, 2.8, 1.2, 2.8), boxPart(-38.5, 21, 0, .35, 4, .35), boxPart(-38.5, 22.2, 0, .3, .3, 5)];
   // Bow toward the breakwater, so the hull hides behind it and only the stern and accommodation show past the head.
   const turn = new THREE.Matrix4().makeRotationY(Math.PI + .18);
   const place = new THREE.Matrix4().makeTranslation(14, 0, -178);
