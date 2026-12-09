@@ -35,6 +35,12 @@ SAVE = {'version': 1, 'money': 25000, 'licence': 'trainee', 'owned': ['laser_sca
         'reputation': {'harbor': 40, 'shipping': 10, 'marine_works': 5, 'aquaculture': 0, 'yx': 15}}
 # C1-4: after the snag the crew calls the way round, between A2 and A3 (qysim/chapter1.py SIGNOFF_WEST/BETWEEN).
 DETOURS = {'snag': [[28.5, -15.0, 10.0], [28.5, -3.0, 10.0]]}
+# Way back to the recovery point, astern of the rudder the way the route came (C1-2).
+HOMEWARD = {'c1_hull_fouling': [[8.0, 2.0, 5.2], [8.0, 8.0, 5.4]]}
+# qysim/chapter1.py PROP_HUB (C1-2).
+PROP_HUB = [14.4, 0.0, 5.56]
+# qysim/chapter1.py PILE_A3_CENTER (C1-4 snag pile).
+SNAG_PILE = [31.0, -10.0]
 TICK_MS = 120
 MISSION_LIMIT_S = 900
 STATE = '''() => {
@@ -79,16 +85,20 @@ def seed(page):
 def capture(page, path, frames, label):
     # A soft-GL screenshot stalls the page for seconds; the dive is paused meanwhile so the stall neither drifts the
     # vehicle nor trips the link failsafe (a real page keeps sending RC).
-    page.evaluate('() => window.__viewer.send({type: "pause", value: true})')
-    page.wait_for_function('() => window.__viewer?.S?.paused', timeout=timeout(10000))
+    # The opening already holds the world; then the chapter, not the capture, lets it go.
+    held = page.evaluate('() => !!window.__viewer?.S?.paused')
+    if not held:
+        page.evaluate('() => window.__viewer.send({type: "pause", value: true})')
+        page.wait_for_function('() => window.__viewer?.S?.paused', timeout=timeout(10000))
     skip_render(page, False)
     page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     page.screenshot(path=str(path), type='jpeg', quality=80)
     skip_render(page)
-    page.evaluate('() => window.__viewer.send({type: "pause", value: false})')
-    page.wait_for_function('() => !window.__viewer?.S?.paused', timeout=timeout(10000))
+    if not held:
+        page.evaluate('() => window.__viewer.send({type: "pause", value: false})')
+        page.wait_for_function('() => !window.__viewer?.S?.paused', timeout=timeout(10000))
     frames.append((path, label))
-    print('  frame', label, path.name, flush=True)
+    print(f'  frame {label} {path.name} at {time.monotonic():.0f}', flush=True)
 
 
 def wrap(angle):
@@ -108,6 +118,10 @@ class Pilot:
         self.shutter_at = 0.0
         self.unlock_at = 0.0
         self.spots = {}
+        self.framed = False
+        self.visited = set()
+        self.twist_spot = None
+        self.homeward = [list(point) for point in HOMEWARD.get(mission, [])]
 
     def key(self, axis, index):
         codes = self.keys.get(axis, {}).get('keys') or []
@@ -125,17 +139,31 @@ class Pilot:
         self.press(set())
 
     def target(self, s):
-        """Next required, workable deliverable in contract order; a blocked one holds the last station."""
+        """Next item in contract order, flown like the route on the hint: every checkpoint is visited in turn (even
+        one already ticked off in passing), a blocked item holds the last station, and the climb waits for the rest."""
         done = {item['id'] for item in s['items'] if item['done']}
         others = all(item['done'] or not item['required'] or item['kind'] == 'surface' for item in s['items'])
         for item in s['items']:
             entry = self.defs.get(item['id'], {})
-            if item['done'] or not item['required'] or 'point' not in entry:
+            if not item['required'] or 'point' not in entry:
                 continue
-            if entry['kind'] == 'surface' and not others:
+            if entry['kind'] == 'checkpoint':
+                if item['id'] in self.visited:
+                    continue
+                gap = math.dist(entry['point'][:2], s['pos'][:2])
+                if gap < (entry.get('radius') or 1.5) * 0.7 and item['done']:
+                    self.visited.add(item['id'])
+                    continue
+                return entry
+            if item['done']:
                 continue
+            if entry['kind'] == 'surface':
+                if not others:
+                    continue
+                if self.homeward:
+                    return {'kind': 'checkpoint', 'id': 'home', 'point': self.homeward[0]}
             if entry.get('after') and entry['after'] not in done:
-                return {'kind': 'hold', 'point': self.last_point or s['pos']}
+                return {'kind': 'hold', 'point': self.last_point or s['pos'], 'look': entry['point']}
             return entry
         return None
 
@@ -186,9 +214,20 @@ class Pilot:
                 self.unlock_at = time.monotonic()
                 self.page.keyboard.press(self.keys['lock']['keys'][0], delay=80)
             return
+        if s['twist'] == 'prop':
+            # Told to hold against the flow: stop where the pull was felt and watch the propeller until LOTO.
+            self.twist_spot = self.twist_spot or list(s['pos'])
+            keys, _, heading, _ = self.steer(s, self.twist_spot, PROP_HUB)
+            self.framed = abs(heading) < 10
+            self.press(keys)
+            return
         if s['twist'] == 'snag':
+            # Told to back off: reverse, and slip sideways away from the pile the line is hooked on.
             self.detour = [list(point) for point in DETOURS['snag']]
-            self.press({self.key('surge', 1)})
+            n, e = SNAG_PILE[0] - s['pos'][0], SNAG_PILE[1] - s['pos'][1]
+            bow = math.radians(s['heading'])
+            side = -n * math.sin(bow) + e * math.cos(bow)
+            self.press({self.key('surge', 1), self.key('sway', int(side > 0))})
             return
         if self.detour:
             keys, dist, _, _ = self.steer(s, self.detour[0])
@@ -200,13 +239,17 @@ class Pilot:
         if goal is None:
             self.release()
             return
+        if goal.get('id') == 'home' and math.dist(goal['point'], s['pos']) < 1.5:
+            self.homeward.pop(0)
         if goal['kind'] == 'hold':
-            self.press(self.steer(s, goal['point'])[0])
+            # Waiting on the crew (LOTO): keep station and watch the next job.
+            self.press(self.steer(s, goal['point'], goal['look'])[0])
             return
         spot, look = self.spot_for(goal, s)
         self.last_point = spot
         keys, dist, heading, vertical = self.steer(s, spot, look)
         framed = look is not None and dist < 0.6 and abs(heading) < 8 and vertical < 0.4
+        self.framed = framed
         if framed and goal['kind'] == 'measure':
             # Hold still for the reading: only larger slips are corrected.
             keys = self.steer(s, spot, look, slack=0.45)[0]
@@ -243,22 +286,30 @@ def deck_check(page, shots, frames):
     return order
 
 
-def frame_beat(page, s, seen, shots, frames):
+seen_at = {}
+# Longest wait (s) inside a twist before its frame is taken; the fog waits for the pile station.
+TWIST_FRAME_S = {'murk': 25, 'prop': 8, 'echoes': 0.3, 'snag': 0.3}
+
+
+def frame_beat(page, s, seen, shots, frames, pilot):
     beat = s['beat']
     if beat not in seen:
         seen.add(beat)
-        if beat == 'establish':
-            page.wait_for_timeout(timeout(3500))
-        # A soft-GL screenshot runs the director's clock through several beats, so the opening keeps one frame.
+        # A soft-GL screenshot runs the director's clock through several beats, so each beat keeps one frame,
+        # taken as soon as it starts.
         if beat in ('establish', 'report', 'chapter'):
+            page.wait_for_timeout(600 if beat == 'establish' else 1500)
             capture(page, shots / f'{len(frames):02}-{beat}.jpg', frames, beat)
-        if beat == 'twist':
-            page.wait_for_timeout(timeout(2500))
+    # The twist is shown where it bites: on station (framed) or, failing that, after a while in it.
+    if beat == 'twist' and 'twist-frame' not in seen:
+        began = seen_at.setdefault('twist', time.monotonic())
+        if (pilot and pilot.framed) or time.monotonic() - began > TWIST_FRAME_S.get(s['twist'], 4):
+            seen.add('twist-frame')
             capture(page, shots / f'{len(frames):02}-twist.jpg', frames, f'twist {s["twist"]}')
     paper = f'paper{s["paper"]}'
     if beat == 'paper' and paper not in seen:
         seen.add(paper)
-        page.wait_for_timeout(timeout(1800))
+        page.wait_for_timeout(1200)
         capture(page, shots / f'{len(frames):02}-{paper}.jpg', frames, 'K1 paper')
 
 
@@ -267,6 +318,7 @@ def fly(page, mission, shots, frames):
     page.wait_for_function('() => window.__chapter1?.debug && window.__viewer?.S', timeout=timeout(180000))
     skip_render(page)
     seen = set()
+    seen_at.clear()
     wait_state(page, lambda st: st['beat'] not in (None, 'waiting'), timeout(120000) / 1000, 'opening never started')
     pilot = None
     start = time.monotonic()
@@ -274,7 +326,7 @@ def fly(page, mission, shots, frames):
     s = read(page)
     while time.monotonic() - start < timeout(MISSION_LIMIT_S * 1000) / 1000:
         s = read(page)
-        frame_beat(page, s, seen, shots, frames)
+        frame_beat(page, s, seen, shots, frames, pilot)
         if s['beat'] in ('work', 'twist') and not s['settled'] and s['pos']:
             pilot = pilot or Pilot(page, mission)
             pilot.tick(s)
@@ -282,12 +334,12 @@ def fly(page, mission, shots, frames):
             pilot.release()
         if s['report'] and s['report']['done']:
             return s, seen
-        if time.monotonic() - noted > 10:
+        if time.monotonic() - noted > 5:
             noted = time.monotonic()
             done = sum(1 for item in s['items'] if item['done'])
             where = [round(v, 1) for v in s['pos']]
             print(f"  {noted - start:4.0f}s {s['beat']} {s['hint']} pos {where} tether {s['tether']} "
-                  f"done {done}/{len(s['items'])}", flush=True)
+                  f"done {done}/{len(s['items'])} penalties {len(s['penalties'])}", flush=True)
         page.wait_for_timeout(TICK_MS)
     raise AssertionError(f'{mission}: no settle in time; last {s}')
 

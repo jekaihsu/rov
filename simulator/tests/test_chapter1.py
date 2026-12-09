@@ -103,8 +103,9 @@ class TurbidStationTests(unittest.TestCase):
     def test_lower_station_is_reachable_without_touching_a3(self):
         sim = Simulator("harbor_inspection_turbid", seed=42)
         before = len(sim.world.events)
-        station = (32.6, -11.8, 12.0)
-        pilot(sim, (32.6, -14.5, 12.0), 15.0, speed=0.3, keep=True)
+        # Inside the contract standoff of a3_lower (pile centre, 1.3-3.1 m), 1.2 m off the pile surface.
+        station = (31.3, -11.8, 12.0)
+        pilot(sim, (31.3, -14.5, 12.0), 15.0, speed=0.3, keep=True)
         pilot(sim, station, 20.0, speed=0.3, keep=True)
         clearance = chapter1.pile_a3_surface_distance(sim.vehicle.s.pos)
         self.assertGreater(clearance, 0.4)
