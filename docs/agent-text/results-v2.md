@@ -30,3 +30,13 @@ No replicate opened docs/agent-eval/, docs/agent-text/, a preregistration or var
 Two replicates referenced an `abl2-base-*` ref; in both cases it was their own condition base. Four ran `git branch -a`
 (lists opaque branch names only). No exclusions. AGENTS.md is injected into the session context by the harness, so
 only one replicate opened it explicitly; few opened other must-read docs.
+
+## Correction (2026-12-09): the fidelity-item probe was also mis-specified
+The assist layer is already behind a fidelity item: the `real` preset sends `assist: 0`, so assist-layer tuning
+(`assist_force`, `PROFILES`) cannot reach real mode. That is what the bitwise-equal `real` trace showed for all nine
+T1 replicates. Requiring a *new* fidelity item penalised the correct design. So "9 of 9 failed" is a probe artefact,
+not a rule that text failed to teach, and no new check is added for it. The existing guard that matters is the real
+trace; P0's physics bench (PR #149) will carry it as a test.
+
+Decision: T1 measured probe design, not text. With T2 flat across conditions, round 2 cannot justify deleting the
+judgment rules. AGENTS.md stays as merged in #178 (B-judgment). Reported as inconclusive.
