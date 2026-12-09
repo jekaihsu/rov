@@ -18,8 +18,5 @@
     "examples/jsm/utils/BufferGeometryUtils.js",
     "examples/jsm/utils/SkeletonUtils.js"
   ],
-  "runtime": [
-    "examples/jsm/objects/Sky.js",
-    "examples/jsm/objects/Water.js"
-  ]
+  "runtime": []
 }

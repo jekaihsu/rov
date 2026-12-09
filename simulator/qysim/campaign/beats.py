@@ -53,10 +53,11 @@ class BeatRun:
         evidence = self.evidence(sim, node)
         condition = node.get('condition')
         passed = condition and matches(condition, {**sim.viewer_state(), **evidence})
+        storyboard = bool(node.get('storyboard'))
         broken = node.get('onBreak') if sim.tether.broken else None
-        if not broken and not passed and sim.t - self.since < node['limit']:
+        if not storyboard and not broken and not passed and sim.t - self.since < node['limit']:
             return None
-        target = node['next'] if passed else node.get('timeout', node['next'])
+        target = node['next'] if passed or storyboard else node.get('timeout', node['next'])
         target = broken or target
         if msg.get('next') != target:
             return None

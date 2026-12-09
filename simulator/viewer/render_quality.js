@@ -255,6 +255,21 @@ export function assetTextureTier(mode = lastMode ?? storedQualityMode()) {
   return ['high', 'ultra'].includes(mode) ? 'high' : 'standard';
 }
 
+export function currentQualityMode() {
+  return lastMode ?? storedQualityMode();
+}
+
+/** Subscribe to quality-mode changes. The returned function drops that listener. */
+export function onQualityMode(listener) {
+  function forwardQualityMode(state) {
+    listener(state.mode);
+  }
+  qualityListeners.add(forwardQualityMode);
+  return function unsubscribeQualityMode() {
+    qualityListeners.delete(forwardQualityMode);
+  };
+}
+
 // Whether the game canvas needs its own multisampling. The optics tiers draw the scene into the pipeline's
 // half-float target (fx/pipeline.js) and only a full-screen quad reaches the canvas, so a multisampled canvas there
 // costs memory and a resolve every frame for nothing. Only the low tiers draw the scene straight to the canvas.

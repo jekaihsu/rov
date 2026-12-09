@@ -2,163 +2,90 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-// Narrow hinge, swollen umbo, paired valves and a pale growth margin along the shell lip.
-function musselValve() {
-  const profile = [[0, -1], [.44, -.68], [.76, -.19], [1, .43], [.88, .78], [.48, .96], [0, 1]];
-  const shape = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 8);
-  const pos = shape.attributes.position;
-  const colors = [];
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const seam = Math.max(0, 1 - Math.abs(x) * 3.8);
-    pos.setXYZ(i, x + .19 * y * y, y, z * (.84 - seam * .42));
-    const lip = y > .75 ? .32 : 0;
-    const light = .58 + Math.abs(x) * .34 + lip - seam * .20;
-    colors.push(light * (1 + lip * .4), light, light * (1.14 - lip));
-  }
-  shape.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  shape.computeVertexNormals();
-  return shape;
-}
-
-// A folded, tapering ribbon bends away from its holdfast and curls back toward the pile.
-function weedBlade() {
-  const vertices = [];
-  const indices = [];
-  for (let i = 0; i <= 5; i++) {
-    const t = i / 5;
-    const w = Math.sin(Math.PI * t) * .9 + .025;
-    const bend = Math.sin(t * 4.3) * .65;
-    vertices.push(bend - w, .5 - t, t, bend, .5 - t, t + w * .6, bend + w, .5 - t, t);
-    if (i === 0) continue;
-    const k = i * 3;
-    indices.push(k - 3, k, k - 2, k, k + 1, k - 2, k - 2, k + 1, k - 1, k + 1, k + 2, k - 1);
-  }
-  const shape = new THREE.BufferGeometry();
-  shape.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  shape.setIndex(indices);
-  shape.computeVertexNormals();
-  return shape;
-}
+import {growth, prop, strand} from './harbor_props.js';
 
 function colony(set, ob, seeded) {
-  const rng = seeded(ob.name + '-colony');
-  const beds = [[], [], []];
-  const height = ob.p1[2] - ob.p0[2];
-  const middle = (ob.p0[2] + ob.p1[2]) / 2;
-  const item = new THREE.Object3D();
-  for (let patch = 0; patch < 24; patch++) {
-    const randomDepth = Math.max(.1, ob.p0[2]) + rng() * (ob.p1[2] - Math.max(.1, ob.p0[2]));
-    const fixed = ob.name === 'Harbor pile A' && patch < 6;
-    const depth = fixed ? [1.25, 1.55, 5.8, 6.1, 6.3, 6.55][patch] : randomDepth;
-    const bearing = fixed ? 2.65 + (rng() - .5) * .6 : rng() * Math.PI * 2;
-    for (let j = 0; j < 5; j++) {
-      const phi = bearing + (rng() - .5) * 1.5;
-      const zone = depth < 2.4 ? 0 : depth < 8.4 ? 1 : 2;
-      let tint;
-      if (zone === 0) {
-        item.scale.set(.064, .34 + rng() * .23, .032);
-        tint = rng() < .5 ? 0x748132 : 0x464f1f;
-      } else if (zone === 1) {
-        item.scale.set(.054, .105, .047);
-        tint = rng() < .4 ? 0x615575 : 0x343d4d;
-      } else {
-        item.scale.setScalar(.045 + rng() * .04);
-        tint = rng() < .6 ? 0xd9c39c : 0xb19680;
-      }
-      item.position.set(ob.radius * Math.sin(phi), middle - depth + (rng() - .5) * .42, ob.radius * Math.cos(phi));
-      item.rotation.set(0, phi, rng() - .5, 'YXZ');
-      item.updateMatrix();
-      beds[zone].push([item.matrix.clone(), new THREE.Color(tint)]);
-    }
+  const rng = seeded(ob.name);
+  const top = Math.max(-.35, ob.p0[2] + .18);
+  const phase = rng() * Math.PI * 2;
+  const modules = [];
+  for (let depth = top; depth < ob.p1[2] - .2; depth += (.5 + rng()) * (depth > 7 ? 1.8 : .75)) {
+    const angle = phase + depth * 2.4 + rng() * 1.8;
+    const size = [30, 60, 100][Math.floor(rng() * 3)];
+    const kind = depth < 1.45 ? 'barnacles' : depth < 4.6 ? 'mussels' : 'filaments';
+    const species = depth > 7 ? ['barnacles', 'mussels', 'filaments'][Math.floor(rng() * 3)] : kind;
+    const name = species === 'filaments' ? 'filaments-ascidians' : species + '-' + size;
+    const at = new THREE.Vector3(-ob.p0[1] + ob.radius * Math.sin(angle), -depth,
+      ob.p0[0] + ob.radius * Math.cos(angle));
+    const turn = new THREE.Quaternion().setFromAxisAngle(UP, angle);
+    modules.push({name, matrix: new THREE.Matrix4().compose(at, turn, new THREE.Vector3(1, 1, 1))});
   }
-  const profile = [[1, 0], [.7, .65], [.53, 1], [.28, .93], [.26, .35]];
-  const shapes = [weedBlade(), musselValve(),
-    new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 7).rotateX(Math.PI / 2)];
-  const close = new THREE.Group();
-  for (const [i, bed] of beds.entries()) {
-    const material = new THREE.MeshStandardMaterial({roughness: i === 1 ? .48 : .85,
-      vertexColors: i === 1, side: i === 0 ? THREE.DoubleSide : THREE.FrontSide});
-    const relief = new THREE.InstancedMesh(shapes[i], material, bed.length);
-    bed.forEach(([matrix, tint], j) => {
-      relief.setMatrixAt(j, matrix);
-      relief.setColorAt(j, tint);
-    });
-    relief.userData = {role: 'attached', colliders: [ob.name]};
-    close.add(relief);
-  }
-  const lod = new THREE.LOD();
-  lod.position.set(-ob.p0[1], -middle, ob.p0[0]);
-  const reliefRange = set.detailName === 'high' ? 6 : 2.5;
-  lod.addLevel(close, 0);
-  lod.addLevel(new THREE.Group(), reliefRange);
-  const eye = new THREE.Vector3();
-  // LOD's default distance to the shaft midpoint keeps entire distant bents active near the bed.
-  // Use the closest point on the vertical shaft so a camera beside either end still sees relief.
-  lod.update = function inspectionRange(camera) {
-    camera.getWorldPosition(eye);
-    this.worldToLocal(eye);
-    eye.y -= THREE.MathUtils.clamp(eye.y, -height / 2, height / 2);
-    close.visible = eye.lengthSq() < (reliefRange + ob.radius) ** 2;
-    this.levels[1].object.visible = !close.visible;
-  };
-  set.group.add(lod);
+  if (modules.length) growth(set, ob, modules);
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
 // The shared unwrap spans depths -2 to 18 m. Geometry UVs select each shaft's actual interval.
 function pileSkin(set) {
   if (typeof document === 'undefined') return set.makeMaterial('pileConcrete');
   const loader = new THREE.TextureLoader();
-  function load(suffix) {
-    const url = new URL('./models/scan/harbor_growth_' + suffix + '.webp', import.meta.url);
-    return loader.load(url.href, function sizePileMap(texture) {
-      if (set.detailName === 'high') return;
-      const canvas = document.createElement('canvas');
-      canvas.width = texture.image.width / 2;
-      canvas.height = texture.image.height / 2;
-      canvas.getContext('2d').drawImage(texture.image, 0, 0, canvas.width, canvas.height);
-      texture.image = canvas;
-      texture.needsUpdate = true;
-    });
-  }
-  const map = load('c');
+  const load = url => loader.load(url.href);
+  // tools/compress_models.py keeps the 4:4:4 normal map as JPEG; WebP's chroma subsampling loses its X/Y detail.
+  const map = load(new URL('./models/harbor/pile-color.webp', import.meta.url));
   map.colorSpace = THREE.SRGBColorSpace;
-  const normalMap = load('n');
-  const material = new THREE.MeshStandardMaterial({map, normalMap, roughness: .84});
+  const normalMap = load(new URL('./models/harbor/pile-normal.jpg', import.meta.url));
+  const orm = load(new URL('./models/harbor/pile-orm.webp', import.meta.url));
+  const displacementMap = load(new URL('./models/harbor/pile-height.webp', import.meta.url));
+  for (const texture of [map, orm, normalMap, displacementMap]) texture.wrapS = THREE.RepeatWrapping;
+  const material = new THREE.MeshStandardMaterial({map, normalMap, roughnessMap: orm,
+    aoMap: orm, metalness: 0, displacementMap, displacementScale: .033});
+  // Displace only the shafts' radial relief, in metres. Crown caps keep their sealed outline.
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <displacementmap_vertex>',
+      'if (abs(objectNormal.y) < .5) {\n#include <displacementmap_vertex>\n}');
+  };
   material.userData.structureKind = 'pileConcrete';
   material.addEventListener('dispose', function releaseSkin() {
     map.dispose();
     normalMap.dispose();
+    displacementMap.dispose();
+    orm.dispose();
   });
   return material;
 }
 
-function buildPiles(set, piles, seeded) {
-  const radial = set.detailName === 'high' ? 24 : 12;
+// One draw for every shaft and cut-off crown. They share the banded coating unwrap.
+function buildPiles(set, piles, seeded, material) {
+  const high = set.detailName === 'high';
   const parts = [];
   for (const ob of piles) {
     const [north, east, top] = ob.p0;
     const bottom = ob.p1[2];
-    const shaft = new THREE.CylinderGeometry(ob.radius, ob.radius, bottom - top, radial, 1);
-    shaft.rotateY(seeded(ob.name)() * Math.PI * 2);
+    const wraps = Math.max(1, Math.round(ob.radius / .15));
+    const turn = seeded(ob.name)() * Math.PI * 2;
+    const shaft = new THREE.CylinderGeometry(ob.radius, ob.radius, bottom - top, high ? 32 : 18, high ? 36 : 9);
+    shaft.rotateY(turn);
     shaft.translate(-east, -(top + bottom) / 2, north);
     const {uv} = shaft.attributes;
     for (let i = 0; i < uv.count; i++) {
       const depth = bottom + (top - bottom) * uv.getY(i);
-      uv.setY(i, (18 - depth) / 20);
+      uv.setXY(i, uv.getX(i) * wraps, (18 - depth) / 20);
     }
     parts.push(shaft);
-    if (ob.p0[2] > 0) {
+    if (top > 0) {
       // The cut-off dolphins end underwater. Their capsule crown is exposed to the hull and tether.
       const crown = new THREE.SphereGeometry(ob.radius, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-      crown.translate(-ob.p0[1], -ob.p0[2], ob.p0[0]);
-      set.addBatched('pile-crowns', crown, 'pileConcrete', [ob.name], 'solid', [ob]);
+      const crownUV = crown.attributes.uv;
+      for (let vertex = 0; vertex < crownUV.count; vertex++) {
+        const depth = top - crown.attributes.position.getY(vertex);
+        crownUV.setXY(vertex, crownUV.getX(vertex) * wraps, (18 - depth) / 20);
+      }
+      crown.rotateY(turn);
+      crown.translate(-east, -top, north);
+      parts.push(crown);
     }
     colony(set, ob, seeded);
   }
-  const mesh = new THREE.Mesh(mergeGeometries(parts), pileSkin(set));
+  const mesh = new THREE.Mesh(mergeGeometries(parts), material);
   for (const part of parts) part.dispose();
   mesh.userData = {paintable: true, role: 'solid', colliders: piles.map(ob => ob.name)};
   for (const ob of piles) set.anchor(ob, mesh);
@@ -184,8 +111,20 @@ export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
     harborTyre(set, tread);
     for (const ob of tread) consumed.add(ob.name);
   }
+  const parted = obstacles.find(ob => ob.name === 'Hawser tail 0');
+  if (parted) {
+    // The far end of the tail disappears inside the inner pile. Show the parted lay on the exposed end.
+    along(set, 'parted-hawser', parted, .74, 1, true);
+    consumed.add(parted.name);
+  }
+  const debris = obstacles.find(ob => ob.name === 'Harbor mooring block');
+  if (debris) {
+    const point = new THREE.Vector3(-debris.point[1], -debris.point[2], debris.point[0]);
+    prop(set, 'crab-pot', point, {scale: new THREE.Vector3(1, .65, 1), obstacles: [debris]});
+    consumed.add(debris.name);
+  }
   const piles = obstacles.filter(ob => ob.kind === 'pile');
-  if (piles.length) buildPiles(set, piles, seeded);
+  if (piles.length) buildPiles(set, piles, seeded, pileSkin(set));
   for (const ob of piles) consumed.add(ob.name);
   const solids = [];
   const metal = [];
@@ -302,38 +241,51 @@ export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
   }
 }
 
-export function chainSegment(set, ob) {
-  const start = new THREE.Vector3(-ob.p0[1], -ob.p0[2], ob.p0[0]);
-  const end = new THREE.Vector3(-ob.p1[1], -ob.p1[2], ob.p1[0]);
+// Lay ``repeats`` copies of a module of ``length`` metres along a collider. Chains keep one strand per loop.
+function along(set, name, ob, length, repeats, reverse = false) {
+  const [a, b] = reverse ? [ob.p1, ob.p0] : [ob.p0, ob.p1];
+  const start = new THREE.Vector3(-a[1], -a[2], a[0]);
+  const end = new THREE.Vector3(-b[1], -b[2], b[0]);
   const direction = end.clone().sub(start);
-  const links = Math.max(1, Math.round(direction.length() / .19));
-  const step = direction.length() / links;
-  const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
-  for (let i = 0; i < links; i++) {
-    const link = new THREE.TorusGeometry(.073, .018, 4, set.detailName === 'high' ? 12 : 8);
-    link.scale(1, step / .12, 1);
-    link.rotateY(i % 2 * Math.PI / 2);
-    link.applyQuaternion(rotation);
-    const c = start.clone().lerp(end, (i + .5) / links);
-    link.translate(c.x, c.y, c.z);
-    set.addBatched('mooring-chain', link, 'steelPlate', [ob.name], 'solid', [ob]);
+  const scale = new THREE.Vector3(1, direction.length() / (length * repeats), 1);
+  const rotation = new THREE.Quaternion().setFromUnitVectors(UP, direction.normalize());
+  if (name !== 'chain-links') {
+    prop(set, name, start, {rotation, scale, obstacles: [ob]});
+    return;
   }
+  const rng = seededTurn(ob.name);
+  const parts = [];
+  for (let i = 0; i < repeats; i++) {
+    const asset = !i && ob.name.endsWith('2') ? 'shackle-chain' : name;
+    // The quarter turn puts the shackle bow in the chain's hanging plane, facing a pilot beside the loop.
+    // Alternate runs add half a turn, keeping the link planes interlocked, so stains never repeat.
+    const turn = Math.PI / 2 + (i % 2) * Math.PI + (rng() - .5) * .12;
+    const roll = new THREE.Quaternion().setFromAxisAngle(UP, turn);
+    const at = start.clone().lerp(end, i / repeats);
+    const matrix = new THREE.Matrix4().compose(at, rotation.clone().multiply(roll), scale);
+    parts.push({name: asset, matrix});
+  }
+  strand(set, ob.name.replace(/\d+$/, ''), parts, [ob]);
 }
 
-/** A discarded commercial tyre resting on its side in the mud, on its ring of snaggable contact segments. */
+// A small deterministic sequence per collider, independent of the structure-set seeding.
+function seededTurn(text) {
+  let state = 2166136261;
+  for (const char of text) state = Math.imul(state ^ char.charCodeAt(0), 16777619) >>> 0;
+  return function nextTurn() {
+    state = Math.imul(state ^ (state >>> 15), 2246822519) >>> 0;
+    state = (state + 0x6d2b79f5) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+export function chainSegment(set, ob) {
+  const length = new THREE.Vector3(...ob.p0).distanceTo(new THREE.Vector3(...ob.p1));
+  along(set, 'chain-links', ob, .60, Math.max(1, Math.round(length / .60)));
+}
+
 function harborTyre(set, tread) {
   const centre = new THREE.Vector3();
-  for (const ob of tread) centre.add(new THREE.Vector3(...ob.p0));
-  centre.divideScalar(tread.length);
-  const [north, east, depth] = centre.toArray();
-  const halfHeight = tread[0].radius;
-  const radius = centre.distanceTo(new THREE.Vector3(...tread[0].p0)) + halfHeight;
-  // Section from the inner bead, over the sidewall to the shoulder and across the tread.
-  const section = [[.51, -.85], [.51, .68], [.57, .95], [.78, 1], [.94, .76], [.99, .53],
-    [.99, .22], [.965, .15], [.99, .09], [.99, -.11], [.965, -.17], [.99, -.24],
-    [.99, -.58], [.9, -.86], [.65, -.98], [.51, -.85]];
-  const profile = section.reverse().map(([r, h]) => new THREE.Vector2(radius * r, halfHeight * h));
-  const tyre = new THREE.LatheGeometry(profile, 28);
-  tyre.translate(-east, -depth, north);
-  set.addBatched('tyre-tread', tyre, 'rubber', tread.map(ob => ob.name), 'solid', tread);
+  for (const ob of tread) centre.add(new THREE.Vector3(-ob.p0[1], -ob.p0[2], ob.p0[0]));
+  prop(set, 'discarded-tyre', centre.divideScalar(tread.length), {obstacles: tread});
 }
