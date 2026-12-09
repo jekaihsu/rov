@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 import numpy as np
 
+from ._geom_accel import terrain_sample
+
 
 class SeabedTerrain:
     def __init__(self, depth: float, seed: int, relief: float = 0.0):
@@ -23,15 +25,20 @@ class SeabedTerrain:
 
     def sample_many(self, positions):
         xy = np.asarray(positions, float)[:, :2]
-        grid = np.clip((xy - self.origin) / self.spacing, 0, 39.999999)
+        compiled = terrain_sample(
+            np.ascontiguousarray(xy), float(self.origin[0]), float(self.origin[1]),
+            float(self.spacing), np.ascontiguousarray(self.depths))
+        if compiled is not None:
+            return compiled
+        grid = np.clip((xy - self.origin) / self.spacing, 0, self.depths.shape[0] - 1.000001)
         i = np.floor(grid).astype(int)
         a, b = (grid - i).T
         x, y = i.T
         d00, d10 = self.depths[x, y], self.depths[x + 1, y]
         d01, d11 = self.depths[x, y + 1], self.depths[x + 1, y + 1]
-        depth = (1-a)*(1-b)*d00 + a*(1-b)*d10 + (1-a)*b*d01 + a*b*d11
-        dn = ((1-b)*(d10-d00) + b*(d11-d01)) / self.spacing
-        de = ((1-a)*(d01-d00) + a*(d11-d10)) / self.spacing
+        depth = (1 - a) * (1 - b) * d00 + a * (1 - b) * d10 + (1 - a) * b * d01 + a * b * d11
+        dn = ((1 - b) * (d10 - d00) + b * (d11 - d01)) / self.spacing
+        de = ((1 - a) * (d01 - d00) + a * (d11 - d10)) / self.spacing
         normal = np.column_stack((dn, de, -np.ones(len(x))))
         normal /= np.linalg.norm(normal, axis=1)[:, None]
         return depth, normal
@@ -63,6 +70,30 @@ def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None):
     counts = {"rock": 18, "coral": 72 if reef else 0,
               "seastar": 28 if reef else 18, "kelp": 0 if reef or grass else 90,
               "seagrass": 260 if grass else 35 if reef else 0}
+    if biome == "harbor":
+        # Small benthic survey sites around the bents, in the lee of successive pile pairs.
+        # Labels and poses travel through the same authoritative habitat as reef observations.
+        counts.update(kelp=0, seastar=0, rock=7)
+        for i in range(22):
+            north = 5 + 2 * (i % 16)
+            east = (-1 if i % 4 < 2 else 1) * (2.5 + i % 7)
+            if i >= 16:
+                east += 5
+            for offset in (0, 2.5, -2.5, 5, -5, 8, -8):
+                site = [north, east + offset, 0]
+                depth = float(world.terrain.sample_many([site])[0][0])
+                probe = np.array([north, east + offset, depth - .5])
+                if all(ob.sdf(probe)[0] > 1.8 for ob in world.obstacles):
+                    east += offset
+                    break
+            else:
+                continue
+            kind = "kelp" if i % 3 == 0 else "seastar"
+            if i >= 16:
+                kind = "harbor_tool"
+            entities.append(dict(id=f"harbor-{kind}-{i}", kind=kind, pos=[north, east, depth],
+                                 scale={"kelp": 1.15, "harbor_tool": 1., "seastar": .28}[kind],
+                                 yaw=i * 47 % 360, variant=i % 3))
     exclusion = [np.asarray(p, float) for p in keep_clear]
     for kind, count in counts.items():
         for _ in range(count):
@@ -118,8 +149,14 @@ def placed_schools(specs, rng) -> list:
 
 
 def step_schools(world, dt, vehicles):
-    for school in world.fish_schools:
-        p, phase = school["pos"], school["phase"]
+    schools = world.fish_schools
+    if not schools:
+        return
+    positions = [np.asarray(school["pos"], float) for school in schools]
+    opening = world.sdf_pairs(np.stack(positions))
+    draft = []
+    for school, p, surface in zip(schools, positions, opening):
+        phase = school["phase"]
         angle = world.time * .06 + phase
         radius = 10 if school.get("pen") else 5
         target = school["home"] + np.array([math.cos(angle) * radius, math.sin(angle) * radius, math.sin(angle*.7)*.6])
@@ -136,7 +173,7 @@ def step_schools(world, dt, vehicles):
                 distance = np.linalg.norm(away)
                 if vehicle.get("light", 0) and distance < 8:
                     desired += away / max(distance, .1) * (8 - distance) * .25
-        d, normal, _ = world.sdf(p)
+        d, normal = surface
         if d < 3:
             desired += normal * (3-d) * 1.5
         if p[2] < 2:
@@ -144,10 +181,12 @@ def step_schools(world, dt, vehicles):
         speed = np.linalg.norm(desired)
         desired *= min(1.0, 1.4 / max(speed, 1e-9))
         school["vel"] += (desired - school["vel"]) * min(1, dt * 2)
-        nxt = p + school["vel"] * dt
-        nd, nn, _ = world.sdf(nxt)
+        draft.append(p + school["vel"] * dt)
+    closing = world.sdf_pairs(np.stack(draft))
+    for school, nxt, surface in zip(schools, draft, closing):
+        nd, nn = surface
         if nd < 2.0:
-            nxt += nn * (2.0-nd)
+            nxt = nxt + nn * (2.0 - nd)
         nxt[2] = max(1.5, nxt[2])
         if school.get("pen"):
             offset = nxt[:2] - [24., 0.]

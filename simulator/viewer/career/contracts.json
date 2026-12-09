@@ -5,13 +5,13 @@
       "label": "YX 海事服務"
     },
     "harbor": {
-      "label": "青嶼港務局"
+      "label": "港務"
     },
     "shipping": {
       "label": "船東與船管"
     },
     "marine_works": {
-      "label": "堤岸工程"
+      "label": "海事工程"
     },
     "aquaculture": {
       "label": "養殖業者"
@@ -35,12 +35,12 @@
     {
       "id": "prologue",
       "title": "序章 · 見習之前",
-      "summary": "公司水池與開放水域：把基本功練熟，拿下見習駕駛員執照。"
+      "summary": "青嶼港訓練水池與港外避風水域：走完程序，拿下見習駕駛員執照。"
     },
     {
       "id": "ch1",
       "title": "第一章 · 港口與船舶",
-      "summary": "在濁水與船底下方交出可用報告；學會被客戶催的時候仍守程序。章末交班窗口是二級駕駛員考核。"
+      "summary": "漁港碼頭、貨輪船殼與港內搜尋。章末交班複查是二級駕駛員考核。"
     },
     {
       "id": "ch2",
@@ -121,7 +121,7 @@
       "reputation": 5,
       "partial": 0.5,
       "summary": "水池檢查潛：解鎖、懸停、三面池壁各拍一張、回投放點。約 15–20 分。",
-      "brief": "工單 YX-TR-001。載具 YX Model R。完成預潛檢查表後入水；解鎖推進器，池中央懸停 20 秒，北、東、南三面池壁各拍一張帶疊字照片，最後回投放點等回收。水面外禁止解鎖。",
+      "brief": "工單 YX-TR-001。載具 YX Model R。完成預潛檢查表後入水；解鎖推進器，人已經在圈裡，原地懸停 6 秒，再依序拍北、東、南三面池壁，最後回投放點。水面外禁止解鎖。",
       "radio": {
         "speaker": "林岑",
         "start": "入水。人離甲板再解鎖。",
@@ -199,27 +199,23 @@
         {
           "id": "hover",
           "kind": "station_keep",
-          "label": "池中央懸停 20 秒（偏移 < 0.6 m）",
-          "point": [
-            0,
-            4,
-            3
-          ],
-          "radius": 0.6,
-          "hold_s": 20
+          "label": "原地懸停 6 秒（人已經在圈裡）",
+          "point": [2, -1.7, 4.2],
+          "radius": 2.2,
+          "hold_s": 6
         },
         {
           "id": "photo_north",
           "kind": "photo",
           "label": "北池壁照片",
           "point": [
-            12,
+            9.5,
             0,
-            4
+            3.5
           ],
           "standoff": [
-            1,
-            9
+            1.5,
+            8
           ]
         },
         {
@@ -227,13 +223,13 @@
           "kind": "photo",
           "label": "東池壁照片",
           "point": [
-            0,
-            12,
-            4
+            0.5,
+            9.5,
+            3.5
           ],
           "standoff": [
-            1,
-            9
+            1.5,
+            8
           ]
         },
         {
@@ -241,13 +237,13 @@
           "kind": "photo",
           "label": "南池壁照片",
           "point": [
-            -12,
-            0,
-            4
+            -9.5,
+            4,
+            3.5
           ],
           "standoff": [
-            1,
-            9
+            1.5,
+            8
           ]
         },
         {
@@ -268,9 +264,9 @@
           "point": [
             0,
             0,
-            0.6
+            0.8
           ],
-          "radius": 2.5
+          "radius": 3.2
         }
       ]
     },
@@ -299,7 +295,7 @@
         "grants": "trainee"
       },
       "partial": 0.5,
-      "summary": "見習考核：四個浮標檢查點、定深、鬆桿看漂移。全程真實模式。約 15–20 分。",
+      "summary": "見習考核：四個檢查點、定深、鬆桿看漂移。全程真實模式。約 15–20 分。",
       "brief": "工單 YX-TR-002。青嶼港外避風水域。依序通過四個檢查點，定深保持，途中鬆桿觀察漂移再穩住，回投放點。微流；推力不等於速度。考核強制真實設定。通過後頒發見習駕駛員執照。",
       "radio": {
         "speaker": "林岑",
@@ -385,11 +381,11 @@
           "kind": "checkpoint",
           "label": "檢查點 1",
           "point": [
-            10,
+            9,
             0,
-            6
+            4
           ],
-          "radius": 1.5
+          "radius": 2.2
         },
         {
           "id": "depth_hold",
@@ -406,45 +402,45 @@
           "kind": "checkpoint",
           "label": "檢查點 2",
           "point": [
-            10,
-            10,
-            10
+            17,
+            5,
+            5
           ],
-          "radius": 1.5
+          "radius": 2.2
         },
         {
           "id": "drift",
           "kind": "station_keep",
-          "label": "懸停 15 秒，觀察漂移",
+          "label": "在二號檢查點懸停 3 秒，看漂移",
           "point": [
+            17,
             5,
-            10,
-            12
+            5
           ],
-          "radius": 1.2,
-          "hold_s": 15
+          "radius": 3.0,
+          "hold_s": 3
         },
         {
           "id": "cp3",
           "kind": "checkpoint",
           "label": "檢查點 3",
           "point": [
-            0,
             10,
-            14
+            11,
+            5
           ],
-          "radius": 1.5
+          "radius": 2.2
         },
         {
           "id": "cp4",
           "kind": "checkpoint",
           "label": "檢查點 4",
           "point": [
-            0,
-            0,
-            8
+            1,
+            6,
+            4
           ],
-          "radius": 1.5
+          "radius": 2.2
         },
         {
           "id": "recover",
@@ -453,9 +449,9 @@
           "point": [
             -2,
             0,
-            0.5
+            0.8
           ],
-          "radius": 3
+          "radius": 3.5
         }
       ]
     },
@@ -465,7 +461,7 @@
       "order": 10,
       "title": "碼頭外的第一張工單",
       "client": "harbor",
-      "clientName": "青嶼港務局",
+      "clientName": "北堤漁港管理處",
       "job": "gvi",
       "scenario": "harbor_inspection",
       "runtime": "deliverables",
@@ -479,14 +475,25 @@
       "reputation": 10,
       "partial": 0.5,
       "summary": "Level I 巡視：棧橋六根樁各拍一張樁身照，纜線不要繞樁。",
-      "brief": "青嶼港務局要在颱風季前做一次 Level I 巡視，只要覆蓋、不要量測。棧橋下 A、B 兩列共六根樁，每根在水深約 6 m 拍一張樁身照，看得到樁就算。橫流偏東，繞樁前先想好怎麼退，回收時纜線不能纏在樁上。碼頭壁面有空就順手拍一張，港務局會很感激（但不會多付錢）。",
+      "brief": "管理處要在颱風季前做一次 Level I 巡視，只要覆蓋、不要量測。人已經對著 A1。沿 A 列外側往北拍三根，從樁間空隙橫渡到 B 列，再沿 B 列外側往南拍完，在 B 列外上浮。不要從樁身中間穿，也不要原路折返，纜線才不會繞樁。碼頭壁面有空就順手拍一張（不會多付錢）。",
       "radio": {
-        "speaker": "林岑",
-        "start": "第一張外面的單子。周楷在甲板看線，你專心看樁。",
-        "done": "港務局說照片很清楚。他們以前收過一整卷只拍到泥巴的。",
-        "partial": "先交這些。剩下的樁我跟葉理說改天補。"
+        "speaker": "林督導",
+        "start": "第一張外面的單子。阿禾在甲板看線，你專心看樁。",
+        "done": "管理處說照片很清楚。他們以前收過一整卷只拍到泥巴的。",
+        "partial": "先交這些。剩下的樁我跟管理處說改天補。"
       },
       "deliverables": [
+        {
+          "id": "lane_a1",
+          "kind": "checkpoint",
+          "label": "外側車道，A1 在前方",
+          "point": [
+            17.5,
+            -14.2,
+            6
+          ],
+          "radius": 2.2
+        },
         {
           "id": "pile_a1",
           "kind": "photo",
@@ -497,9 +504,31 @@
             6
           ],
           "standoff": [
-            1,
-            4.5
+            1.8,
+            4
           ]
+        },
+        {
+          "id": "mid_a12",
+          "kind": "checkpoint",
+          "label": "外側到 A2 中途",
+          "point": [
+            24,
+            -14.2,
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "lane_a2",
+          "kind": "checkpoint",
+          "label": "沿外側到 A2",
+          "point": [
+            27,
+            -14.2,
+            6
+          ],
+          "radius": 2.2
         },
         {
           "id": "pile_a2",
@@ -511,9 +540,31 @@
             6
           ],
           "standoff": [
-            1,
-            4.5
+            1.8,
+            4
           ]
+        },
+        {
+          "id": "mid_a23",
+          "kind": "checkpoint",
+          "label": "外側到 A3 中途",
+          "point": [
+            30,
+            -14.2,
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "lane_a3",
+          "kind": "checkpoint",
+          "label": "沿外側到 A3",
+          "point": [
+            33,
+            -14.2,
+            6
+          ],
+          "radius": 2.2
         },
         {
           "id": "pile_a3",
@@ -525,37 +576,53 @@
             6
           ],
           "standoff": [
-            1,
-            4.5
+            1.8,
+            4
           ]
         },
         {
-          "id": "pile_b1",
-          "kind": "photo",
-          "label": "B 列 1 號樁",
+          "id": "bay_out",
+          "kind": "checkpoint",
+          "label": "轉進樁間",
           "point": [
-            21,
-            10,
+            33.5,
+            -12,
             6
           ],
-          "standoff": [
-            1,
-            4.5
-          ]
+          "radius": 2.2
         },
         {
-          "id": "pile_b2",
-          "kind": "photo",
-          "label": "B 列 2 號樁",
+          "id": "bay_mid",
+          "kind": "checkpoint",
+          "label": "樁間中段",
           "point": [
-            27,
-            10,
+            33.5,
+            -5,
             6
           ],
-          "standoff": [
+          "radius": 2.2
+        },
+        {
+          "id": "bay_in",
+          "kind": "checkpoint",
+          "label": "樁間北段",
+          "point": [
+            33.5,
             1,
-            4.5
-          ]
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "gap_b",
+          "kind": "checkpoint",
+          "label": "B 列外側",
+          "point": [
+            33.5,
+            7.4,
+            6
+          ],
+          "radius": 2.2
         },
         {
           "id": "pile_b3",
@@ -567,8 +634,58 @@
             6
           ],
           "standoff": [
-            1,
-            4.5
+            1.8,
+            4
+          ]
+        },
+        {
+          "id": "lane_b2",
+          "kind": "checkpoint",
+          "label": "沿外側到 B2",
+          "point": [
+            27,
+            7.4,
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "pile_b2",
+          "kind": "photo",
+          "label": "B 列 2 號樁",
+          "point": [
+            27,
+            10,
+            6
+          ],
+          "standoff": [
+            1.8,
+            4
+          ]
+        },
+        {
+          "id": "lane_b1",
+          "kind": "checkpoint",
+          "label": "沿外側到 B1",
+          "point": [
+            21,
+            7.4,
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "pile_b1",
+          "kind": "photo",
+          "label": "B 列 1 號樁",
+          "point": [
+            21,
+            10,
+            6
+          ],
+          "standoff": [
+            1.8,
+            4
           ]
         },
         {
@@ -577,7 +694,7 @@
           "label": "碼頭壁面概況（加分）",
           "required": false,
           "point": [
-            42,
+            39.4,
             0,
             8
           ],
@@ -589,13 +706,13 @@
         {
           "id": "recover",
           "kind": "surface",
-          "label": "回投放點回收",
+          "label": "在 B 列外側上浮",
           "point": [
-            -2,
-            0,
-            0.5
+            21,
+            2.5,
+            1
           ],
-          "radius": 3
+          "radius": 3.2
         }
       ]
     },
@@ -605,12 +722,10 @@
       "order": 20,
       "title": "碼頭 Level II 抽樣：海生物量測",
       "client": "harbor",
-      "clientName": "青嶼港務局／葉理",
-      "workOrder": "YX-HB-024",
+      "clientName": "北堤漁港管理處",
       "job": "marine_growth",
       "scenario": "harbor_inspection",
-      "launchScenario": "harbor_inspection_turbid",
-      "visibility_m": 1.5,
+      "launchScenario": "harbor_growth",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -627,270 +742,197 @@
       "pay": 12000,
       "reputation": 12,
       "partial": 0.5,
-      "summary": "碼頭 B 區指定 3 根樁 × 3 高程，用雷射比例尺量海生物厚度；低能見度約 1.5 m。",
-      "brief": "工單編號：YX-HB-024\n客戶：青嶼港務局／葉理\n地點：碼頭 B 區指定 3 根樁\n載具：YX Model R＋雷射比例尺（若未解鎖：本關引導解鎖或借用隊上尺）\n工作內容：Level II 抽樣\n  - 3 樁 × 3 高程量海生物厚度（誤差門檻見任務參數）\n  - 每點選軟／硬附著\n  - 離樁距離約 0.7×能見度\n海況：低能見度約 1.5 m；港內流\n注意：漏量任一點不能交件；燈太亮會背向散射",
+      "summary": "指定三根樁、各兩個高程，用雷射比例尺量海生物厚度。",
+      "brief": "上次的照片管理處看完，想知道附著到底多厚。人已經在 A3 外側。先量這一根的 4 m 和 12 m，再沿外側到 A1 量上下兩點，從樁間橫渡到 B2 量完，在橫渡那一側上浮。正對樁面、停穩，讓雷射點落在附著層上。不要穿樁。",
       "radio": {
-        "speaker": "葉理",
-        "start": "岸台－葉。三根樁，要厚度數字。",
-        "done": "數字進來就簽。",
-        "partial": "缺點改期補。先交能交的。",
-        "triggers": [
-          {
-            "id": "near_pile",
-            "when": "near",
-            "speaker": "林岑",
-            "text": "距離抓七成能見。"
-          },
-          {
-            "id": "elevation_done",
-            "when": "done_elevation",
-            "speaker": "周楷",
-            "text": "點位記了。下一層。"
-          },
-          {
-            "id": "pile_done",
-            "when": "done_pile",
-            "speaker": "林岑",
-            "text": "這根齊。換樁。"
-          },
-          {
-            "id": "all_piles",
-            "when": "all",
-            "speaker": "葉理",
-            "text": "數字進來就簽。"
-          },
-          {
-            "id": "collision",
-            "when": "collision",
-            "speaker": "周楷",
-            "text": "碰了。退，重對。"
-          },
-          {
-            "id": "tether_tight",
-            "when": "tether_tight",
-            "speaker": "周楷",
-            "text": "張力。停推，我放。"
-          },
-          {
-            "id": "silt",
-            "when": "silt",
-            "speaker": "林岑",
-            "text": "揚沙。等清再量。"
-          },
-          {
-            "id": "too_close",
-            "when": "too_close",
-            "speaker": "林岑",
-            "text": "太近。背向散射。"
-          },
-          {
-            "id": "client_rush",
-            "when": "client_rush",
-            "speaker": "葉理",
-            "text": "交班會要用。"
-          },
-          {
-            "id": "supervisor_hold",
-            "when": "supervisor_hold",
-            "speaker": "林岑",
-            "text": "岸台，品質優先。"
-          },
-          {
-            "id": "end",
-            "when": "end",
-            "speaker": "方晴",
-            "text": "回收。窗還夠。"
-          }
-        ]
-      },
-      "settleComments": {
-        "gold": "量測乾淨。距離也穩。",
-        "silver": "能交。有一點重測。",
-        "bronze": "數字齊。照片偏糊。",
-        "abort": "回來。缺點改期補。"
+        "speaker": "林督導",
+        "start": "雷射點要落在藤壺上，不是落在魚上。",
+        "done": "數字很漂亮。管理處說要拿去跟去年比，你可以當作被誇了。",
+        "partial": "缺的那幾點我記下來，下次潮況好再補。"
       },
       "deliverables": [
         {
-          "id": "a1_d4",
-          "kind": "measure",
-          "label": "A1 樁 · 水深 4 m",
-          "point": [
-            20.35,
-            -10,
-            4
-          ],
-          "standoff": [
-            0.7,
-            1.4
-          ],
-          "hold_s": 3,
-          "equipment": "laser_scaler",
-          "truth_cm": 3,
-          "growth": "hard",
-          "reading": "硬附著（藤壺）3 cm · 覆蓋約 60%"
-        },
-        {
-          "id": "a1_d8",
-          "kind": "measure",
-          "label": "A1 樁 · 水深 8 m",
-          "point": [
-            20.35,
-            -10,
-            8
-          ],
-          "standoff": [
-            0.7,
-            1.4
-          ],
-          "hold_s": 3,
-          "equipment": "laser_scaler",
-          "truth_cm": 4.5,
-          "growth": "hard",
-          "reading": "硬附著（藤壺／貽貝）4.5 cm · 覆蓋約 70%"
-        },
-        {
-          "id": "a1_d12",
-          "kind": "measure",
-          "label": "A1 樁 · 水深 12 m",
-          "point": [
-            20.35,
-            -10,
-            12
-          ],
-          "standoff": [
-            0.7,
-            1.4
-          ],
-          "hold_s": 3,
-          "equipment": "laser_scaler",
-          "truth_cm": 6,
-          "growth": "hard",
-          "reading": "硬附著（貽貝）6 cm · 覆蓋約 85%"
-        },
-        {
-          "id": "a3_d4",
+          "id": "a3_upper",
           "kind": "measure",
           "label": "A3 樁 · 水深 4 m",
           "point": [
-            32.35,
+            33,
             -10,
             4
           ],
           "standoff": [
             0.7,
-            1.4
+            4.5
           ],
-          "hold_s": 3,
+          "hold_s": 2,
           "equipment": "laser_scaler",
-          "truth_cm": 8,
-          "growth": "soft",
           "reading": "軟附著（海鞘）8 cm · 覆蓋約 40%"
         },
         {
-          "id": "a3_d8",
-          "kind": "measure",
-          "label": "A3 樁 · 水深 8 m",
-          "point": [
-            32.35,
-            -10,
-            8
-          ],
-          "standoff": [
-            0.7,
-            1.4
-          ],
-          "hold_s": 3,
-          "equipment": "laser_scaler",
-          "truth_cm": 5,
-          "growth": "soft",
-          "reading": "軟附著（海藻／海鞘）5 cm · 覆蓋約 55%"
-        },
-        {
-          "id": "a3_d12",
+          "id": "a3_lower",
           "kind": "measure",
           "label": "A3 樁 · 水深 12 m",
           "point": [
-            32.35,
+            33,
             -10,
             12
           ],
           "standoff": [
             0.7,
-            1.4
+            4.5
           ],
-          "hold_s": 3,
+          "hold_s": 2,
           "equipment": "laser_scaler",
-          "truth_cm": 4,
-          "growth": "hard",
           "reading": "硬附著（藤壺）4 cm · 覆蓋約 70%"
         },
         {
-          "id": "b2_d4",
+          "id": "lane_a1",
+          "kind": "checkpoint",
+          "label": "沿外側到 A1",
+          "point": [
+            26,
+            -15.5,
+            8
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "a1_lower",
+          "kind": "measure",
+          "label": "A1 樁 · 水深 12 m",
+          "point": [
+            21,
+            -10,
+            12
+          ],
+          "standoff": [
+            0.7,
+            4.5
+          ],
+          "hold_s": 2,
+          "equipment": "laser_scaler",
+          "reading": "硬附著（貽貝）6 cm · 覆蓋約 85%"
+        },
+        {
+          "id": "a1_upper",
+          "kind": "measure",
+          "label": "A1 樁 · 水深 4 m",
+          "point": [
+            21,
+            -10,
+            4
+          ],
+          "standoff": [
+            0.7,
+            4.5
+          ],
+          "hold_s": 2,
+          "equipment": "laser_scaler",
+          "reading": "硬附著（藤壺）3 cm · 覆蓋約 60%"
+        },
+        {
+          "id": "bay_south",
+          "kind": "checkpoint",
+          "label": "轉到樁間",
+          "point": [
+            23.5,
+            -16,
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "bay_half",
+          "kind": "checkpoint",
+          "label": "樁間中段，下一根樁在前方",
+          "point": [
+            23.5,
+            -7,
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "bay_mid",
+          "kind": "checkpoint",
+          "label": "樁間橫渡",
+          "point": [
+            23.5,
+            2,
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "gap_b2",
+          "kind": "checkpoint",
+          "label": "B2 外側",
+          "point": [
+            27,
+            7.6,
+            6
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "b2_upper",
           "kind": "measure",
           "label": "B2 樁 · 水深 4 m",
           "point": [
-            26.35,
+            27,
             10,
             4
           ],
           "standoff": [
             0.7,
-            1.4
+            4.5
           ],
-          "hold_s": 3,
+          "hold_s": 2,
           "equipment": "laser_scaler",
-          "truth_cm": 2,
-          "growth": "hard",
           "reading": "硬附著（藤壺）2 cm · 覆蓋約 50%"
         },
         {
-          "id": "b2_d8",
-          "kind": "measure",
-          "label": "B2 樁 · 水深 8 m",
-          "point": [
-            26.35,
-            10,
-            8
-          ],
-          "standoff": [
-            0.7,
-            1.4
-          ],
-          "hold_s": 3,
-          "equipment": "laser_scaler",
-          "truth_cm": 4,
-          "growth": "hard",
-          "reading": "硬附著（藤壺）4 cm · 覆蓋約 65%"
-        },
-        {
-          "id": "b2_d12",
+          "id": "b2_lower",
           "kind": "measure",
           "label": "B2 樁 · 水深 12 m",
           "point": [
-            26.35,
+            27,
             10,
             12
           ],
           "standoff": [
             0.7,
-            1.4
+            4.5
           ],
-          "hold_s": 3,
+          "hold_s": 2,
           "equipment": "laser_scaler",
-          "truth_cm": 7,
-          "growth": "hard",
           "reading": "硬附著（貽貝）7 cm · 覆蓋約 90%"
+        },
+        {
+          "id": "b2_photo",
+          "kind": "photo",
+          "label": "B2 樁附著層近照（加分）",
+          "required": false,
+          "point": [
+            27,
+            10,
+            12
+          ],
+          "standoff": [
+            1,
+            3
+          ]
         },
         {
           "id": "recover",
           "kind": "surface",
-          "label": "回投放點回收",
+          "label": "在橫渡處上浮",
           "point": [
-            -2,
-            0,
-            0.5
+            24,
+            4,
+            1
           ],
-          "radius": 3
+          "radius": 3.2
         }
       ]
     },
@@ -900,12 +942,10 @@
       "order": 30,
       "title": "貨輪船殼附著評級",
       "client": "shipping",
-      "clientName": "北灣船管（葉理轉介）",
-      "workOrder": "YX-HL-008",
+      "clientName": "海鷗航運船管部",
       "job": "fouling",
       "scenario": "hull_inspection",
-      "launchScenario": "hull_inspection_berth",
-      "visibility_m": 3.0,
+      "launchScenario": "hull_quarter",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -916,241 +956,139 @@
       "requires": [
         "c1_pier_level1"
       ],
-      "lotoBeforeUnlock": true,
       "pay": 14000,
       "reputation": 12,
       "partial": 0.5,
-      "summary": "青嶼港池靠泊貨輪「青嵐」：確認 LOTO 後拍 niche 與平底航線，附著評級 0–4。",
-      "brief": "工單編號：YX-HL-008\n客戶：北灣船管（窗口由葉理轉介）\n地點：青嶼港池靠泊貨輪「青嵐」（虛構船名）\n載具：YX Model R\n工作內容：\n  - 確認 LOTO：主機／螺槳／側推／海水泵已停用\n  - niche areas：海底門×2、舵、螺槳、測深換能器各 1 張＋附著評級 0–4\n  - 平底兩條航線覆蓋\n海況：能見度約 3 m；船底下方無水面參考\n注意：未確認 LOTO 靠近螺槳＝安全失敗；纜易卡舭龍骨",
+      "summary": "80 m 貨輪：兩側舭龍骨、螺槳、舵各拍一張評級照。靠近螺槳前先確認 LOTO。",
+      "brief": "船管部要決定這次靠港要不要順便清船底。人在船尾。先拍右舷舭龍骨，繞過舵的後方到左舷再拍，然後回到船尾看螺槳和舵。不要從船底橫穿。螺槳區先跟船上確認主機停機、軸系上鎖（LOTO），沒確認之前離螺槳三公尺以內就算安全違規。",
       "radio": {
-        "speaker": "林岑",
-        "start": "LOTO 確認了嗎？",
-        "done": "船管要評級表。轉給我。",
-        "partial": "有拍到的先交，螺槳那邊下次再來。",
-        "triggers": [
-          {
-            "id": "enter_hull",
-            "when": "near:seachest_fwd",
-            "speaker": "林岑",
-            "text": "燈可減。懸浮物會反光。"
-          },
-          {
-            "id": "seachest_done",
-            "when": "done:seachest_aft",
-            "speaker": "林岑",
-            "text": "門格有了。評級寫上。"
-          },
-          {
-            "id": "keel_done",
-            "when": "done:flat_starboard",
-            "speaker": "周楷",
-            "text": "線還在。別卡邊。"
-          },
-          {
-            "id": "prop_zone",
-            "when": "near:propeller",
-            "speaker": "林岑",
-            "text": "螺槳區。先確認停轉。"
-          },
-          {
-            "id": "all_done",
-            "when": "all",
-            "speaker": "葉理",
-            "text": "船管要評級表。轉給我。"
-          },
-          {
-            "id": "collision",
-            "when": "collision",
-            "speaker": "周楷",
-            "text": "碰殼。船殼不當煞車。"
-          },
-          {
-            "id": "tether_tight",
-            "when": "tether_tight",
-            "speaker": "周楷",
-            "text": "張力高。可能卡邊。"
-          },
-          {
-            "id": "silt",
-            "when": "silt",
-            "speaker": "林岑",
-            "text": "揚沙。退回有輪廓處。"
-          },
-          {
-            "id": "loto_fail",
-            "when": "loto_fail",
-            "speaker": "林岑",
-            "text": "停！LOTO 沒齊。上來。"
-          },
-          {
-            "id": "end",
-            "when": "end",
-            "speaker": "林岑",
-            "text": "照原路退。報告寫擦痕實況。"
-          }
-        ]
-      },
-      "settleComments": {
-        "gold": "評級齊。纜沒卡死。",
-        "silver": "能交。平底有一段急。",
-        "bronze": "客戶收。螺槳照偏遠。",
-        "abort": "安全第一。重排船底。"
+        "speaker": "阿禾",
+        "start": "輪機長說主機停了，但你還是要聽到他親口說上鎖。",
+        "done": "船管說評級夠清楚，他們決定下週再清，算你幫公司省錢。",
+        "partial": "有拍到的先給船管，螺槳那邊下次再來。"
       },
       "deliverables": [
         {
-          "id": "loto",
-          "kind": "confirm",
-          "label": "確認 LOTO：主機／螺槳／側推／海水泵",
-          "gate": "unlock"
-        },
-        {
-          "id": "seachest_fwd",
-          "kind": "photo",
-          "label": "前海底門",
-          "point": [
-            55,
-            2,
-            7.5
-          ],
-          "standoff": [
-            1,
-            4
-          ],
-          "rating": 2,
-          "reading": "附著評級 2：薄層藻膜、零星藤壺"
-        },
-        {
-          "id": "seachest_aft",
-          "kind": "photo",
-          "label": "後海底門",
-          "point": [
-            40,
-            -2,
-            7.5
-          ],
-          "standoff": [
-            1,
-            4
-          ],
-          "rating": 1,
-          "reading": "附著評級 1：軟質藻膜"
-        },
-        {
-          "id": "transducer",
-          "kind": "photo",
-          "label": "測深換能器",
-          "point": [
-            35,
-            0,
-            7.8
-          ],
-          "standoff": [
-            1,
-            3.5
-          ],
-          "rating": 2,
-          "reading": "附著評級 2：換能器罩緣藻膜"
-        },
-        {
-          "id": "flat_port",
-          "kind": "checkpoint",
-          "label": "平底左舷航線",
-          "point": [
-            48,
-            -2,
-            8.5
-          ],
-          "radius": 2.5
-        },
-        {
-          "id": "flat_starboard",
-          "kind": "checkpoint",
-          "label": "平底右舷航線",
-          "point": [
-            48,
-            2,
-            8.5
-          ],
-          "radius": 2.5
-        },
-        {
           "id": "keel_starboard",
           "kind": "photo",
-          "label": "右舷舭龍骨（加分）",
-          "required": false,
+          "label": "右舷舭龍骨",
           "point": [
-            48,
-            8.5,
-            7.5
+            16,
+            11,
+            6.4
           ],
           "standoff": [
-            1,
-            4
+            1.5,
+            4.5
           ],
-          "rating": 2,
-          "reading": "附著評級 2：薄層藻膜、零星藤壺"
+          "reading": "附著評級 FR 2：薄層藻膜、零星藤壺"
+        },
+        {
+          "id": "stern_gate",
+          "kind": "checkpoint",
+          "label": "船尾右舷，準備換到左舷",
+          "point": [
+            8,
+            8,
+            5.4
+          ],
+          "radius": 2.4
+        },
+        {
+          "id": "port_gate",
+          "kind": "checkpoint",
+          "label": "船尾左舷",
+          "point": [
+            8,
+            -8,
+            5.4
+          ],
+          "radius": 2.4
         },
         {
           "id": "keel_port",
           "kind": "photo",
-          "label": "左舷舭龍骨（加分）",
-          "required": false,
+          "label": "左舷舭龍骨",
           "point": [
-            48,
-            -8.5,
-            7.5
+            14,
+            -11,
+            6.4
           ],
           "standoff": [
-            1,
-            4
+            1.5,
+            4.5
           ],
-          "rating": 1,
-          "reading": "附著評級 1：軟質藻膜"
+          "reading": "附著評級 FR 1：軟質藻膜"
         },
         {
-          "id": "rudder",
-          "kind": "photo",
-          "label": "舵",
+          "id": "stern_return",
+          "kind": "checkpoint",
+          "label": "回到船尾左側",
           "point": [
-            11.8,
-            0.3,
-            5
+            8,
+            -4,
+            5.4
           ],
-          "standoff": [
-            1,
-            4
+          "radius": 2.4
+        },
+        {
+          "id": "prop_gate",
+          "kind": "checkpoint",
+          "label": "船尾正後方",
+          "point": [
+            8,
+            2,
+            5.2
           ],
-          "after": "loto",
-          "rating": 2,
-          "reading": "附著評級 2：舵板下緣藤壺"
+          "radius": 2.4
+        },
+        {
+          "id": "loto",
+          "kind": "confirm",
+          "label": "主機停機、軸系上鎖（LOTO）"
         },
         {
           "id": "propeller",
           "kind": "photo",
           "label": "螺槳葉片",
           "point": [
-            14.4,
-            1.5,
-            5.6
+            12.2,
+            4.2,
+            5.4
           ],
           "standoff": [
-            1,
-            4
+            1.5,
+            4.5
           ],
           "after": "loto",
-          "rating": 3,
-          "reading": "附著評級 3：葉根藤壺群"
+          "reading": "附著評級 FR 3：葉根藤壺群"
+        },
+        {
+          "id": "rudder",
+          "kind": "photo",
+          "label": "舵",
+          "point": [
+            9.2,
+            0.6,
+            5.1
+          ],
+          "standoff": [
+            1.5,
+            4.5
+          ],
+          "after": "loto",
+          "reading": "附著評級 FR 2：舵板下緣藤壺"
         },
         {
           "id": "recover",
           "kind": "surface",
-          "label": "回投放點回收",
+          "label": "回船尾上浮",
           "point": [
-            0,
-            0,
-            0.5
+            12,
+            16,
+            1
           ],
-          "radius": 3
+          "radius": 3.5
         }
       ],
       "hazards": [
@@ -1174,11 +1112,9 @@
       "order": 40,
       "title": "港內掉落物",
       "client": "marine_works",
-      "clientName": "堤岸工程",
-      "workOrder": "YX-SR-003",
+      "clientName": "北堤疏濬工程隊",
       "job": "search",
       "scenario": "sonar_search",
-      "launchScenario": "sonar_search_echoes",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -1194,95 +1130,15 @@
       ],
       "pay": 12000,
       "reputation": 12,
-      "optional": false,
+      "optional": true,
       "partial": 0.5,
-      "summary": "濁水港池：成像聲納格網搜尋掉落測量儀，影像確認後標記交潛水員。",
-      "brief": "工單編號：YX-SR-003\n客戶：堤岸工程\n地點：港池指定 50×50 m 搜尋區\n載具：YX Model R＋成像聲納（解鎖本關）；夾爪可選\n工作內容：\n  - 聲納格網搜尋掉落測量儀\n  - 影像確認後原位拍照\n  - 掛回收繩或標記交潛水員（依裝備：有夾爪則掛繩）\n海況：濁水；泥底易揚沙\n注意：30 分內未找到可中止交搜尋紀錄（銅）；勿移動前未拍照",
+      "summary": "能見度不到一公尺：先用聲納找到掉落的測量儀，再貼近用相機確認。",
+      "brief": "工程隊的測量儀從工作船上掉下去了。人已經在回波前方約八公尺，同一條線上。水很濁，相機看不到一公尺。坐底用成像聲納掃，讀方位，沿這條線慢慢接近，貼近到能看清楚再拍照確認。不要用推進器把泥打起來。",
       "radio": {
-        "speaker": "林岑",
-        "start": "聲納先。眼睛後。",
-        "done": "座標收到。謝了。",
-        "partial": "可中止。交搜尋紀錄。",
-        "triggers": [
-          {
-            "id": "sonar_on",
-            "when": "sonar_on",
-            "speaker": "林岑",
-            "text": "坐穩再掃。記方位。"
-          },
-          {
-            "id": "contact",
-            "when": "contact",
-            "speaker": "周楷",
-            "text": "亮點。過去確認。"
-          },
-          {
-            "id": "photo_ok",
-            "when": "photo_ok",
-            "speaker": "林岑",
-            "text": "是儀器。先拍照。"
-          },
-          {
-            "id": "mark",
-            "when": "mark",
-            "speaker": "方晴",
-            "text": "甲板備回收。"
-          },
-          {
-            "id": "complete",
-            "when": "all",
-            "speaker": "葉理",
-            "text": "座標收到。謝了。"
-          },
-          {
-            "id": "collision",
-            "when": "collision",
-            "speaker": "周楷",
-            "text": "碰底。揚了。"
-          },
-          {
-            "id": "tether_tight",
-            "when": "tether_tight",
-            "speaker": "周楷",
-            "text": "張力。可能掛網。"
-          },
-          {
-            "id": "silt",
-            "when": "silt",
-            "speaker": "林岑",
-            "text": "揚沙。靠聲納，別追。"
-          },
-          {
-            "id": "lift_before_photo",
-            "when": "lift_before_photo",
-            "speaker": "林岑",
-            "text": "先照。證據鏈。"
-          },
-          {
-            "id": "false_target",
-            "when": "false_target",
-            "speaker": "馬力",
-            "text": "石頭也會亮。再看。"
-          },
-          {
-            "id": "soft_timeout",
-            "when": "soft_timeout",
-            "speaker": "林岑",
-            "text": "可中止。交搜尋紀錄。"
-          },
-          {
-            "id": "end",
-            "when": "end",
-            "speaker": "周楷",
-            "text": "線清。儀器在籃裡。"
-          }
-        ]
-      },
-      "settleComments": {
-        "gold": "找得快。證據鏈完整。",
-        "silver": "找到。走了點彎路。",
-        "bronze": "紀錄可交。或逾時中止。",
-        "abort": "對。空白不如誠實。"
+        "speaker": "工程隊 老蔡",
+        "start": "那台儀器比我的車還貴，拜託了。",
+        "done": "找到了！潛水員下午去掛繩。我欠你一個便當。",
+        "partial": "至少知道大概在哪了，謝啦。"
       },
       "deliverables": [
         {
@@ -1309,30 +1165,18 @@
             0.3,
             1.2
           ],
-          "reading": "確認為堤岸工程測量儀，外殼完整"
-        },
-        {
-          "id": "mark",
-          "kind": "confirm",
-          "label": "標記交潛水員／掛回收繩"
-        },
-        {
-          "id": "lift",
-          "kind": "confirm",
-          "label": "夾爪掛繩提離（若有夾爪）",
-          "required": false,
-          "after": "confirm_photo"
+          "reading": "確認為工程隊測量儀，外殼完整"
         },
         {
           "id": "recover",
           "kind": "surface",
-          "label": "回投放點回收",
+          "label": "在回波旁上浮",
           "point": [
-            -3,
-            0,
-            0.5
+            16.6,
+            4.8,
+            0.8
           ],
-          "radius": 3
+          "radius": 3.5
         }
       ]
     },
@@ -1342,9 +1186,10 @@
       "order": 50,
       "title": "碼頭鋼板樁防蝕抽測",
       "client": "harbor",
-      "clientName": "青嶼港務局",
+      "clientName": "北堤漁港管理處",
       "job": "cp",
       "scenario": "harbor_inspection",
+      "launchScenario": "harbor_quay",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -1364,12 +1209,12 @@
       "optional": true,
       "partial": 0.5,
       "summary": "支線：碼頭壁三個點用 CP 探針頂住讀電位，找出保護不足的地方。",
-      "brief": "港務局對我們有點信心了，追加一張小單：碼頭壁三個抽測點量陰極防蝕電位。探針要輕輕頂住壁面、停穩幾秒才有讀數；撞上去讀數不算，還會被扣分。讀數比 −800 mV 正的地方就是保護不足，報告裡要標出來。",
+      "brief": "管理處追加一張小單：人已經在碼頭壁南端，沿壁面往北量三個點的陰極防蝕電位，在北端上浮。探針輕輕頂住壁面附近、停穩才有讀數；撞上去讀數不算。讀數比 −800 mV 正的地方就是保護不足。",
       "conditions": "判讀準則依業主規格；本工單採常見的 −800 mV（對 Ag/AgCl）門檻。",
       "radio": {
-        "speaker": "林岑",
+        "speaker": "林督導",
         "start": "這次是要你碰它，但要溫柔地碰。",
-        "done": "第三點保護不足，葉理會安排換陽極。很好的發現。",
+        "done": "第三點保護不足，管理處會安排換陽極。很好的發現。",
         "partial": "先交這兩點。"
       },
       "deliverables": [
@@ -1378,26 +1223,26 @@
           "kind": "probe",
           "label": "碼頭壁 南段 · 水深 6 m",
           "point": [
-            42,
+            39.3,
             -12,
             6
           ],
-          "radius": 1.0,
-          "hold_s": 3,
+          "radius": 2.2,
+          "hold_s": 2,
           "equipment": "cp_probe",
           "reading": "−930 mV：保護良好"
         },
         {
           "id": "cp_mid",
           "kind": "probe",
-          "label": "碼頭壁 中段 · 水深 10 m",
+          "label": "碼頭壁 中段 · 水深 8 m",
           "point": [
-            42,
+            39.3,
             0,
-            10
+            8
           ],
-          "radius": 1.0,
-          "hold_s": 3,
+          "radius": 2.2,
+          "hold_s": 2,
           "equipment": "cp_probe",
           "reading": "−870 mV：保護良好"
         },
@@ -1406,25 +1251,25 @@
           "kind": "probe",
           "label": "碼頭壁 北段 · 水深 6 m",
           "point": [
-            42,
+            39.3,
             12,
             6
           ],
-          "radius": 1.0,
-          "hold_s": 3,
+          "radius": 2.2,
+          "hold_s": 2,
           "equipment": "cp_probe",
           "reading": "−760 mV：保護不足，建議檢修陽極"
         },
         {
           "id": "recover",
           "kind": "surface",
-          "label": "回投放點回收",
+          "label": "在北端上浮",
           "point": [
-            -2,
-            0,
-            0.5
+            36,
+            18,
+            1
           ],
-          "radius": 3
+          "radius": 3.2
         }
       ]
     },
@@ -1434,9 +1279,10 @@
       "order": 60,
       "title": "船殼測厚抽點",
       "client": "shipping",
-      "clientName": "北灣船管",
+      "clientName": "海鷗航運船管部",
       "job": "ut",
       "scenario": "hull_inspection",
+      "launchScenario": "hull_sides",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -1456,9 +1302,9 @@
       "optional": true,
       "partial": 0.5,
       "summary": "支線：船殼舷側四個點用超音波測厚，船級年檢要用。",
-      "brief": "北灣船管的船級年檢需要舷側抽點測厚。左右舷、船中前後各一點，水深約 4 m。探頭要貼住鋼板、停穩，讀數才可信。這次不靠近螺槳，但船底下面一樣沒有水面參考。",
+      "brief": "船管部的船級年檢需要舷側抽點測厚。人在右舷。先量右舷前後兩點，再從船尾外側繞到左舷量完，在左舷上浮。不要從船底橫穿。探頭貼住鋼板、停穩，讀數才可信。",
       "radio": {
-        "speaker": "周楷",
+        "speaker": "阿禾",
         "start": "四個點，量完就收工。今天甲板便當是排骨。",
         "done": "都在容許範圍內。驗船師會很開心，船東會更開心。",
         "partial": "缺的點驗船師會再要，先交。"
@@ -1469,12 +1315,12 @@
           "kind": "probe",
           "label": "右舷 船中前",
           "point": [
-            60,
-            9,
+            48,
+            12.2,
             4
           ],
-          "radius": 1.0,
-          "hold_s": 3,
+          "radius": 2.2,
+          "hold_s": 2,
           "equipment": "ut_gauge",
           "reading": "15.8 mm（原厚 16 mm）"
         },
@@ -1483,53 +1329,97 @@
           "kind": "probe",
           "label": "右舷 船中後",
           "point": [
-            40,
-            9,
+            36,
+            12.2,
             4
           ],
-          "radius": 1.0,
-          "hold_s": 3,
+          "radius": 2.2,
+          "hold_s": 2,
           "equipment": "ut_gauge",
           "reading": "15.1 mm（原厚 16 mm）"
         },
         {
-          "id": "ut_ps_fwd",
-          "kind": "probe",
-          "label": "左舷 船中前",
+          "id": "stern_aft",
+          "kind": "checkpoint",
+          "label": "右舷船尾",
           "point": [
-            60,
-            -9,
+            24,
+            13.5,
             4
           ],
-          "radius": 1.0,
-          "hold_s": 3,
-          "equipment": "ut_gauge",
-          "reading": "15.9 mm（原厚 16 mm）"
+          "radius": 2.4
+        },
+        {
+          "id": "stern_quarter",
+          "kind": "checkpoint",
+          "label": "船尾外側",
+          "point": [
+            14,
+            12,
+            5
+          ],
+          "radius": 2.4
+        },
+        {
+          "id": "stern_port",
+          "kind": "checkpoint",
+          "label": "繞過船尾",
+          "point": [
+            8,
+            6,
+            5
+          ],
+          "radius": 2.4
+        },
+        {
+          "id": "stern_clear",
+          "kind": "checkpoint",
+          "label": "左舷船尾",
+          "point": [
+            8,
+            -6,
+            5
+          ],
+          "radius": 2.4
         },
         {
           "id": "ut_ps_aft",
           "kind": "probe",
           "label": "左舷 船中後",
           "point": [
-            40,
-            -9,
+            22,
+            -12.2,
             4
           ],
-          "radius": 1.0,
-          "hold_s": 3,
+          "radius": 2.2,
+          "hold_s": 2,
           "equipment": "ut_gauge",
           "reading": "14.6 mm（原厚 16 mm，接近換板門檻）"
         },
         {
+          "id": "ut_ps_fwd",
+          "kind": "probe",
+          "label": "左舷 船中前",
+          "point": [
+            36,
+            -12.2,
+            4
+          ],
+          "radius": 2.2,
+          "hold_s": 2,
+          "equipment": "ut_gauge",
+          "reading": "15.9 mm（原厚 16 mm）"
+        },
+        {
           "id": "recover",
           "kind": "surface",
-          "label": "回投放點回收",
+          "label": "在左舷上浮",
           "point": [
-            0,
-            0,
-            0.5
+            48,
+            -15,
+            1
           ],
-          "radius": 3
+          "radius": 3.2
         }
       ]
     },
@@ -1537,14 +1427,12 @@
       "id": "c1_signoff_exam",
       "chapter": "ch1",
       "order": 90,
-      "title": "章末：交班前趕工複查（二級考核）",
+      "title": "章末：交班前複查（二級考核）",
       "client": "harbor",
-      "clientName": "青嶼港務局／葉理",
-      "workOrder": "YX-HB-031",
+      "clientName": "北堤漁港管理處",
       "job": "gvi",
       "scenario": "harbor_inspection",
-      "launchScenario": "harbor_inspection_signoff",
-      "visibility_m": 4.0,
+      "launchScenario": "harbor_signoff",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -1562,87 +1450,13 @@
         "grants": "grade2"
       },
       "partial": 0.5,
-      "summary": "交班窗口：複查三處異常是否惡化，盡量同角度重拍；程序與安全高於準時。",
-      "brief": "工單編號：YX-HB-031（緊急加開）\n客戶：青嶼港務局\n地點：碼頭 A／B 交接區，上次報告之 3 處異常\n載具：YX Model R\n工作內容：\n  - 交班前複查 3 個異常是否惡化\n  - 每處盡量與上次同角度重拍\n  - 潮／靠泊窗口有限；可中止並註明未完成項\n海況：午後風起；能見度轉差\n注意：葉理要檔案才能交班；程序與安全高於準時",
+      "summary": "二級考核：回到上次的三個異常點，照原本的角度重拍，讓下一班找得到。全程真實模式。",
+      "brief": "這是二級駕駛員考核，也是一張真的工單：管理處要比對上次的三個異常有沒有惡化。人在 A2 外側。先拍水深 10 m 的裂痕，沿外側橫渡到 B3 拍剝落，再沿碼頭壁做定點目視和南段缺角，在壁端上浮。不要穿樁，也不要原路折返。",
       "radio": {
-        "speaker": "林岑",
-        "start": "R-1，只打三點異常。",
-        "done": "收工。見習結束考核過。",
-        "partial": "中止。窗不夠。",
-        "triggers": [
-          {
-            "id": "near_a1",
-            "when": "near:a2_crack",
-            "speaker": "林岑",
-            "text": "同角度。對上次那張。"
-          },
-          {
-            "id": "done_a1",
-            "when": "done:a2_crack",
-            "speaker": "周楷",
-            "text": "一號存了。"
-          },
-          {
-            "id": "time_14",
-            "when": "window:5",
-            "speaker": "方晴",
-            "text": "十四分。"
-          },
-          {
-            "id": "near_a2",
-            "when": "near:b3_spall",
-            "speaker": "林岑",
-            "text": "二號。裂是否變長。"
-          },
-          {
-            "id": "done_a2",
-            "when": "done:b3_spall",
-            "speaker": "林岑",
-            "text": "有惡化。記清楚。"
-          },
-          {
-            "id": "client_rush",
-            "when": "client_rush",
-            "speaker": "葉理",
-            "text": "照片要能對工單。"
-          },
-          {
-            "id": "time_9",
-            "when": "window:10",
-            "speaker": "方晴",
-            "text": "九分。風起來了。"
-          },
-          {
-            "id": "collision",
-            "when": "collision",
-            "speaker": "周楷",
-            "text": "碰了。別用殼定位。"
-          },
-          {
-            "id": "tether_tight",
-            "when": "tether_tight",
-            "speaker": "周楷",
-            "text": "張力！停。"
-          },
-          {
-            "id": "silt",
-            "when": "silt",
-            "speaker": "林岑",
-            "text": "揚沙。同角度等清。"
-          },
-          {
-            "id": "end",
-            "when": "end",
-            "speaker": "林岑",
-            "text": "收工。見習結束考核過。"
-          }
-        ]
-      },
-      "settleComments": {
-        "gold": "同角度乾淨。窗口也守住。",
-        "silver": "能交班。或中止判斷正確。",
-        "bronze": "檔案勉強。有一處角度飄。",
-        "abort": "對。人機回，報告寫原因。"
+        "speaker": "林督導",
+        "start": "考官還是我。照片要讓下一班的人看得懂，這就是考題。",
+        "done": "通過。二級證會寄到公司，下個月開始你可以接養殖場的案子了。",
+        "partial": "差一點。照片角度再練練，下週再考。"
       },
       "deliverables": [
         {
@@ -1655,121 +1469,96 @@
             10
           ],
           "standoff": [
-            1,
-            2.5
+            1.6,
+            4
           ],
-          "compare": true,
-          "reference": {
-            "point": [
-              27,
-              -10,
-              10
-            ],
-            "look_at": [
-              27,
-              -10,
-              10
-            ],
-            "heading_deg": 90,
-            "standoff": [
-              1,
-              2.5
-            ]
-          },
           "reading": "裂痕長度與上次相同，未見擴大"
+        },
+        {
+          "id": "lane_north",
+          "kind": "checkpoint",
+          "label": "沿外側往北",
+          "point": [
+            33,
+            -15.4,
+            10
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "cross_bay",
+          "kind": "checkpoint",
+          "label": "從樁間橫渡",
+          "point": [
+            33.5,
+            -2,
+            10
+          ],
+          "radius": 2.2
+        },
+        {
+          "id": "gap_b",
+          "kind": "checkpoint",
+          "label": "B 列外側",
+          "point": [
+            33.5,
+            7.4,
+            11
+          ],
+          "radius": 2.2
         },
         {
           "id": "b3_spall",
           "kind": "photo",
-          "label": "B3 樁 · 水深 14 m 剝落",
+          "label": "B3 樁 · 水深 12 m 剝落",
           "point": [
             33,
             10,
-            14
+            12
           ],
           "standoff": [
-            1,
-            2.5
+            1.6,
+            4
           ],
-          "compare": true,
-          "reference": {
-            "point": [
-              33,
-              10,
-              14
-            ],
-            "look_at": [
-              33,
-              10,
-              14
-            ],
-            "heading_deg": 270,
-            "standoff": [
-              1,
-              2.5
-            ]
-          },
           "reading": "剝落面積略增，建議下季複查"
+        },
+        {
+          "id": "quay_station",
+          "kind": "inspect",
+          "label": "碼頭壁中段 · 定點目視",
+          "point": [
+            37.4,
+            0,
+            9
+          ],
+          "radius": 2.2,
+          "hold_s": 4
         },
         {
           "id": "quay_chip",
           "kind": "photo",
-          "label": "碼頭壁南段 · 水深 12 m 缺角",
+          "label": "碼頭壁南段 · 水深 10 m 缺角",
           "point": [
-            42,
-            -6,
-            12
-          ],
-          "standoff": [
-            1,
-            2.5
-          ],
-          "compare": true,
-          "reference": {
-            "point": [
-              42,
-              -6,
-              12
-            ],
-            "look_at": [
-              42,
-              0,
-              12
-            ],
-            "heading_deg": 0,
-            "standoff": [
-              1,
-              2.5
-            ]
-          },
-          "reading": "缺角無變化"
-        },
-        {
-          "id": "anomaly_extra",
-          "kind": "photo",
-          "label": "未列異常：旁縫（加分）",
-          "required": false,
-          "point": [
-            28.5,
-            -10,
+            39.3,
+            -8,
             10
           ],
           "standoff": [
-            1,
-            2.5
+            1.4,
+            3.6
           ],
-          "reading": "鄰近新縫，已記錄待複查"
+          "reading": "缺角無變化"
         },
         {
           "id": "recover",
           "kind": "surface",
-          "label": "回投放點回收",
+          "label": "在壁端上浮",
           "point": [
-            -2,
-            0,
-            0.5
+            38,
+            -16,
+            1
           ],
-          "radius": 3
+          "radius": 3.2
         }
       ]
     },
@@ -1782,7 +1571,7 @@
       "clientName": "東澳外海箱網場",
       "job": "net",
       "scenario": "aquaculture_pen",
-      "launchScenario": "aquaculture_pen_slack",
+      "launchScenario": "aquaculture_pen_net",
       "currentKn": 0.3,
       "runtime": "deliverables",
       "vehicles": [
@@ -1795,7 +1584,7 @@
       "reputation": 12,
       "partial": 0.5,
       "summary": "平潮時沿箱網外側繞一圈，找出兩個網衣破洞並拍照。靠太近推進器會吸網。",
-      "brief": "場長說最近每天少魚，懷疑網衣破了。趁平潮從網外側繞一圈（東、北、西、南四個方位都要經過），看到破洞就停下來正對拍照。不要貼網太近，推進器會把網衣吸過來；纜線也別跨過繫泊纜。",
+      "brief": "場長說最近每天少魚，懷疑網衣破了。人已經在破洞這一側：先拍兩個洞，再順時針每四十五度停一次，繞回同一側。不要貼網太近，推進器會把網衣吸過來；纜線也別跨過繫泊纜。",
       "conditions": "平潮時段：表層流約 0.3 kn（本工單的場址條件，非機型能力值）。",
       "radio": {
         "speaker": "場長 阿美",
@@ -1804,50 +1593,6 @@
         "partial": "先補找到的這個，剩下的明天平潮再看。"
       },
       "deliverables": [
-        {
-          "id": "ring_south",
-          "kind": "checkpoint",
-          "label": "南側網外（水深 7 m）",
-          "point": [
-            3.5,
-            0,
-            7
-          ],
-          "radius": 2.5
-        },
-        {
-          "id": "ring_east",
-          "kind": "checkpoint",
-          "label": "東側網外",
-          "point": [
-            24,
-            20.5,
-            8
-          ],
-          "radius": 2.5
-        },
-        {
-          "id": "ring_north",
-          "kind": "checkpoint",
-          "label": "北側網外",
-          "point": [
-            44.5,
-            0,
-            8
-          ],
-          "radius": 2.5
-        },
-        {
-          "id": "ring_west",
-          "kind": "checkpoint",
-          "label": "西側網外",
-          "point": [
-            24,
-            -20.5,
-            8
-          ],
-          "radius": 2.5
-        },
         {
           "id": "hole_upper",
           "kind": "photo",
@@ -1858,8 +1603,8 @@
             7
           ],
           "standoff": [
-            0.8,
-            4
+            1.0,
+            5.0
           ],
           "reading": "破洞約 2.3 × 2.0 m，需換網片"
         },
@@ -1873,21 +1618,109 @@
             13
           ],
           "standoff": [
-            0.8,
-            4
+            1.0,
+            5.0
           ],
           "reading": "破洞約 2.3 × 2.0 m，邊緣磨損"
+        },
+        {
+          "id": "ring_south",
+          "kind": "checkpoint",
+          "label": "南側網外",
+          "point": [
+            0,
+            0,
+            8
+          ],
+          "radius": 2.6
+        },
+        {
+          "id": "ring_se",
+          "kind": "checkpoint",
+          "label": "東南網外",
+          "point": [
+            7.03,
+            16.97,
+            8
+          ],
+          "radius": 2.6
+        },
+        {
+          "id": "ring_east",
+          "kind": "checkpoint",
+          "label": "東側網外",
+          "point": [
+            24,
+            24,
+            8
+          ],
+          "radius": 2.6
+        },
+        {
+          "id": "ring_ne",
+          "kind": "checkpoint",
+          "label": "東北網外",
+          "point": [
+            40.97,
+            16.97,
+            8
+          ],
+          "radius": 2.6
+        },
+        {
+          "id": "ring_north",
+          "kind": "checkpoint",
+          "label": "北側網外",
+          "point": [
+            48,
+            0,
+            8
+          ],
+          "radius": 2.6
+        },
+        {
+          "id": "ring_nw",
+          "kind": "checkpoint",
+          "label": "西北網外",
+          "point": [
+            40.97,
+            -16.97,
+            8
+          ],
+          "radius": 2.6
+        },
+        {
+          "id": "ring_west",
+          "kind": "checkpoint",
+          "label": "西側網外",
+          "point": [
+            24,
+            -24,
+            8
+          ],
+          "radius": 2.6
+        },
+        {
+          "id": "ring_sw",
+          "kind": "checkpoint",
+          "label": "西南網外",
+          "point": [
+            7.03,
+            -16.97,
+            8
+          ],
+          "radius": 2.6
         },
         {
           "id": "recover",
           "kind": "surface",
           "label": "回投放點回收",
           "point": [
-            -2,
             0,
-            0.5
+            0,
+            0.8
           ],
-          "radius": 3
+          "radius": 3.5
         }
       ]
     },
@@ -1934,8 +1767,8 @@
           "below": 15.3,
           "count": 1,
           "point": [
-            13,
-            -3,
+            9,
+            1,
             15.8
           ]
         },
@@ -1948,8 +1781,8 @@
           "below": 15.3,
           "count": 2,
           "point": [
-            21,
-            4,
+            13,
+            -3,
             15.8
           ]
         },
@@ -1958,11 +1791,11 @@
           "kind": "surface",
           "label": "回到網內下水點回收",
           "point": [
-            16,
-            0,
-            0.5
+            11,
+            0.4,
+            0.8
           ],
-          "radius": 3
+          "radius": 3.5
         }
       ]
     },
@@ -1975,7 +1808,7 @@
       "clientName": "東澳外海箱網場",
       "job": "mooring",
       "scenario": "aquaculture_pen",
-      "launchScenario": "aquaculture_pen_slack",
+      "launchScenario": "aquaculture_pen_mooring",
       "currentKn": 0.3,
       "runtime": "deliverables",
       "vehicles": [
@@ -1994,7 +1827,7 @@
       },
       "partial": 0.5,
       "summary": "沿南側兩條錨繩從浮標看到錨，記錄錨繩狀況。全程真實模式。",
-      "brief": "颱風剛過，場長要確認繫泊還撐得住。從東南、西南兩個角浮標下去，沿錨繩一路看到錨，錨繩中段各拍一張狀況照。自己的纜線不要跨過錨繩。這是箱網作業簽注的考核。",
+      "brief": "颱風剛過，場長要確認繫泊還撐得住。人在東南浮標：沿這一條錨繩看到錨，再經南側導標換到西南錨繩，不要橫穿網箱。自己的纜線不要跨過錨繩。這是箱網作業簽注的考核。",
       "conditions": "平潮時段：表層流約 0.3 kn；錨在水深約 25 m。",
       "radio": {
         "speaker": "林督導",
@@ -2008,24 +1841,24 @@
           "kind": "checkpoint",
           "label": "東南角浮標下方",
           "point": [
-            0,
-            24,
-            4
+            1.5,
+            21,
+            5
           ],
-          "radius": 2.5
+          "radius": 2.6
         },
         {
           "id": "east_line",
           "kind": "photo",
           "label": "東南錨繩中段",
           "point": [
-            -3.5,
-            27.5,
-            13.8
+            -2,
+            25,
+            10
           ],
           "standoff": [
-            0.8,
-            4
+            1.2,
+            4.5
           ],
           "reading": "外皮磨損，未見斷股"
         },
@@ -2034,59 +1867,103 @@
           "kind": "checkpoint",
           "label": "東南錨",
           "point": [
-            -7,
-            31,
-            23.5
+            -8.8,
+            29.3,
+            22
           ],
-          "radius": 2.5
+          "radius": 2.6
         },
         {
-          "id": "west_buoy",
+          "id": "south_near",
           "kind": "checkpoint",
-          "label": "西南角浮標下方",
+          "label": "南側導標，離開錨繩",
           "point": [
-            0,
-            -24,
-            4
+            -8,
+            18,
+            12
           ],
-          "radius": 2.5
+          "radius": 2.6
         },
         {
-          "id": "west_line",
-          "kind": "photo",
-          "label": "西南錨繩中段",
+          "id": "south_mid",
+          "kind": "checkpoint",
+          "label": "南側中段導標",
           "point": [
-            -3.5,
-            -27.5,
-            13.8
+            -6,
+            8,
+            8
           ],
-          "standoff": [
-            0.8,
-            4
+          "radius": 2.6
+        },
+        {
+          "id": "south_far",
+          "kind": "checkpoint",
+          "label": "西南導標",
+          "point": [
+            -6,
+            -8,
+            8
           ],
-          "reading": "纏有廢棄漁網，建議清除"
+          "radius": 2.6
+        },
+        {
+          "id": "south_west",
+          "kind": "checkpoint",
+          "label": "西南錨繩外側",
+          "point": [
+            -6,
+            -20,
+            12
+          ],
+          "radius": 2.6
         },
         {
           "id": "west_anchor",
           "kind": "checkpoint",
           "label": "西南錨",
           "point": [
-            -7,
-            -31,
-            23.5
+            -8.8,
+            -29.3,
+            22
           ],
-          "radius": 2.5
+          "radius": 2.6
+        },
+        {
+          "id": "west_line",
+          "kind": "photo",
+          "label": "西南錨繩中段",
+          "point": [
+            -2,
+            -25,
+            10
+          ],
+          "standoff": [
+            1.2,
+            4.5
+          ],
+          "reading": "纏有廢棄漁網，建議清除"
+        },
+        {
+          "id": "west_buoy",
+          "kind": "checkpoint",
+          "label": "西南角浮標下方",
+          "point": [
+            1.2,
+            -21,
+            5
+          ],
+          "radius": 2.6
         },
         {
           "id": "recover",
           "kind": "surface",
-          "label": "回投放點回收",
+          "label": "在西南浮標上浮，工作船過來接",
           "point": [
-            -2,
-            0,
-            0.5
+            2,
+            -18,
+            1
           ],
-          "radius": 3
+          "radius": 3.5
         }
       ]
     }

@@ -1,0 +1,35 @@
+{
+  "shots": [
+    {
+      "id": "deck-launch",
+      "camera": {"fov": 42, "position": [4.4, 2.2, -2.2], "look": [0.1, 1.2, 1.4]},
+      "cast": [
+        {"id": "fang_qing", "at": [1.05, 0, 1.75], "yaw": 3.692, "action": "point"},
+        {"id": "zhou_kai", "at": [-0.62, 0, 0.78], "yaw": 1.571, "action": "grab"},
+        {"id": "lin_cen", "at": [-0.85, 0, 2.65], "yaw": 3.142, "action": "radio"},
+        {"id": "ma_li", "at": [0.95, 0, 3.95], "yaw": 0, "action": "screen"}
+      ]
+    },
+    {
+      "id": "deck-hold",
+      "cast": [
+        {"id": "fang_qing", "at": [1.05, 0, 1.75], "yaw": 3.692, "action": "idle"},
+        {"id": "zhou_kai", "at": [-0.62, 0, 1.1], "yaw": 2.670, "action": "cable"},
+        {"id": "lin_cen", "at": [-0.85, 0, 2.65], "yaw": 3.142, "action": "radio"},
+        {"id": "ma_li", "at": [0.95, 0, 3.95], "yaw": 0, "action": "screen"}
+      ]
+    },
+    {
+      "id": "harbor-client",
+      "cast": [
+        {"id": "yeh_li", "at": [1.15, 0, 3.15], "yaw": 3.4, "action": "point"}
+      ]
+    },
+    {
+      "id": "pen-client",
+      "cast": [
+        {"id": "weng_ci", "at": [-0.95, 0, 2.4], "yaw": 1.2, "action": "radio"}
+      ]
+    }
+  ]
+}

@@ -233,15 +233,31 @@ class TestFlightAssist(unittest.TestCase):
             self.assertEqual(c.assist_state()['level'], 0)
             self.assertFalse(c.assist_state()['holding'])
             np.testing.assert_array_equal(c.velocity_integral, 0)
+            # The real vehicle cannot station-keep without bottom lock: with the controller's default
+            # arguments (no opt-in flag), a hold stays disengaged for as long as the DVL is invalid.
+            for _ in range(50):
+                motors = c.update(.01, {}, 'A', False, False, assist=2, dvl_valid=False)
+                np.testing.assert_array_equal(motors, FlightController(v).update(.01, {}, 'A', False, False))
+                self.assertEqual(c.assist_state()['level'], 0)
+                self.assertFalse(c.assist_state()['holding'])
             for i in range(100):
                 c.update(.01, {'surge': 1, 'sway': -1, 'heave': 1}, 'A', False, False,
                          assist=1, profile='sport')
                 self.assertLessEqual(np.max(np.abs(c.last_wrench[:3])), 1)
-        sim = Simulator()
-        sim.apply_viewer_rc({'assist': 2, 'rc_lock': 0})
-        sim.vehicle.s.pos[2] = sim.world.depth_at(sim.vehicle.s.pos) - .05
-        sim.step()
-        self.assertEqual(sim.controller.assist_state()['level'], 0)
+        # The packet a real-preset viewer sends (documented fields only, PROTOCOL.md) asks for a hold;
+        # with no bottom lock the host must still fly manual.
+        from qysim.server import SimHost
+        host = SimHost(Simulator())
+        packet = {'right_ud': 1500, 'right_lr': 1500, 'left_ud': 1500, 'left_lr': 1500, 'rc_lock': 0,
+                  'keep_depth': 1, 'assist': 2, 'profile': 'normal', 'photo': 0, 'record': 0}
+        host.handle_viewer({'type': 'rc', 'rc': packet})
+        sim = host.sim
+        self.assertEqual(sim.rc_physical.assist, 2)
+        for _ in range(20):
+            sim.vehicle.s.pos[2] = sim.world.depth_at(sim.vehicle.s.pos) - .05
+            sim.step()
+            self.assertEqual(sim.controller.assist_state()['level'], 0)
+            self.assertFalse(sim.controller.assist_state()['holding'])
 
     def test_internal_usb_and_bridge_keep_settings(self):
         import asyncio

@@ -77,6 +77,12 @@
   transition: opacity .16s ease-out, border-color .16s ease-out; }
 #procedurePanel .pp-link:is(:hover, :focus) { opacity: 1; border-bottom-color: var(--pp-ice); }
 #procedurePanel .pp-link:disabled { opacity: .35; cursor: default; }
+#procedurePanel .pp-choice { min-height: calc(var(--pp-u) * 6.2); padding: 0 calc(var(--pp-u) * 2.4);
+  border: var(--pp-frame) solid var(--pp-ice); border-radius: var(--pp-radius); background: transparent;
+  color: var(--pp-ice); font-size: var(--pp-body); font-weight: 800; letter-spacing: .04em; text-align: left; }
+#procedurePanel .pp-choice:is(:hover, :focus) { transform: translateY(-2px); }
+#procedurePanel .pp-choice[data-selected] { border-color: var(--pp-accent); }
+#procedurePanel .pp-facts { margin: 0; padding: 0; list-style: none; color: var(--pp-dim); font-weight: 600; }
 #procedurePanel .pp-link[data-focus=skip] { font-size: var(--pp-body); font-weight: 600; color: var(--pp-dim); }
 
 /* Focus: a thick ice-white frame when the keys or the pad steer (data-nav), or the browser says keyboard. */
@@ -141,7 +147,8 @@ body.procedure-open[data-hud-style=osd] #flightMission { visibility: hidden; }
   to { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #procedurePanel, #procedurePrompt, #procedurePanel :is(.pp-primary, .pp-link) { animation: none; transition: none; }
+  #procedurePanel, #procedurePrompt, #procedurePanel :is(.pp-primary, .pp-link, .pp-choice) {
+    animation: none; transition: none; }
 }
 
 /* ── deck flow: crew radio and the onboard camera feed (crew_radio.js, deck_stage.js) ─────────────────────── */
@@ -204,4 +211,18 @@ body.procedure-open[data-hud-style=osd] #flightMission { visibility: hidden; }
 #procedureFeed .pp-feed-clock { top: auto; bottom: 2.2vh; right: 2vw; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   #crewRadio { animation: none; }
+}
+
+/* A short subtitle above the pilot's lower instruments; deck checks keep their own radio position. */
+#crewRadio[data-flight] {
+  top: auto;
+  bottom: max(16vh, 72px);
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(84vw, 38em);
+  background: color-mix(in srgb, var(--pp-main) 84%, transparent);
+}
+body:has(#crewRadio[data-flight]:not([hidden])) .onboarding-hint:not(:focus-within) {
+  visibility: hidden;
 }
