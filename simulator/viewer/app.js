@@ -1129,7 +1129,9 @@ async function ensurePip() {
   if (!on || pip || ensurePip.loading) return;
   ensurePip.loading=true;
   const assets = await loadIntroAssets();
-  pip = new PilotPiP($('pip'), { mirror: renderer.domElement, human: DeployIntro.pilotFigure(assets), width: 300, height: 190 });
+  pip = new PilotPiP($('pip'), {
+    mirror: renderer.domElement, human: DeployIntro.pilotFigure(assets), width: 300, height: 190,
+  });
   ensurePip.loading=false;
   $('pip').hidden = !$('optPip').checked || params.has('nopip');
 }
