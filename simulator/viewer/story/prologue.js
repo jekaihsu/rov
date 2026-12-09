@@ -1,5 +1,6 @@
 // Stage the training watch against the host's active beat and live vehicle telemetry.
 import * as THREE from 'three';
+import {playBoard} from './cinematic/player.js';
 import {beatDecision, idleReminder} from './beat_director.js';
 import {createBeatStage, establishingShot, presentStage} from './beat_stage.js';
 import {createCinematicLook} from './cutscene_look.js';
@@ -92,14 +93,22 @@ function sternLaunchShot(camera, rovG, spool, progress) {
   camera.updateProjectionMatrix();
 }
 
+export function activeStoryboard(state) {
+  const campaign = state?.campaign;
+  return campaign?.directed && campaign.status === 'active' && campaign.node?.storyboard;
+}
+
 export function prologueControlsBlocked(state) {
   const campaign = state?.campaign;
-  return campaign?.directed && campaign.status === 'active' && (campaign.node?.cinematic || campaign.node?.card);
+  return campaign?.directed && campaign.status === 'active'
+    && (campaign.node?.cinematic || campaign.node?.card || campaign.node?.storyboard);
 }
 
 export function installPrologue({input, send, camera, scene, rovG, setCam, music, hidden = [], plain = () => {}}) {
   const look = createCinematicLook();
   const voice = installVoice();
+  let playback;
+  let filmEnded;
   let stage;
   let beat;
   let entered;
@@ -135,6 +144,9 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   }
 
   function enter(node, s) {
+    playback?.abort();
+    playback = null;
+    filmEnded = false;
     beat = node;
     entered = s.campaign.beat_since;
     lastInput = s.t;
@@ -160,6 +172,13 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     look.set(!!beat.cinematic);
     music.cue(beat.cue || null);
     nextLineAt = null;
+    if (beat.storyboard) {
+      voice.stop();
+      playback = new AbortController();
+      const variant = s.campaign.results?.at(-1)?.outcome === 'aborted' ? 'unchecked' : 'photo';
+      playBoard(beat.storyboard, {signal: playback.signal, variant, onEnd() { filmEnded = true; }});
+      return;
+    }
     if (s.campaign.missed && !beat.card) {
       say('miss', s.t);
       nextLineAt = s.t + 2.6;
@@ -178,6 +197,8 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   }
 
   function clear() {
+    playback?.abort();
+    playback = null;
     if (!stage) return;
     if (look.active) setCam('onboard');
     look.release();
@@ -213,6 +234,7 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
       if (plates.length) scene.add(...plates);
     }
     if (beat?.id !== c.node.id || s.t < entered) enter(c.node, s);
+    if (beat.storyboard && !filmEnded) return;
     const presented = presentedClock - shotStart;
     const age = beat.cinematic || beat.card ? Math.min(presented, s.t - entered) : s.t - entered;
     if (nextLineAt !== null && s.t >= nextLineAt) {
@@ -260,7 +282,8 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     }
     stage.stamp.classList.toggle('visible', s.t < stampedUntil);
     stage.radio.classList.toggle('speaking', s.t < radioUntil && !beat.card);
-    const next = beatDecision(beat, age, {...s, drift: c.drift, framedPhoto: c.framedPhoto});
+    const next = beat.storyboard ? beat.next
+      : beatDecision(beat, age, {...s, drift: c.drift, framedPhoto: c.framedPhoto});
     if (next && host && s.t >= retryAt) {
       retryAt = s.t + 0.4;
       send({type: 'operation', action: 'campaign_advance', beat: beat.id, next});

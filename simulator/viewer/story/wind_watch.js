@@ -14,10 +14,13 @@ import {getFidelity} from '../fidelity.js';
 import {licenceSerial, showLicenceAward} from '../brand/licence_award.js';
 import {showTitleCard} from '../brand/chapter_card.js';
 import {chapterCardData} from '../brand/chapters.js';
+import {createWatchFilm} from './watch_film.js';
+import {playBoard} from './cinematic/player.js';
 
 function installWindWatch({input, send, camera, rovG, setCam, music, hidden, plain}) {
   const look = createCinematicLook();
   const voice = installVoice();
+  const film = createWatchFilm(playBoard);
   let stage;
   let visibility;
   let tensionMeter;
@@ -84,8 +87,10 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
       stampedUntil = s.t + 2.6;
     }
     stage.root.dataset.beat = beat.id;
+    film.enter(beat);
+    if (beat.storyboard) voice.stop();
     presentStage(stage, {
-      black: beat.black || beat.card ? 1 : 0,
+      black: beat.black || beat.card || beat.storyboard ? 1 : 0,
       letterbox: !!beat.cinematic,
       cinematic: !!beat.cinematic || !!beat.card,
       location: !!beat.location,
@@ -95,7 +100,7 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
     look.set(!!beat.cinematic);
     music.cue(beat.cue || null);
     if (beat.id === 'catch') publishCatch(load, s.t, true);
-    else if (!beat.card) say(beat.radio, s.t, load);
+    else if (!beat.card && !beat.storyboard) say(beat.radio, s.t, load);
     if (beat.card === 'grade1') {
       const holder = s.room.players.find(player => player.vehicle_id === s.vehicle_id)?.name || 'R-1';
       card = showLicenceAward({
@@ -115,6 +120,7 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
     if (!stage) return;
     if (look.active) setCam('onboard');
     look.release();
+    film.clear();
     music.cue(null);
     voice.stop();
     card?.dismiss();
@@ -146,6 +152,14 @@ function installWindWatch({input, send, camera, rovG, setCam, music, hidden, pla
     const presented = performance.now() / 1000 - shotStart;
     const age = beat.cinematic || beat.card ? Math.min(presented, s.t - entered) : s.t - entered;
     const host = s.room.players.find(player => player.id === s.room.host_id)?.vehicle_id === s.vehicle_id;
+    if (beat.storyboard) {
+      const after = film.next(beat);
+      if (after && host && s.t >= retryAt) {
+        retryAt = s.t + 0.4;
+        send({type: 'operation', action: 'campaign_advance', beat: beat.id, next: after});
+      }
+      return;
+    }
 
     let hint = beat.hint;
     let control = hint;

@@ -184,6 +184,11 @@ V2 修訂的樁面色圖、法線、ORM 與高度圖皆以公尺為單位，從�
 
 `crew/cloth-normal.png` is original procedural artwork, generated deterministically by `cad/crew_surface.py`; no third-party photographs, texture source, logos, or manufacturer designs are used. The crew clothing palettes and fitted PPE are art-direction assumptions: the story bible defines roles and ages, not a physical appearance sheet. The anatomical head is the only newly incorporated third-party asset; no runtime dependency was added.
 
+### K2 過場動畫
+
+修纜船、海底電纜、虛構海峽圖、新聞框與班簿紙頁皆為 `story/cinematic/` 的原創程序幾何與程式繪圖，無船名、國旗或品牌。
+場景沿用遊戲既有的站點、工作艇、人員與 ROV 模型。環境聲由既有環境音軌合成，配樂沿用上列遊戲曲目。
+
 ### Theme film typography (external build input; not shipped)
 
 Noto Sans CJK TC Regular 2.004, Noto / Adobe contributors, **SIL Open Font License 1.1**.
