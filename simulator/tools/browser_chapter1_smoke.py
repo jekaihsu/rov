@@ -287,8 +287,8 @@ def deck_check(page, shots, frames):
 
 
 seen_at = {}
-# Longest wait (s) inside a twist before its frame is taken; the fog waits for the pile station.
-TWIST_FRAME_S = {'murk': 25, 'prop': 8, 'echoes': 0.3, 'snag': 0.3}
+# Longest wait (s) inside a twist before its frame is taken; the fog waits for the pile station, the snag for the pull.
+TWIST_FRAME_S = {'murk': 25, 'prop': 8, 'echoes': 0.3, 'snag': 4}
 
 
 def frame_beat(page, s, seen, shots, frames, pilot):
@@ -303,7 +303,8 @@ def frame_beat(page, s, seen, shots, frames, pilot):
     # The twist is shown where it bites: on station (framed) or, failing that, after a while in it.
     if beat == 'twist' and 'twist-frame' not in seen:
         began = seen_at.setdefault('twist', time.monotonic())
-        if (pilot and pilot.framed) or time.monotonic() - began > TWIST_FRAME_S.get(s['twist'], 4):
+        pulling = s['twist'] == 'snag' and s['tether'] and s['tether'][1] >= 80
+        if (pilot and pilot.framed) or pulling or time.monotonic() - began > TWIST_FRAME_S.get(s['twist'], 4):
             seen.add('twist-frame')
             capture(page, shots / f'{len(frames):02}-twist.jpg', frames, f'twist {s["twist"]}')
     paper = f'paper{s["paper"]}'

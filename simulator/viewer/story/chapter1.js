@@ -12,6 +12,7 @@ import {lineSeconds} from './cold_open.js';
 import {FLAG as COLD_OPEN_FLAG} from './cold_open_flow.js';
 import {beautifyEnabled} from '../fx/beautify.js';
 import {getFidelity} from '../fidelity.js';
+import {PROCEDURE_ITEM} from '../procedure/fidelity_item.js';
 import {actionCaps, axisCaps} from '../play/onboarding.js';
 import {deviceFamily} from '../input/glyphs.js';
 import {axisChannel, bindingRow} from '../input/bindings.js';
@@ -117,6 +118,7 @@ export function installChapter1({
   let family = 'keyboard';
   let clock = 0;
   let worldHeld = false;
+  let deckDone = false;
   let worldReleased = false;
   let lastFrameAt = null;
   let queue = [];
@@ -225,9 +227,17 @@ export function installChapter1({
   }
 
   // ── telemetry ─────────────────────────────────────────────────────────
+  // The deck check (real mode, no ?nointro) is the player's own work before the dive: the opening waits until the
+  // vehicle is in the water. The procedure panel's own rule says whether that check runs (procedure/index.js).
+  function deckPending(s) {
+    if (s.procedure?.phase === 'diving') deckDone = true;
+    if (deckDone || params.has('nointro')) return false;
+    return getFidelity().get(PROCEDURE_ITEM) === 'full';
+  }
   function live(s) {
     if (!s || !world?.scenario || !career()?.active) return false;
     if (document.getElementById('vp')?.classList.contains('intro')) return false;
+    if (deckPending(s)) return false;
     const procedure = s.procedure;
     return !procedure?.active || procedure.phase === 'diving';
   }
@@ -278,6 +288,13 @@ export function installChapter1({
   }
 
   // ── radio, hint, stamp, meter ─────────────────────────────────────────
+  // The dive's last calls (a tension shout on the way up) never run over into the closing beats.
+  function quietRadio() {
+    queue = [];
+    speaking = null;
+    voice.stop?.();
+    stage?.radio.classList.remove('speaking');
+  }
   function enqueue(entries) {
     for (const entry of entries) {
       queue.push({id: entry.id, speaker: speakerName(entry.id), text: lineText(entry.id)});
@@ -468,6 +485,7 @@ export function installChapter1({
     if (next.beat !== before) {
       report.beats.push({beat: next.beat, at: Math.round(clock * 10) / 10});
       stage.body.dataset.coldBeat = next.beat;
+      if (CLOSING_BEATS.includes(next.beat) && !CLOSING_BEATS.includes(before)) quietRadio();
     }
     enqueue(next.said);
     act(next.actions);
