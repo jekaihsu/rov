@@ -629,16 +629,16 @@ PEN_VARIANT_STRINGS = {
 # Slack-water current of the pen site variants (assumed, like every scenario current; not a vehicle limit).
 PEN_SLACK_CURRENT = (.3, 90, .2, 95, .1, 100)
 
-# Chapter-1 site variants: same geometry and physics as the base scene; visibility (and brief) only.
+# Chapter-1 site variants (qysim/chapter1.py): same geometry and physics as the Y5 launches they extend.
 HARBOR_VARIANT_STRINGS = {
     "turbid_name": "港灣協作巡檢（低能見度抽樣）",
-    "turbid_brief": "同一碼頭與港樁，能見度約 1.5 m。Level II 海生物厚度抽樣用。",
+    "turbid_brief": "同一碼頭與港樁，濁水：中層約 4 m，12 m 測點只剩約 1.5 m。Level II 海生物厚度抽樣用。",
     "signoff_name": "港灣協作巡檢（交班前複查）",
-    "signoff_brief": "同一碼頭與港樁，午後風起、能見度約 4 m。交班前異常複查用。",
+    "signoff_brief": "同一碼頭與港樁，午後風起、能見度約 5 m。交班前異常複查用。",
 }
 HULL_VARIANT_STRINGS = {
     "berth_name": "船殼底部檢查（靠泊附著評級）",
-    "berth_brief": "同一貨輪船底，靠泊場址能見度約 3 m。niche 附著評級與平底航線用。",
+    "berth_brief": "同一貨輪船尾，靠泊場址能見度約 5 m，往船尾的流把載具帶向螺槳。附著評級用。",
 }
 
 

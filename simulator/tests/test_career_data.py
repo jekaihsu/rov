@@ -101,22 +101,20 @@ class Chapter1SiteVariantTest(unittest.TestCase):
     """Harbor / hull chapter-1 variants: same site builders, scene-data physics turns in chapter1.py."""
 
     def test_harbor_and_hull_variants_keep_geometry(self):
-        harbor = scenarios.build("harbor_inspection", 0)
-        for key, visibility in (("harbor_inspection_turbid", 1.5), ("harbor_inspection_signoff", 4.0)):
+        """Each C1 variant keeps its Y5 launch's site and changes only water, current and tether (chapter1.py)."""
+        pairs = (("harbor_inspection_turbid", "harbor_growth", 6.0),
+                 ("harbor_inspection_signoff", "harbor_signoff", 5.0),
+                 ("hull_inspection_berth", "hull_quarter", 5.0))
+        for key, base_key, visibility in pairs:
             variant = scenarios.build(key, 0)
-            self.assertEqual(len(variant.obstacles), len(harbor.obstacles), key)
-            self.assertEqual(variant.seabed_depth, harbor.seabed_depth, key)
+            base = scenarios.build(base_key, 0)
+            self.assertEqual(len(variant.obstacles), len(base.obstacles), key)
+            self.assertEqual(variant.seabed_depth, base.seabed_depth, key)
+            self.assertEqual(tuple(variant.start_pos), tuple(base.start_pos), key)
             self.assertEqual(variant.visibility_m, visibility, key)
+        for key in ("harbor_inspection_turbid", "harbor_inspection_signoff"):
             self.assertTrue(scenarios.is_harbor_site(key), key)
-        hull = scenarios.build("hull_inspection", 0)
-        berth = scenarios.build("hull_inspection_berth", 0)
-        self.assertEqual(len(berth.obstacles), len(hull.obstacles))
-        self.assertEqual(berth.seabed_depth, hull.seabed_depth)
-        self.assertEqual(berth.visibility_m, 3.0)
-        self.assertIn("harbor_inspection_turbid", scenarios.LIBRARY)
-        self.assertIn("hull_inspection_berth", scenarios.LIBRARY)
         self.assertIn("sonar_search_echoes", scenarios.LIBRARY)
-
 
 if __name__ == "__main__":
     unittest.main()

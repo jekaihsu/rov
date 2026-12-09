@@ -165,7 +165,7 @@ function buildPiles(set, piles, seeded) {
   set.group.add(mesh);
 }
 export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
-  if (set.world.scenario?.key !== 'harbor_inspection') return;
+  if (!String(set.world.scenario?.key || '').startsWith('harbor_inspection')) return;
   const makeMaterial = set.makeMaterial;
   set.makeMaterial = function harborMaterial(kind) {
     if (kind === 'fenderMarker' || kind === 'quayRunoff') {

@@ -1,19 +1,21 @@
-"""Chapter-1 physics turns: scene data only for the four harbour career sites.
+"""Chapter-1 physics turns: scene data only, built on the Y5 career launches (harbor_growth, hull_quarter,
+sonar_search, harbor_signoff).
 
-Each C1 mission keeps the base site builders (harbor piles / hull / sonar box) and only adjusts
-spawn, current, tether layout, snag marks, visibility and echo props so one existing physics
-effect happens reliably. Nothing in the vehicle, tether solver, snag model or SDK changes:
+Each C1 mission keeps its base site and launch and only changes visibility, the near-bed turbid layer, the
+current, the tether layout, snag marks and two echo props, so that one existing physics effect happens reliably.
+Nothing in the vehicle, tether solver, snag model or SDK changes:
 
-* C1-1 ``harbor_inspection_turbid`` — 1.5 m vis; start near pile A so a 0.7×visibility standoff is
-  reachable without contact, while driving into the pile still contacts (AGENTS.md provisional);
-* C1-2 ``hull_inspection_berth`` — 3.0 m vis; stronger mid/bottom current toward the prop hub
-  approximates suction on the aft approach (provisional knots; not a measured berth profile);
-* C1-3 ``sonar_search_echoes`` — three solid returns in a line (two decoy rocks + one instrument);
-  only the instrument is the objective;
-* C1-4 ``harbor_inspection_signoff`` — 4.0 m vis; A3 marked snaggable and the spool / tether /
-  current set so a rushed B3→quay transit wraps (cold_open.py pattern).
+* C1-1 ``harbor_inspection_turbid``: a strong near-bed turbid layer. Mid-water is murky (about 4.5 m at 4 m
+  depth); at the 12 m stations it is about 1.5 m, so the pile only appears inside the laser standoff.
+* C1-2 ``hull_inspection_berth``: a northward flow along the stern stands in for the wake of the berth and the
+  pull towards the propeller; on the station astern of the rudder the vehicle is drawn towards the prop.
+* C1-3 ``sonar_search_echoes``: two decoy rocks beside the straight approach, so the sonar shows three echoes and
+  only one is the instrument.
+* C1-4 ``harbor_inspection_signoff``: A3 is snaggable. Rushing round A3 into the bay hooks the tether on it; backing
+  out along the way in releases it; crossing between A2 and A3 does not hook again.
 
-Site values are presentation choices for training, provisional like every other scenario value.
+Every launch uses a short tether (the reel pays out freely) so nothing is wrapped round a pile at the start. Values
+are provisional presentation choices for training, like every other scenario value (AGENTS.md).
 """
 from __future__ import annotations
 
@@ -26,102 +28,89 @@ from .scenarios import (
     Objective,
     Scenario,
     TI_SHELTERED,
-    harbor_inspection,
-    hull_inspection,
+    harbor_growth,
+    harbor_signoff,
+    hull_quarter,
     sonar_search,
 )
 from .world import Box, CurrentProfile
 
 STRINGS = {
     "echoes_name": "聲納搜尋（三回波）",
-    "echoes_brief": "濁水港池：聲納可見三個回波，只有測量儀是目標；先辨位再以攝影機確認。",
-    "instrument": "掉落測量儀",
+    "echoes_brief": "濁水港池：聲納上有三個回波，只有一個是測量儀。先辨位，再以攝影機確認。",
+    "instrument": "搜尋目標",
     "rock_west": "誘餌礁石西",
     "rock_east": "誘餌礁石東",
-    "confirm": "接近並確認測量儀",
 }
 
-# ── C1-1 turbid harbour (Level II standoff) ───────────────────────────────
-TURBID_VIS_M = 1.5
-# 0.7× visibility from the pile face (brief / chapter1.md). Provisional training standoff.
-TURBID_STANDOFF_M = 0.7 * TURBID_VIS_M
-PILE_A_NAME = "Harbor pile A"
-PILE_A_CENTER = (21.0, -10.0)
-PILE_A_RADIUS = 0.65
-# West of pile A at the standoff range; first inspect objective faces the pile.
-TURBID_APPROACH = (
-    PILE_A_CENTER[0] - (PILE_A_RADIUS + TURBID_STANDOFF_M),
-    PILE_A_CENTER[1],
-    8.0,
-)
-# Closer start for smoke / short approach (provisional; not a measured launch point).
-TURBID_START = (16.0, -10.0, 8.0)
-TURBID_HEADING_DEG = 0.0
+# ── C1-1 turbid harbour (Level II thickness stations) ─────────────────────
+TURBID_BASE_VIS_M = 6.0
+# Near-bed turbid layer: c = 4.8/vis + 0.5·C(alt), C = bnl·exp(−alt/H) (qysim/turbidity). With an 18 m seabed this
+# gives about 1.5 m at 12 m depth (6 m altitude) and about 4.5 m at 4 m depth. Provisional, not measured.
+TURBID_BNL_HEIGHT_M = 3.64
+TURBID_BNL_MG_L = 25.0
+TURBID_TETHER_M = 27.0
+TURBID_LOWER_VIS_M = 1.5
+TURBID_UPPER_VIS_M = 4.5
+PILE_A3_NAME = "Harbor pile A3"
+PILE_A3_CENTER = (31.0, -10.0)
+PILE_RADIUS = 0.6
+# A small school round A3 so the first pile reads as alive in the murk (presentation only).
+TURBID_FISH = ((31.5, -13.0, 5.0), 10)
 
-# ── C1-2 berth hull (prop suction via CurrentProfile) ─────────────────────
-BERTH_VIS_M = 3.0
-# Prop hub on the existing 80 m hull at center (50, 0), yaw 0 — see site_dressing.propeller_layout.
+# ── C1-2 berth hull (drawn towards the propeller) ─────────────────────────
+BERTH_VIS_M = 5.0
+BERTH_TETHER_M = 12.0
 PROP_HUB = (14.4, 0.0, 5.56)
 PROP_HUB_NAME = "Hull 貨輪船殼 propeller hub"
-# Stronger mid/bottom flow toward +N (0°) so an approach from the start is pushed toward the prop.
-# Provisional berth suction stand-in; not a measured wake or thruster wash.
-SUCTION_CURRENT_KN = (0.25, 1.8, 1.4)          # surface, mid, bottom
-SUCTION_CURRENT_DIR = (0.0, 0.0, 0.0)
-# Corridor sample just clear of the hub solid (world.current_at is zero inside solids).
-PROP_APPROACH_SAMPLE = (9.0, 0.0, 5.56)
-PROP_FAR_SAMPLE = (9.0, -40.0, 5.56)
+# Northward flow (towards the stern and the prop), strongest near the surface: a provisional stand-in for the berth
+# wake and the pull towards the propeller. Not a measured wake or thruster wash.
+SUCTION_CURRENT_KN = (1.0, 0.8, 0.2)           # surface, mid, bottom
+SUCTION_CURRENT_DIR = (0.0, 0.0, 10.0)
+PROP_GATE = (8.0, 2.0, 5.2)                    # contract c1_hull_fouling prop_gate (waits there for LOTO)
 
 # ── C1-3 sonar echoes ─────────────────────────────────────────────────────
 INSTRUMENT_NAME = STRINGS["instrument"]
-INSTRUMENT_POS = (18.0, 5.0, 13.0)
-ROCK_WEST_POS = (14.0, 5.0, 13.0)
-ROCK_EAST_POS = (22.0, 5.0, 13.0)
-ECHO_HALF = (0.6, 0.6, 0.8)
-INSTRUMENT_HALF = (1.0, 1.0, 2.0)
-# Checkpoint just west of the instrument, same pattern as sonar_search.
-INSTRUMENT_CHECKPOINT = (16.0, 5.0, 13.0)
+# Boulders standing up into the scan plane (the fan is horizontal at the vehicle depth, 12.5 m; seabed 15 m).
+ROCK_WEST_POS = (12.5, 5.8, 13.4)
+ROCK_EAST_POS = (13.5, 1.2, 13.4)
+ECHO_HALF = (0.6, 0.6, 1.6)
 
-# ── C1-4 sign-off rush (tether wrap / snag) ────────────────────────────────
-SIGNOFF_VIS_M = 4.0
-SNAG_PILE = "Harbor pile A3"                   # task example; snaggable via site_dressing.snaggable
+# ── C1-4 sign-off rush (tether snag on A3) ────────────────────────────────
+SIGNOFF_VIS_M = 5.0
+SIGNOFF_TETHER_M = 20.0
+SNAG_PILE = PILE_A3_NAME
 SNAG_HOLD = (150.0, 260.0)                     # N, like cold_open / SnagFeature training default
-# Spool west of the B-row so a rushed B3→quay transit wraps the B-row (often B3). Provisional.
-SIGNOFF_SPOOL = (8.0, 10.0, 0.0)
-SIGNOFF_TETHER_LENGTH = 55.0
-SIGNOFF_CURRENT_KN = (0.35, 0.25, 0.12)
-SIGNOFF_CURRENT_DIR = (90.0, 95.0, 100.0)
-# Scripted rush endpoints (career deliverable points for anomalies 2 and 3).
-SIGNOFF_B3 = (33.0, 12.0, 14.0)                # north of B3 pile
-SIGNOFF_QUAY = (42.0, -6.0, 12.0)
+# Contract c1_signoff_exam stations used by the twist (lane_north, cross_bay) and the way round (between A2 and A3).
+SIGNOFF_LANE_NORTH = (33.0, -15.4, 10.0)
+SIGNOFF_CROSS = (33.5, -2.0, 10.0)
+SIGNOFF_WEST = (28.5, -15.0, 10.0)
+SIGNOFF_BETWEEN = (28.5, -3.0, 10.0)
 
 
 def harbor_inspection_turbid() -> Scenario:
-    """Same harbour at ~1.5 m visibility; start near pile A for the Level II standoff turn."""
-    sc = harbor_inspection()
+    """harbor_growth in murky water: the 12 m stations sit in a 1.5 m near-bed layer; short tether, no start wrap."""
+    sc = harbor_growth()
     sc.key = "harbor_inspection_turbid"
     sc.name = HARBOR_VARIANT_STRINGS["turbid_name"]
     sc.brief = HARBOR_VARIANT_STRINGS["turbid_brief"]
-    sc.visibility_m = TURBID_VIS_M
-    sc.start_pos = TURBID_START
-    sc.start_heading_deg = TURBID_HEADING_DEG
-    face = (PILE_A_CENTER[0], PILE_A_CENTER[1], TURBID_APPROACH[2])
-    # Keep the other harbour objectives; only the first pile uses the 0.7×vis standoff point.
-    rest = [o for o in sc.objectives if o.label != "港樁 A"]
-    sc.objectives = [
-        Objective("inspect", "港樁 A", TURBID_APPROACH, 1.5, hold_s=6.0, face_point=face,
-                  standoff=(TURBID_STANDOFF_M * 0.7, TURBID_STANDOFF_M * 1.4)),
-        *rest,
-    ]
+    sc.visibility_m = TURBID_BASE_VIS_M
+    sc.bnl_height_m = TURBID_BNL_HEIGHT_M
+    sc.bnl_mg_l = TURBID_BNL_MG_L
+    sc.tether_length = TURBID_TETHER_M
+    home, count = TURBID_FISH
+    sc.fish_schools = list(sc.fish_schools or []) + [{"home": home, "count": count}]
     return sc
 
 
 def hull_inspection_berth() -> Scenario:
-    """Same hull at ~3 m visibility with a provisional northward mid/bottom suction current."""
-    sc = hull_inspection()
+    """hull_quarter at the berth: 5 m visibility and a northward flow that draws the vehicle towards the prop."""
+    sc = hull_quarter()
     sc.key = "hull_inspection_berth"
     sc.name = HULL_VARIANT_STRINGS["berth_name"]
     sc.brief = HULL_VARIANT_STRINGS["berth_brief"]
     sc.visibility_m = BERTH_VIS_M
+    sc.tether_length = BERTH_TETHER_M
     s_kn, m_kn, b_kn = SUCTION_CURRENT_KN
     s_dir, m_dir, b_dir = SUCTION_CURRENT_DIR
     sc.current = CurrentProfile(s_kn, s_dir, m_kn, m_dir, b_kn, b_dir, TI_SHELTERED)
@@ -129,42 +118,34 @@ def hull_inspection_berth() -> Scenario:
 
 
 def sonar_search_echoes() -> Scenario:
-    """Low-vis acoustic search with three solid returns; only the instrument is the objective."""
+    """sonar_search with two decoy rocks beside the approach: three echoes, one instrument."""
     sc = sonar_search()
     sc.key = "sonar_search_echoes"
     sc.name = STRINGS["echoes_name"]
     sc.brief = STRINGS["echoes_brief"]
-    sc.obstacles = [
+    sc.obstacles = list(sc.obstacles) + [
         Box(STRINGS["rock_west"], ROCK_WEST_POS, ECHO_HALF),
-        Box(INSTRUMENT_NAME, INSTRUMENT_POS, INSTRUMENT_HALF),
         Box(STRINGS["rock_east"], ROCK_EAST_POS, ECHO_HALF),
     ]
-    sc.objectives = [
-        Objective("checkpoint", STRINGS["confirm"], INSTRUMENT_CHECKPOINT, radius=1.5,
-                  target=INSTRUMENT_NAME),
-    ]
+    goal = sc.objectives[0]
+    sc.objectives = [Objective(goal.kind, goal.label, goal.point, radius=goal.radius, target=INSTRUMENT_NAME)]
     return sc
 
 
 def harbor_inspection_signoff() -> Scenario:
-    """Same harbour at ~4 m vis; A3 snaggable and spool/current set for a B3→quay wrap."""
-    sc = harbor_inspection()
+    """harbor_signoff at 5 m visibility; A3 snaggable and a short tether so nothing is wrapped at the start."""
+    sc = harbor_signoff()
     sc.key = "harbor_inspection_signoff"
     sc.name = HARBOR_VARIANT_STRINGS["signoff_name"]
     sc.brief = HARBOR_VARIANT_STRINGS["signoff_brief"]
     sc.visibility_m = SIGNOFF_VIS_M
-    sc.spool_pos = SIGNOFF_SPOOL
-    sc.tether_length = SIGNOFF_TETHER_LENGTH
-    s_kn, m_kn, b_kn = SIGNOFF_CURRENT_KN
-    s_dir, m_dir, b_dir = SIGNOFF_CURRENT_DIR
-    sc.current = CurrentProfile(s_kn, s_dir, m_kn, m_dir, b_kn, b_dir, TI_SHELTERED)
-    snag = [o for o in sc.obstacles if o.name == SNAG_PILE]
-    dressing.snaggable(snag, SNAG_HOLD)
+    sc.tether_length = SIGNOFF_TETHER_M
+    dressing.snaggable([o for o in sc.obstacles if o.name == SNAG_PILE], SNAG_HOLD)
     return sc
 
 
-def pile_a_surface_distance(pos) -> float:
-    """Horizontal clearance from ``pos`` to the face of harbour pile A."""
-    dx = float(pos[0]) - PILE_A_CENTER[0]
-    dy = float(pos[1]) - PILE_A_CENTER[1]
-    return math.hypot(dx, dy) - PILE_A_RADIUS
+def pile_a3_surface_distance(pos) -> float:
+    """Horizontal clearance from ``pos`` to the face of harbour pile A3."""
+    dx = float(pos[0]) - PILE_A3_CENTER[0]
+    dy = float(pos[1]) - PILE_A3_CENTER[1]
+    return math.hypot(dx, dy) - PILE_RADIUS
