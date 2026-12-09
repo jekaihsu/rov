@@ -7,10 +7,11 @@ scenario data for the existing physics (AGENTS.md): piles and debris reuse the s
 Layout (NED metres, origin at the launch lane):
 
 * seabed 6 m (within the 4–8 m training band), clear morning, slack tide, visibility 8 m;
-* the vehicle starts afloat at the transom, as at a real launch, about 5 m short of pile 2;
+* the vehicle starts afloat at the transom, as at a real launch, about 9 m short of pile 2, so the slack
+  set during the opening shots still leaves the pilot an approach to fly;
 * three concrete piles on a short jetty face, pile 2 dead ahead and inside the start visibility cone;
 * a floating pontoon with marker, anchor chain and a mid-depth shackle (the last photo station);
-* a crab pot (about 0.75 m across) on the bed beside pile 2, a tyre, cut cable and rubble;
+* a crab pot (about 0.75 m across, 0.66 m tall) on the bed beside pile 2, a tyre, cut cable and rubble;
 * fish schools parked between the piles (a jetty is an artificial reef);
 * the spool sits south of the start so the tether rises aft of the camera when the pilot faces the piles;
 * a light northward current (0.18 kn) drifts an unlocked vehicle toward pile 2 when the sticks are released.
@@ -37,9 +38,9 @@ STRINGS = {
 
 SEABED = 6.0
 VISIBILITY_M = 8.0
-START = (0.3, 0.0, 0.4)
+START = (-3.5, 0.0, 0.4)
 START_HEADING = 0.0
-SPOOL = (-5.0, 0.0, 0.0)
+SPOOL = (-9.0, 0.0, 0.0)
 TETHER_LENGTH = 22.0
 CURRENT_KN = 0.18
 CURRENT_DIR = 0.0
@@ -86,13 +87,13 @@ def _pontoon_and_chain(sea: float) -> list:
 
 
 def _bed_props(sea: float) -> list:
-    north, east, bed = CRAB_POT_BASE
-    crab = Box("Harbor crab pot", (north, east, bed - 0.33), (0.38, 0.38, 0.33), -20, "debris_block")
+    # Same snag capsule as harbour_inspection's crab pot; the viewer seats the pot model on it.
+    crab = SnagFeature("Harbor crab pot", CRAB_POT_BASE, 0.4, 0.66, item="debris")
     tyre = Box("Harbor tyre", (3.5, -2.2, sea - 0.13), (0.45, 0.45, 0.13), 40, "tyre")
     cable = Cylinder("Harbor cut cable", (3.0, 1.2, sea - 0.08), (5.2, 0.3, sea - 0.08), 0.06, "debris_pipe")
     rubble = SnagFeature("Harbor rubble", (8.5, 1.2, sea), 0.35, 0.4, item="rock")
     rope = SnagFeature("Harbor rope tangle", (5.5, -1.6, sea), 0.22, 0.28, item="rope")
-    return dressing.snaggable([crab, tyre, cable], dressing.SNAG_HOLD_DEBRIS) + [rubble, rope]
+    return dressing.snaggable([tyre, cable], dressing.SNAG_HOLD_DEBRIS) + [crab, rubble, rope]
 
 
 def harbor_obstacles_shallows(sea: float) -> list:

@@ -143,7 +143,7 @@ function distantShip(set) {
   const mast = [boxPart(30, 13, 0, .5, 9, .5), boxPart(-2, 12, 0, .5, 7, .5), boxPart(14, 9.5, 0, 22, 2.2, 12)];
   // Bow toward the breakwater, so the hull hides behind it and only the stern and accommodation show past the head.
   const turn = new THREE.Matrix4().makeRotationY(Math.PI + .18);
-  const place = new THREE.Matrix4().makeTranslation(2, 0, -178);
+  const place = new THREE.Matrix4().makeTranslation(14, 0, -178);
   for (const [parts, kind] of [[[hull, ...mast], 'hullDark'], [[boot], 'bootTop'], [house, 'superWhite']]) {
     for (const part of parts) {
       part.applyMatrix4(turn).applyMatrix4(place);
@@ -160,7 +160,7 @@ function pontoonChain(set, obstacles, consumed) {
   if (!upper || !lower || !shackle) return;
   for (const run of [upper, lower]) {
     const length = Math.abs(run.p1[2] - run.p0[2]);
-    along(set, 'chain-links', {...run, name: run.name + ' 1'}, .6, Math.max(1, Math.round(length / .6)));
+    along(set, 'chain-links', run, .6, Math.max(1, Math.round(length / .6)));
     consumed.add(run.name);
   }
   const top = new THREE.Vector3(-upper.p1[1], -upper.p1[2], upper.p1[0]);
@@ -178,11 +178,10 @@ function pontoonChain(set, obstacles, consumed) {
 function crabPot(set, obstacles, consumed) {
   const pot = obstacles.find(ob => ob.name === 'Harbor crab pot');
   if (!pot) return;
-  const [north, east, depth] = pot.center;
-  const base = new THREE.Vector3(-east, -(depth + pot.half[2]), north);
-  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), pot.yaw_deg * Math.PI / 180);
-  const height = 2 * pot.half[2] / 1.01;
-  prop(set, 'crab-pot', base, {rotation, scale: new THREE.Vector3(1, height, 1), obstacles: [pot]});
+  // Seated on the snag capsule's base point, as harbor.js seats the inspection pot.
+  const base = new THREE.Vector3(-pot.point[1], -pot.point[2], pot.point[0]);
+  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -.35);
+  prop(set, 'crab-pot', base, {rotation, scale: new THREE.Vector3(1, .65, 1), obstacles: [pot]});
   consumed.add(pot.name);
 }
 

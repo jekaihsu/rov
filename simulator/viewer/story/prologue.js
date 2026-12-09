@@ -20,7 +20,7 @@ const PILE_PLATE = Object.freeze({north: 6.0, east: 0.0, radius: .65, depth: 2.8
 // Frames advance the presented clock by at most this much, so a stalled or captured page cannot skip a shot.
 const FRAME_STEP_MAX_S = .5;
 // Long-lens shot from the work-boat deck out past the breakwater head (three.js metres, see harbor_shallows_scene).
-const AIS_SHOT = Object.freeze({eye: [.6, 2.3, -6.2], from: [14, 4.5, -120], to: [30, 6, -170], fov: [28, 20]});
+const AIS_SHOT = Object.freeze({eye: [.6, 2.3, -6.2], from: [22, 4.5, -130], to: [40, 6, -172], fov: [28, 20]});
 
 function plateTexture(label) {
   const canvas = document.createElement('canvas');
