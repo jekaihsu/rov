@@ -5,7 +5,8 @@ through ?voicelab=1. The takes are not speech and are deleted afterwards.
 
 Caption sync is judged on the audio clock: the clip position when the caption cleared and the
 AudioContext time between the clip starting and the caption clearing. Wall-clock time is not used,
-so a loaded machine cannot make the check pass or fail by itself. The news broadcast line plays
+so a loaded machine cannot make the check pass or fail by itself. The menu uses the static stage
+(?safe=1) so software WebGL behind the lab does not hold the main thread and delay the caption. The news broadcast line plays
 with the broadcast colour, not the radio chain.
 """
 import json
@@ -73,11 +74,15 @@ def lab_state(page):
 SKIP_WHEN_PLAYING = '''async () => {
   const lab = document.querySelector('#voiceLab');
   const deadline = performance.now() + 15000;
-  while (!(lab.dataset.phase === 'playing' && lab.dataset.colour)) {
+  const voice = await import('./audio/voice.js');
+  function heard() {
+    const position = voice.installVoice().clock().position;
+    return lab.dataset.phase === 'playing' && lab.dataset.colour && position !== null && position >= 0.5;
+  }
+  while (!heard()) {
     if (performance.now() > deadline) return {timeout: true, phase: lab.dataset.phase};
     await new Promise(function wait(resolve) { setTimeout(resolve, 10); });
   }
-  const voice = await import('./audio/voice.js');
   const live = await voice.installVoice().debug();
   const shown = window.__voiceLab.debug();
   document.querySelector('#voiceLabSkip').click();
@@ -100,7 +105,7 @@ def run():
         page = browser.new_page(viewport={'width': 1280, 'height': 720})
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('console', lambda message: console.append(f'{message.type}: {message.text}'))
-        page.goto(f'{http_base(8092)}/?nointro&voicelab=1&lang=zh-Hant&ws={ws_base(8792)}')
+        page.goto(f'{http_base(8092)}/?nointro&safe=1&voicelab=1&lang=zh-Hant&ws={ws_base(8792)}')
         try:
             page.wait_for_function(
                 "() => window.__voiceLab && document.querySelector('#voiceLab')?.dataset.phase === 'idle'",
