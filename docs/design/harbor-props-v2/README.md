@@ -23,19 +23,19 @@
 
 | 模型棚拍 | LOD0 三角形 | LOD1 | LOD2 | GLB 位元組 |
 |---|---:|---:|---:|---:|
-| [barnacles-100](barnacles-100.jpg) | 2998 | 998 | 298 | 191,540 |
-| [barnacles-30](barnacles-30.jpg) | 2997 | 998 | 298 | 191,612 |
-| [barnacles-60](barnacles-60.jpg) | 2998 | 998 | 298 | 191,392 |
-| [chain-links](chain-links.jpg) | 2230 | 858 | 256 | 144,600 |
-| [crab-pot](crab-pot.jpg) | 2998 | 996 | 298 | 208,560 |
-| [discarded-tyre](discarded-tyre.jpg) | 2998 | 997 | 298 | 199,576 |
-| [filaments-ascidians](filaments-ascidians.jpg) | 2997 | 997 | 297 | 231,928 |
-| [mussels-100](mussels-100.jpg) | 2998 | 998 | 298 | 186,268 |
-| [mussels-30](mussels-30.jpg) | 2998 | 998 | 298 | 186,336 |
-| [mussels-60](mussels-60.jpg) | 2998 | 997 | 298 | 186,172 |
-| [parted-hawser](parted-hawser.jpg) | 2784 | 960 | 234 | 159,768 |
-| [shackle-chain](shackle-chain.jpg) | 2494 | 982 | 298 | 162,732 |
+| [barnacles-100](barnacles-100.jpg) | 2998 | 998 | 298 | 190,824 |
+| [barnacles-30](barnacles-30.jpg) | 2997 | 998 | 298 | 190,896 |
+| [barnacles-60](barnacles-60.jpg) | 2998 | 998 | 298 | 190,676 |
+| [chain-links](chain-links.jpg) | 2230 | 858 | 256 | 143,104 |
+| [crab-pot](crab-pot.jpg) | 2998 | 996 | 298 | 207,064 |
+| [discarded-tyre](discarded-tyre.jpg) | 2998 | 997 | 298 | 196,932 |
+| [filaments-ascidians](filaments-ascidians.jpg) | 2997 | 997 | 297 | 231,212 |
+| [mussels-100](mussels-100.jpg) | 2998 | 998 | 298 | 185,552 |
+| [mussels-30](mussels-30.jpg) | 2998 | 998 | 298 | 185,620 |
+| [mussels-60](mussels-60.jpg) | 2998 | 997 | 298 | 185,456 |
+| [parted-hawser](parted-hawser.jpg) | 2784 | 960 | 234 | 159,052 |
+| [shackle-chain](shackle-chain.jpg) | 2494 | 982 | 298 | 161,236 |
 
-錨鏈為封閉的跑道形鏈環（無縫、每環 UV 起點隨機，相鄰鏈段交替轉半圈），表面為深褐色水合鏽層、橙褐色剝落斑、灰橄欖色淤泥膜與零星藤壺。每條吊鏈中段的弓形卸扣有加寬的弓身、兩側鍛造耳孔、圓頭螺銷與方螺帽，所有管端皆封口；鏈段轉四分之一圈，讓弓身面向吊鏈旁的駕駛。蟹籠改用鐵件圖集：鏽蝕框架、褪色且有淤泥的網線、褪色並長滿藻膜的浮球，框架與浮球上有藤壺與藻簇。
+錨鏈為封閉的跑道形鏈環（無縫、每環 UV 起點隨機，相鄰鏈段交替轉半圈），表面為鏽褐色水合鏽層、橙褐色剝落斑、褐色淤泥膜與零星藤壺；鍛件截面只取樣圖集槽位中段，遠距離的 mip 層不會混入相鄰網線槽的橄欖色。每條吊鏈中段的弓形卸扣有加寬的弓身、兩側鍛造耳孔、圓頭螺銷與方螺帽，所有管端皆封口；鏈段轉四分之一圈，讓弓身面向吊鏈旁的駕駛。蟹籠改用鐵件圖集：鏽蝕框架、褪色且有淤泥的網線、低反照率且整顆覆有褐色藻膜的浮球，框架與浮球上有藤壺與藻簇。藤壺為灰黃褐色（sRGB 約 0.33），底部有一圈接觸陰影；輪胎上的藤壺較小，聚成三小群。
 
 兩版的拍攝程序見 [capture_harbor_props.py](../../../simulator/tools/capture_harbor_props.py)。[第一輪審查紀錄](https://github.com/jekaihsu/rov/tree/a6a6053a3dff9cea1b4f7d81f02346749e5f9433/docs/design/harbor-props-v2)。

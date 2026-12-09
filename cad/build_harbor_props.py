@@ -22,7 +22,7 @@ SHOTS = ROOT / 'docs/design/harbor-props-v2'
 TAU = math.tau
 SHELL, MUSSEL, WEED, SQUIRT, IRON, CORD, RUBBER, MUD = range(8)
 PALETTE = [
-    (179, 159, 133),
+    (84, 80, 70),
     (33, 42, 57),
     (66, 71, 34),
     (139, 125, 101),
@@ -83,6 +83,9 @@ def textures(folder):
     boundary = np.maximum(0, plates) ** 16
     shell_mask = slots == SHELL
     color[shell_mask] *= (1 - 0.19 * boundary[shell_mask] - 0.51 * (y[shell_mask] / 64) ** 4)[:, None]
+    # The foot of each cone sits in its own contact shadow, so a barnacle reads as set into the surface.
+    foot = np.clip(1 - (y % 64) / 14, 0, 1) ** 2
+    color[shell_mask] *= (1 - 0.55 * foot[shell_mask])[:, None]
     height = ridges * 0.48 + cloud * 0.54
     height[shell_mask] -= boundary[shell_mask] * 1.4
     height[slots == MUSSEL] *= 0.28
@@ -112,13 +115,13 @@ def textures(folder):
     rubber_tone = 7*grit + 4*patina + 7*silt
     hardware_color[rubber] = np.array([33, 35, 33]) + rubber_tone[rubber, None]
     # Years in harbour water: dark hydrated scale, orange-brown blooms where it flaked,
-    # a grey-olive silt film in the hollows and a thin green-brown biofilm. No bare metal.
+    # and a brown silt film in the hollows. No bare metal; the tone stays rust-brown at every distance.
     iron = slots == IRON
     bloom = np.clip((noise(np.random.default_rng(46), w, h, 41, 37) - .52) * 4, 0, 1) * (.4 + .6 * grit)
     scale = noise(np.random.default_rng(47), w, h, 97, 88)
     film = np.clip((noise(np.random.default_rng(48), w, h, 23, 19) + .35 * grit - .66) * 3.2, 0, 1)
-    rust = np.array([16, 12, 9]) + 9 * scale[..., None] * [1, .7, .5] + bloom[..., None] * [44, 18, 5]
-    rust += film[..., None] * (np.array([46, 44, 32]) - rust) * .5
+    rust = np.array([44, 24, 12]) + 14 * scale[..., None] * [1, .6, .35] + bloom[..., None] * [54, 22, 2]
+    rust += film[..., None] * (np.array([46, 32, 20]) - rust) * .4
     hardware_color[iron] = rust[iron]
     # Pot netting: sun-faded cord gone olive with silt and algal fuzz.
     cord = slots == CORD
@@ -127,9 +130,9 @@ def textures(folder):
     hardware_color[cord] = netting[cord]
     # Pot float: faded orange plastic under a patchy brown film and silt.
     float_ = slots == SQUIRT
-    faded = np.array([58, 42, 27]) + 10 * grit[..., None] * [1, .8, .5]
-    crust_film = np.clip((patina + .45 * cloud - .62) * 2.6, 0, 1)
-    faded += crust_film[..., None] * (np.array([38, 38, 26]) - faded) * .9
+    faded = np.array([27, 20, 13]) + 5 * grit[..., None] * [1, .8, .5]
+    crust_film = np.clip((patina + .45 * cloud - .5) * 2.6, 0, 1)
+    faded += (.35 + .65 * crust_film[..., None]) * (np.array([22, 21, 15]) - faded) * .9
     hardware_color[float_] = faded[float_]
     # Silt banked in and around the pot matches the harbour mud, not the paler studio sand.
     mud = slots == MUD
@@ -174,7 +177,7 @@ def textures(folder):
             kind = rng.choice([SHELL, MUSSEL, WEED, SQUIRT])
         if kind == WEED and rng.random() < .18:
             kind = SQUIRT
-        radius = rng.uniform(.009, .034)
+        radius = rng.uniform(.009, .034) * (.6 if kind == SHELL else 1)
         length = radius * {SHELL: 1, MUSSEL: 2.4, WEED: 4, SQUIRT: 1.5}[kind]
         width = radius * {SHELL: 1, MUSSEL: .82, WEED: .16, SQUIRT: .7}[kind]
         angle = rng.normal(.9 + 3 * mat[y, x], .65)
@@ -194,7 +197,7 @@ def textures(folder):
             plate = np.maximum(0, np.cos(6*theta))**10
             relief = np.clip((1-r)*1.8, 0, 1) - .63*np.clip((.47-r)*7, 0, 1) - .12*plate
             shade = .64 + .47*relief - .13*plate - .25*((r < .4) & (abs(b) < .09))
-            tint = [176, 167, 142]
+            tint = [86, 82, 72]
         elif kind == MUSSEL:
             r = np.hypot(a, (b + .14*a*a) / np.clip(.85 + .27*a, .35, 1.2))
             relief = np.sqrt(np.maximum(0, 1-r*r)) * (.77 + .23*a)
@@ -208,7 +211,7 @@ def textures(folder):
             relief = np.sqrt(np.maximum(0, 1-r*r))
             pore = np.exp(-30*((a-.63)**2 + b*b))
             shade = .62 + .44*relief - .46*pore
-            tint = [64, 75, 42] if kind == WEED else [132, 118, 85]
+            tint = [64, 75, 42] if kind == WEED else [84, 77, 58]
         edge = np.clip((1-r)*7, 0, 1)
         # Local contact shadow under the overlapping shell margin, baked at the same scale as the valve.
         shadow = np.exp(-((r-1)/.19)**2) * np.clip(.45+.55*b, .12, 1)
@@ -249,10 +252,12 @@ class Surface:
                 self.faces.append(tuple(base + r * n + c for r, c in [(a, i), (a, k), (b, k), (b, i)]))
                 for u, v in [(i / n, j - 1), ((i + 1) / n, j - 1), ((i + 1) / n, j), (i / n, j)]:
                     if along:
-                        u, v = phase + along * v / spans, u
+                        # Girth stays in the middle of the slot, so coarse mip levels of thin stock do not
+                        # blend in the neighbouring net-cord and float slots.
+                        u, v = phase + along * v / spans, 0.2 + 0.6 * u
                     else:
-                        v = v / spans
-                    self.uvs.append((u, 1 - (slot + 0.04 + 0.92 * v) / 8))
+                        v = 0.04 + 0.92 * v / spans
+                    self.uvs.append((u, 1 - (slot + v) / 8))
 
     def cap(self, ring, slot):
         """Close an open tube end with one polygon so no hollow stock faces the camera."""
@@ -534,10 +539,13 @@ def tyre(m, lod, rng):
                 for t in [0, 1]
             ]
             m.tube(path, 0.004, 3, RUBBER)
+    # Small barnacles settle in a few tight patches on the upper sidewall rather than as an even spray.
+    patches = [(0.62, 0.36), (1.35, 0.31), (1.9, 0.35)]
     for i in range([20, 8, 2][lod]):
-        a = rng.uniform(0.3, 2.1)
-        r = rng.uniform(0.29, 0.39)
-        shell(m, r * math.cos(a), r * math.sin(a), 0.11, rng.uniform(0.009, 0.023), [7, 5, 4][lod], a)
+        centre, radial = patches[i % 3]
+        a = centre + rng.gauss(0, 0.09)
+        r = min(0.39, max(0.29, radial + rng.gauss(0, 0.018)))
+        shell(m, r * math.cos(a), r * math.sin(a), 0.11, rng.uniform(0.006, 0.014), [7, 5, 4][lod], a)
 
 
 def rope(m, lod, rng):
