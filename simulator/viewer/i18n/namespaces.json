@@ -1,4 +1,6 @@
 [
+  "audio.engine",
+  "audio.voice_lab",
   "brand.chapter_card",
   "brand.chapters",
   "brand.demo",
