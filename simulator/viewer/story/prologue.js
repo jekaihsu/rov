@@ -25,12 +25,16 @@ const AIS_SHOT = Object.freeze({eye: [.6, 2.3, -6.2], from: [22, 4.5, -130], to:
 const AIS_SHIP = Object.freeze({from: [28, 0, -186], to: [48, 0, -186], heading: Math.PI / 2});
 // The establishing shot cuts below the surface for its last part: the vehicle hangs under the boat with its lamps
 // on, the piles fade into the harbour water beyond it. Offsets from the vehicle (three.js metres).
+// Low and behind the vehicle, looking ahead: its lamps, the tether rising to the boat, the mud bed under
+// it with the beautified look's caustics (cutscene exception) and the fish over the piles fading into the water.
 const UNDER_SHOT = Object.freeze({
   cut: .55,
-  eye: [[2.3, 1.2, -4.4], [1.6, .5, -3.4]],
-  look: [[-.2, -.4, 5], [-.1, -.6, 6.5]],
-  fov: [60, 54],
+  eye: [[1.4, -.5, -2.6], [1.0, -.6, -2.1]],
+  look: [[-.2, -.5, 3.5], [-.2, -.6, 4]],
+  fov: [62, 56],
 });
+// How far the page clock may run ahead of the host's beat time (state messages arrive at about 20 Hz).
+const SHOT_LEAD_S = .25;
 
 function plateTexture(label) {
   const canvas = document.createElement('canvas');
@@ -141,6 +145,7 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   let lastCount = 0;
   let stampedUntil = 0;
   let shotStart = 0;
+  let hostAge = 0;
   let retryAt = 0;
   let nextLineAt = null;
   let family = 'keyboard';
@@ -208,6 +213,7 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     entered = s.campaign.beat_since;
     lastInput = s.t;
     shotStart = performance.now() / 1000;
+    hostAge = 0;
     reminded = false;
     retryAt = 0;
 
@@ -296,7 +302,8 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     lampsOn(s);
     if (beat.storyboard && !filmEnded) return;
     const presented = performance.now() / 1000 - shotStart;
-    const age = beat.cinematic || beat.card ? Math.min(presented, s.t - entered) : s.t - entered;
+    hostAge = s.t - entered;
+    const age = beat.cinematic || beat.card ? Math.min(presented, hostAge) : hostAge;
     if (nextLineAt !== null && s.t >= nextLineAt) {
       say(beat.radio, s.t, c.accepted);
       nextLineAt = null;
@@ -357,7 +364,10 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     plain();
     if (ship) ship.group.visible = beat?.shot === 'ais';
     if (!beat?.location && !beat?.shot) return;
-    const progress = Math.min(1, (performance.now() / 1000 - shotStart) / beat.limit);
+    // The shot runs on the page clock between state messages, but never ahead of the host's: a paused or stalled
+    // host holds the camera where the beat is.
+    const presented = Math.min(performance.now() / 1000 - shotStart, hostAge + SHOT_LEAD_S);
+    const progress = Math.min(1, presented / beat.limit);
     if (beat.shot === 'ais') {
       aisShot(camera, progress);
       stageShip().group.position.fromArray(AIS_SHIP.from).lerp(new THREE.Vector3(...AIS_SHIP.to), progress);

@@ -74,6 +74,11 @@ def flight_keys(page):
 
 # Time the underwater part of the establishing shot settles after the cut before it is captured.
 UNDER_SETTLE_MS = 1200
+UNDER_AT_S = 6.2
+ESTABLISH_AGE = """() => {
+  const s = window.__viewer.S;
+  return s.campaign.node?.id === 'establish' ? s.t - s.campaign.beat_since : -1;
+}"""
 EXPECTED = tuple('black establish unlock descend approach coast hold trim A B C report ais licence harbor'.split())
 FLIGHT_BEATS = ('descend', 'approach', 'coast', 'hold', 'trim', 'A', 'B', 'C')
 # Depth hold is taught in the hold beat. From then on the pilot keeps it on.
@@ -195,14 +200,14 @@ def play_prologue(page, shots=None, keys=None):
                     capture(page, path)
                 frames.append((path, beat))
             entered = time.monotonic()
-        if shots and beat == 'establish' and not under:
-            # The establishing shot cuts below the surface for its last seconds. Render live until the cut.
-            skip_render(page, False)
-            if page.evaluate('window.__viewer.camera.position.y') < -.5:
-                page.wait_for_timeout(UNDER_SETTLE_MS)
-                under = shots / '02b-establish-under.jpg'
-                capture(page, under)
-                frames.append((under, 'establish (under)'))
+        if shots and beat == 'establish' and not under and page.evaluate(ESTABLISH_AGE) >= UNDER_AT_S:
+            # The establishing shot cuts below the surface at 55 % of its 10 s. Hold the host (and so the shot, which
+            # never runs ahead of it) just after the cut, then draw it.
+            pause(page, True)
+            page.wait_for_timeout(UNDER_SETTLE_MS)
+            under = shots / '02b-establish-under.jpg'
+            capture(page, under)
+            frames.append((under, 'establish (under)'))
         if time.monotonic() - last_report > 5:
             last_report = time.monotonic()
             print('  ', beat, [round(v, 2) for v in state['p']], 'locked' if state['locked'] else 'armed',
