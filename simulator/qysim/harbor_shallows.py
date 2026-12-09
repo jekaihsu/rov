@@ -7,7 +7,7 @@ scenario data for the existing physics (AGENTS.md): piles and debris reuse the s
 Layout (NED metres, origin at the launch lane):
 
 * seabed 6 m (within the 4–8 m training band), clear morning, slack tide, visibility 8 m;
-* the vehicle starts just after the splash, settling at 3 m below the transom about 9 m short of pile 2. It is
+* the vehicle starts just after the splash, settling at 3.5 m below the transom about 9 m short of pile 2. It is
   slightly buoyant and rises about 0.05 m/s while locked, so it is still under water when the pilot takes over
   (the waterline view is not a place to hand over control);
 * three concrete piles on a short jetty face, pile 2 dead ahead and inside the start visibility cone;
@@ -41,7 +41,7 @@ STRINGS = {
 
 SEABED = 6.0
 VISIBILITY_M = 8.0
-START = (-3.5, 0.0, 3.0)
+START = (-3.5, 0.0, 3.5)
 START_HEADING = 0.0
 SPOOL = (-9.0, 0.0, 0.0)
 TETHER_LENGTH = 22.0

@@ -48,6 +48,7 @@ def flight_keys(page):
       return pairs;
     }""")
 
+EXPECTED = tuple('black establish unlock descend approach coast hold trim A B C report ais licence harbor'.split())
 FLIGHT_BEATS = ('descend', 'approach', 'coast', 'hold', 'trim', 'A', 'B', 'C')
 # Depth hold is taught in the hold beat. From then on the pilot keeps it on.
 HOLD_BEATS = ('hold', 'trim', 'A', 'B', 'C')
@@ -59,26 +60,28 @@ FLOOR_DEPTH = 5.1
 
 
 def station_keys(state, keys):
-    """Face the beat target, close to the photo station, match depth, then press the shutter."""
+    """Fly to the photo station on the launch-lane bearing, face the landmark, match depth, press the shutter."""
     target = state['target']
-    north = target[0] - state['p'][0]
-    east = target[1] - state['p'][1]
-    down = min(target[2], FLOOR_DEPTH) - state['p'][2]
-    distance = math.hypot(north, east)
+    pos = state['p']
     radial = math.hypot(target[0], target[1])
+    station = [target[0] - STATION_M * target[0] / radial, target[1] - STATION_M * target[1] / radial]
+    to_north = station[0] - pos[0]
+    to_east = station[1] - pos[1]
+    north = target[0] - pos[0]
+    east = target[1] - pos[1]
+    down = min(target[2], FLOOR_DEPTH) - pos[2]
     stand_off = (north * target[0] + east * target[1]) / radial
-    error = (math.degrees(math.atan2(east, north)) - state['yaw'] + 540) % 360 - 180
+    travel = math.hypot(to_north, to_east) > .55
+    bearing = math.atan2(to_east, to_north) if travel else math.atan2(east, north)
+    error = (math.degrees(bearing) - state['yaw'] + 540) % 360 - 180
     want = set()
     if abs(error) > 8:
         want.add(keys['yaw'][int(error < 0)])
-    if abs(error) < 25:
-        if distance > STATION_M + .45:
-            want.add(keys['surge'][0])
-        elif distance < STATION_M - .35 or stand_off < 2.15:
-            want.add(keys['surge'][1])
+    if travel and abs(error) < 25:
+        want.add(keys['surge'][0])
     if abs(down) > .35:
         want.add(keys['heave'][int(down > 0)])
-    framed = abs(error) < 9 and stand_off >= 2.15 and abs(down) < .5 and distance < STATION_M + .6
+    framed = not travel and abs(error) < 9 and stand_off >= 2.1 and abs(down) < .5
     return want, 'photo' if framed else None
 
 
@@ -103,10 +106,18 @@ def play_prologue(page, shots=None, keys=None):
         if beat not in seen:
             seen.append(beat)
             print(beat, state['p'], flush=True)
+            if beat == 'unlock' and state['locked']:
+                # Arm first: the vehicle is slightly buoyant and should not rise while the frame is captured.
+                page.keyboard.press(keys['lock'])
+                last_press = time.monotonic()
             if shots and beat not in ('A', 'B', 'C'):
-                path = shots / f'{len(seen):02}-{beat}.jpg'
-                if beat in ('establish', 'ais'):
-                    # Live frames so the scripted shot and the letterbox settle. Frames advance the shot clock.
+                path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
+                if beat == 'black':
+                    # The black card is DOM over the canvas: no frame needs drawing, and the short establishing
+                    # shot that follows must not be lost to a slow capture.
+                    page.screenshot(path=str(path), type='jpeg', quality=82, timeout=timeout(30000))
+                elif beat in ('establish', 'ais'):
+                    # Live frames so the scripted shot and the letterbox settle.
                     skip_render(page, False)
                     page.wait_for_timeout(800)
                     capture(page, path)
@@ -131,7 +142,7 @@ def play_prologue(page, shots=None, keys=None):
             want.add(keys['heave'][1])
         elif beat == 'approach':
             want.add(keys['surge'][0])
-            if state['p'][2] < 3.3:
+            if state['p'][2] < 3.8:
                 want.add(keys['heave'][1])
         elif state['target']:
             want, tap = station_keys(state, keys)
@@ -142,7 +153,7 @@ def play_prologue(page, shots=None, keys=None):
         held = want
         if tap and time.monotonic() - last_press > 1:
             if shots and tap == 'photo' and not any(name == beat for _, name in frames):
-                path = shots / f'{len(seen):02}-{beat}.jpg'
+                path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
                 capture(page, path)
                 frames.append((path, beat))
             page.keyboard.press(keys[tap])
@@ -150,7 +161,7 @@ def play_prologue(page, shots=None, keys=None):
         page.wait_for_timeout(110)
     skip_render(page, False)
     assert state['status'] == 'completed', state
-    expected = 'black establish unlock descend approach coast hold trim A B C report ais licence harbor'.split()
+    expected = list(EXPECTED)
     # Polling can miss a short card on a loaded machine. The page records every beat it presents.
     seen = page.evaluate('window.__prologueBeats') or seen
     # The results smoke attaches after menu navigation. Only the dedicated capture must witness the first frame.
