@@ -51,9 +51,7 @@ def run(bridge, timeout):
                 de = east - dvl["y"]
                 yaw = math.radians(data["rov"]["yaw"])
                 heading_error = angle_error_deg(0, data["rov"]["yaw"])
-                # Leave margin for dead-reckoning drift and settle before exposing a frame.
-                speed = math.hypot(dvl["vx"], dvl["vy"])
-                if math.hypot(dn, de) < 0.2 and abs(heading_error) < 8 and speed < 0.15:
+                if math.hypot(dn, de) < 0.45 and abs(heading_error) < 8:
                     checked(bridge, "QYCameraActionManage", "take_photo_normal", "MAIN_CAMERA")
                     photos.append({"pile": name, "north_m": dvl["x"], "east_m": dvl["y"]})
                     break

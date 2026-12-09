@@ -308,33 +308,12 @@ export function loadKitSpecies(id) {
   return cache.get(id);
 }
 
-// Performance mode has no full fish meshes and draws a 700-triangle distance body.
-// Its 512-wide atlas still exceeds the projected body at the normal 1 m avoidance
-// distance on the 960x540 target. Preserve the original atlas for other tiers.
-function distanceAtlas(asset) {
-  if (!asset.distanceMap) {
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.min(512, asset.map.image.width);
-    canvas.height = Math.round(asset.map.image.height * canvas.width / asset.map.image.width);
-    const context = canvas.getContext('2d');
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(asset.map.image, 0, 0, canvas.width, canvas.height);
-    const map = asset.map.clone();
-    map.source = new THREE.Source(canvas);
-    map.needsUpdate = true;
-    asset.distanceMap = map;
-  }
-  return asset.distanceMap;
-}
-
 /** Swimming material for a level: 'full' and 'distance' share the model atlas, 'card' uses the card atlas. */
 export function kitMaterial(asset, level, tint = 0xffffff) {
   const geometry = asset[level];
   const {body, envelope} = geometry.userData.fishSwim;
   // Texture objects per material, sharing the decoded image (three uploads one GL texture per image source), so
   // disposing one site's materials does not free another site's textures.
-  const source = level === 'card' ? asset.cardMap
-    : tierDetail === 'low' && level === 'distance' ? distanceAtlas(asset) : asset.map;
-  const map = source.clone();
+  const map = (level === 'card' ? asset.cardMap : asset.map).clone();
   return swimMaterial({body, envelope, map, photo: PHOTO_ALBEDO, tint, card: level === 'card'});
 }

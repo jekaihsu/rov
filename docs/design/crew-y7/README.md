@@ -55,7 +55,7 @@ launch controller in the review fixture. [Four-crew deck](four-crew-deck.jpg) sh
 four full-resolution skinned characters simultaneously, with the production boat and daylight. Its WebGL
 probe includes the entire scene and compares draws, triangles and allocated texture memory with the existing
 `dive:open_water:medium:third` budget; it does not count only the character meshes or substitute flat figures.
-The runtime uses shared 512² cloth normal and finish maps and skinned lower-detail meshes at distance.
+The runtime uses shared 512² cloth normal and finish maps. During a dive the boat crew are the skinned lower-detail meshes; the detailed characters load only at medium quality or above when the camera stands on the deck within 10 m (`crew/distance.js`). The deployment intro uses the detailed characters.
 
 The story bible specifies roles, age ranges and personalities, not measured body dimensions or garment
 colours. The clothing palette and appearance are art-direction assumptions. No logos or product marks

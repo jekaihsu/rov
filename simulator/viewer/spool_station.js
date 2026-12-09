@@ -4,10 +4,10 @@
 // up to its stern, where the winch is. The deployment intro (deploy_intro.js) brings its own boat; whenever no
 // intro exists (`?nointro`, the intro switched off, a joined room, a replay) this module shows the same boat,
 // placed the same way: transom at the spool, bow pointing away from the dive site. The four deck crew
-// from crew/shots.json ("deck-hold") use the full character rigs nearby, and skinned silhouette LODs
-// at a distance. Both levels come from the same authored meshes and actions. Presentation
-// only: the server has no boat collider, so the hull must stay clear of where the vehicle surfaces
-// (see docs/design/wind-farm/README.md).
+// from crew/shots.json ("deck-hold") use skinned silhouette LODs, and the full character rigs only
+// for a camera on the deck at medium quality or above (crew/distance.js). Both levels come from the
+// same authored meshes and actions. Presentation only: the server has no boat collider, so the hull
+// must stay clear of where the vehicle surfaces (see docs/design/wind-farm/README.md).
 //
 //   const station = new SpoolStation(scene, loadIntroAssets, renderer);   // renderer optional: pre-uploads maps
 //   station.build(world, startNed);          // after every world (re)build
@@ -15,10 +15,10 @@
 //   station.labelPosition(world)             // where the "spool" label sits: the boat's stern
 import * as THREE from 'three';
 import {deinterleaveGeometry, mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {assetTextureTier} from './render_quality.js';
+import {assetTextureTier, renderQualityState} from './render_quality.js';
 import {Humanoid} from './humanoid.js';
 import {shotById} from './crew/stage.js';
-import {DistanceCrew} from './crew/distance.js';
+import {DistanceCrew, crewDetailAllowed} from './crew/distance.js';
 import {placeWorkBoat} from './deploy_intro.js';
 import {surfacePlan} from './surface_set.js';
 import {hiddenByWater, localBoundingSphere} from './water_cull.js';
@@ -118,7 +118,12 @@ export class SpoolStation {
     const ud = boat.userData;
     const held = shotById(assets.shots, 'deck-hold');
     if (held) {
-      this.distanceCrew = new DistanceCrew(boat, held, ud, assets.human);
+      const renderer = this.renderer;
+      this.distanceCrew = new DistanceCrew(boat, held, ud, assets.human, {
+        allowDetail: function detailTier() {
+          return crewDetailAllowed(renderer && renderQualityState(renderer));
+        },
+      });
     } else if (assets.human) {
       this.crew = new Humanoid(assets.human, {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13, helmet: 0xf4f4ef});
       this.crew.root.position.set(-0.62, ud.deckY, ud.sternZ + 1.1);
