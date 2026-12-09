@@ -32,6 +32,12 @@ def capture(page, path):
     skip_render(page)
 
 
+def release(page, held):
+    for key in held:
+        page.keyboard.up(key)
+    return set()
+
+
 def flight_keys(page):
     return page.evaluate("""async () => {
       const {currentKeyRows, currentOperationMode} = await import('/input/keyboard_layout.js');
@@ -71,7 +77,10 @@ def station_keys(state, keys):
     east = target[1] - pos[1]
     down = min(target[2], FLOOR_DEPTH) - pos[2]
     stand_off = (north * target[0] + east * target[1]) / radial
-    travel = math.hypot(to_north, to_east) > .55
+    # The host only asks for a radial stand-off and a centred landmark, not the exact station. Once in that band,
+    # stop flying and just face the landmark, so a current cannot keep the bot chasing the station point.
+    in_band = 2.1 <= stand_off <= 5 and math.hypot(north, east) < 5.5
+    travel = not in_band and math.hypot(to_north, to_east) > .55
     bearing = math.atan2(to_east, to_north) if travel else math.atan2(east, north)
     error = (math.degrees(bearing) - state['yaw'] + 540) % 360 - 180
     want = set()
@@ -111,6 +120,8 @@ def play_prologue(page, shots=None, keys=None):
                 page.keyboard.press(keys['lock'])
                 last_press = time.monotonic()
             if shots and beat not in ('A', 'B', 'C'):
+                # A slow capture must not leave a stick held: the vehicle would spin or run on while the page waits.
+                held = release(page, held)
                 path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
                 if beat == 'black':
                     # The black card is DOM over the canvas: no frame needs drawing, and the short establishing
@@ -152,12 +163,14 @@ def play_prologue(page, shots=None, keys=None):
             page.keyboard.down(key)
         held = want
         if tap and time.monotonic() - last_press > 1:
+            # The shutter records the pose first. The slower documentation frame follows with the sticks released.
+            page.keyboard.press(keys[tap])
+            last_press = time.monotonic()
             if shots and tap == 'photo' and not any(name == beat for _, name in frames):
+                held = release(page, held)
                 path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
                 capture(page, path)
                 frames.append((path, beat))
-            page.keyboard.press(keys[tap])
-            last_press = time.monotonic()
         page.wait_for_timeout(110)
     skip_render(page, False)
     assert state['status'] == 'completed', state
