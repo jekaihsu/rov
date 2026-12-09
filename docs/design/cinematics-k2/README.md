@@ -23,9 +23,14 @@
 
 ![左：2D 向量示範；右：3D 場景](before-after.jpg)
 
-所有地名、國名、電視台與船名皆為虛構（見 `docs/story/content-safety.md`）。修纜船是程序生成的無標誌船型。
+所有地名、國名、電視台與船名皆為虛構（見 `docs/story/content-safety.md`）。修纜船是程序生成的無標誌船型
+（`cable_ship_hull.js` 船殼：舷弧、外飄、舷牆、水線帶、鏽痕與艏浪尾跡；`cable_ship.js` 上層建築、艏纜輪、纜艙、桅燈）。
+海底電纜（`seabed_cable.js`）半埋於沉積物並有覆土堤，斷頭的鎧裝鋼線散開；錨拖痕是海床上的淺溝與兩側堆土。
 
 ## 接到章節
+
+第三章已接上：`wind_return` 的 `end` 節拍之後接 `film`（`storyboard: "ch3"`），播完送出
+`campaign_advance` 進到 `done`。
 
 在 campaign JSON 的 `beats` 加入獨立節拍，將前一節拍的 `next` 指向它。播完或跳過後接到 `next`。
 `limit` 沿用 beat schema 的必填格式，過場的實際長度由分鏡決定。
@@ -44,7 +49,7 @@
 | 欄位 | 用法 |
 | --- | --- |
 | sets | 場景表。`world` 取 `scene_previews.json` 的場景鍵；`sky` 選 `morning`（片用天空，不影響遊戲）；水下可給 `visibility`、`waterType`。 |
-| actors | `cableShip`、`workBoat`（`crew` 可給 `pose`：stand、rail、phone、tablet）、`vehicle`（`tetherTo` 拉出纜線）、`seabedCable`（`route` 為 x、z 折線）。固定位置用 `position`、`heading`，移動用 `path`。 |
+| actors | `cableShip`、`workBoat`（`crew` 給 `id` 時用 Y7 人員模型與 `action`：idle、cable、screen、point、radio、grab；否則用 `pose`：stand、rail、phone、tablet）、`vehicle`（`tetherTo` 拉出纜線）、`seabedCable`（`route` 為 x、z 折線，`burial` 0–1 埋深、`radius`、`broken`：start／end）、`scar`（`from`、`to`、`width`、`bank` 錨拖痕）。固定位置用 `position`、`heading`，移動用 `path`。 |
 | shots | `set`、`duration`、`camera.path`（t、position、target、fov）。`focus` 以畫面座標做景深；`warmth` 加暖光洗色。 |
 | card、news、map、logbook、files、subtitle | 2D 疊圖，文字一律是 `story.cinematic` 的 i18n 鍵，四語齊備。 |
 | snapshots | 片頭先渲染的靜態照（班簿照片），由 `logbook.photo` 引用。 |

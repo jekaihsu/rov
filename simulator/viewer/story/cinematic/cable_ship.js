@@ -1,60 +1,31 @@
 // Procedural cable-repair ship for the storyboard films: an original, unmarked generic design (no flag, no name,
-// no operator livery). Forward accommodation block and bridge, bow cable sheaves, cable tank hatches amidships,
-// a deck crane and a stern A-frame. Local axes: +Z bow, +Y up, waterline at y = 0, about 78 m overall.
+// no operator livery). Lofted hull with sheer, flare and bulwarks (cable_ship_hull.js); forward accommodation with
+// a raked bridge and wings; bow sheave housing and cable chute; open cable tanks with coiled cable, a linear cable
+// engine and a knuckle crane on the after deck; a stern A-frame; mast with navigation and restricted-manoeuvrability
+// lights. Local axes: +Z bow, +Y up, waterline at y = 0, about 78 m overall.
 //
 //   const ship = buildCableShip({lights: 0.6});
 //   ship.group           add to the scene
-//   ship.setLights(v)    0 = deck lamps off, 1 = full working lights (night and dawn shots)
+//   ship.setLights(v)    0 = deck floodlights off, 1 = full working lights
+//   ship.setSpeed(v)     metres per second through the water; drives the bow wave and wake
 import * as THREE from 'three';
+import {HULL, buildHull, deckHeight, halfBreadth} from './cable_ship_hull.js';
 
-const LENGTH = 78;
-const BEAM = 15;
-const FREEBOARD = 5.2;
-const DRAFT = 4.6;
 const COLOURS = Object.freeze({
-  hull: 0x3d5f7d,
-  boot: 0x9b2f24,
-  deck: 0x6f7a74,
-  white: 0xe9ebe6,
-  glass: 0x24333f,
+  deck: 0x55625c,
+  white: 0xe6e8e3,
+  glass: 0x1b2730,
   steel: 0x8b9294,
-  frame: 0xe0a321,
-  dark: 0x30363a,
+  frame: 0xd99a1e,
+  dark: 0x2c3236,
+  cable: 0x15181a,
   lamp: 0xffd9a0,
 });
+const BOW = HULL.length / 2;
+const MAIN = HULL.freeboard;
 
 function standard(colour, options = {}) {
   return new THREE.MeshStandardMaterial({color: colour, roughness: 0.62, metalness: 0.08, ...options});
-}
-
-// Deck outline in plan (x across, y along): square transom, straight sides, a fine raked bow.
-function hullOutline(beam, length, inset = 0) {
-  const half = beam / 2 - inset;
-  const stern = -length / 2 + inset;
-  const bow = length / 2 - inset;
-  const shape = new THREE.Shape();
-  shape.moveTo(-half * 0.9, stern);
-  shape.lineTo(half * 0.9, stern);
-  shape.quadraticCurveTo(half, stern, half, stern + 4);
-  shape.lineTo(half, bow - 22);
-  shape.bezierCurveTo(half, bow - 9, half * 0.42, bow - 2, 0, bow);
-  shape.bezierCurveTo(-half * 0.42, bow - 2, -half, bow - 9, -half, bow - 22);
-  shape.lineTo(-half, stern + 4);
-  shape.quadraticCurveTo(-half, stern, -half * 0.9, stern);
-  return shape;
-}
-
-// One horizontal slab of hull between two heights, extruded from the outline and laid flat.
-function hullSlab(beam, length, bottom, top, material, inset = 0) {
-  const geometry = new THREE.ExtrudeGeometry(hullOutline(beam, length, inset), {
-    depth: top - bottom, bevelEnabled: true, bevelSize: 0.25, bevelThickness: 0.25, bevelSegments: 2,
-    curveSegments: 18,
-  });
-  geometry.rotateX(-Math.PI / 2);
-  // The outline's bow points along +y, which the rotation turns to -z: turn it round to +z.
-  geometry.rotateY(Math.PI);
-  geometry.translate(0, bottom, 0);
-  return new THREE.Mesh(geometry, material);
 }
 
 function box(width, height, depth, x, y, z, material) {
@@ -69,126 +40,258 @@ function cylinder(radius, height, x, y, z, material, segments = 24) {
   return mesh;
 }
 
-// A row of square windows along each side and the front of an accommodation tier; a few are lit from inside.
-function portholes(group, tier, materials) {
-  const y = tier.y + 1.6;
-  const count = Math.floor(tier.depth / 2.2);
-  for (let i = 0; i < count; i++) {
-    const z = tier.z - tier.depth / 2 + 1.3 + i * 2.2;
-    const material = (i * 7 + Math.round(tier.y)) % 3 === 0 ? materials.window : materials.glass;
-    for (const side of [-1, 1]) group.add(box(0.08, 0.85, 1.1, side * (tier.width / 2 + 0.03), y, z, material));
-  }
-  const across = Math.floor(tier.width / 2.2);
-  for (let i = 0; i < across; i++) {
-    const x = -tier.width / 2 + 1.2 + i * 2.2;
-    const material = i % 2 ? materials.glass : materials.window;
-    group.add(box(1.1, 0.85, 0.08, x, y, tier.z + tier.depth / 2 + 0.03, material));
-  }
+function lightBulb(colour, radius, x, y, z) {
+  const material = new THREE.MeshStandardMaterial({color: 0x111111, emissive: colour, emissiveIntensity: 4});
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 8), material);
+  bulb.position.set(x, y, z);
+  return bulb;
 }
 
-// Accommodation tiers stepping back from the bridge, each with a band of windows.
-function superstructure(group, materials) {
+// Rounded rectangle in plan, extruded upwards from y = 0 to `height`.
+function roundedBlock(width, depth, height, radius, material) {
+  const w = width / 2;
+  const d = depth / 2;
+  const r = Math.min(radius, w, d);
+  const shape = new THREE.Shape();
+  shape.moveTo(-w + r, -d);
+  shape.lineTo(w - r, -d);
+  shape.quadraticCurveTo(w, -d, w, -d + r);
+  shape.lineTo(w, d - r);
+  shape.quadraticCurveTo(w, d, w - r, d);
+  shape.lineTo(-w + r, d);
+  shape.quadraticCurveTo(-w, d, -w, d - r);
+  shape.lineTo(-w, -d + r);
+  shape.quadraticCurveTo(-w, -d, -w + r, -d);
+  const geometry = new THREE.ExtrudeGeometry(shape, {depth: height, bevelEnabled: false, curveSegments: 6});
+  geometry.rotateX(-Math.PI / 2);
+  return new THREE.Mesh(geometry, material);
+}
+
+// One accommodation tier: a rounded white block, a dark window band with mullions and a deck overhang above.
+function tier(group, spec, materials) {
+  const block = roundedBlock(spec.width, spec.depth, spec.height, 1.4, materials.white);
+  block.position.set(0, spec.y, spec.z);
+  group.add(block);
+  const band = roundedBlock(spec.width + 0.06, spec.depth + 0.06, spec.band, 1.42, materials.glass);
+  band.position.set(0, spec.y + spec.height - spec.band - 0.55, spec.z);
+  group.add(band);
+  const top = band.position.y + spec.band / 2;
+  for (let z = spec.z - spec.depth / 2 + 1.6; z < spec.z + spec.depth / 2 - 1; z += 1.7) {
+    for (const side of [-1, 1]) group.add(box(0.12, spec.band, 0.14, side * (spec.width / 2 + 0.04), top, z,
+      materials.white));
+  }
+  for (let x = -spec.width / 2 + 1.6; x < spec.width / 2 - 1; x += 1.7) {
+    group.add(box(0.14, spec.band, 0.12, x, top, spec.z + spec.depth / 2 + 0.04, materials.white));
+  }
+  const overhang = roundedBlock(spec.width + 0.8, spec.depth + 0.8, 0.18, 1.8, materials.white);
+  overhang.position.set(0, spec.y + spec.height, spec.z);
+  group.add(overhang);
+}
+
+function railRun(group, points, material) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+  group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, points.length * 4, 0.035, 5), material));
+  const lower = points.map(([x, y, z]) => new THREE.Vector3(x, y - 0.5, z));
+  group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lower), points.length * 4, 0.025, 5),
+    material));
+  for (const [x, y, z] of points) group.add(box(0.05, 1.05, 0.05, x, y - 0.52, z, material));
+}
+
+// Forward accommodation, bridge with raked windows and open wings, funnel, lifeboats on davits.
+function accommodation(group, materials) {
+  const base = MAIN - 0.4;
   const tiers = [
-    {width: 13.4, height: 2.9, depth: 17, z: 18, y: FREEBOARD},
-    {width: 12.6, height: 2.8, depth: 15, z: 17.4, y: FREEBOARD + 2.9},
-    {width: 11.4, height: 2.8, depth: 12.5, z: 17.6, y: FREEBOARD + 5.7},
+    {width: 13.6, depth: 16, height: 3.2, band: 1.0, z: 14, y: base},
+    {width: 12.8, depth: 14.2, height: 2.9, band: 1.0, z: 14.4, y: base + 3.38},
+    {width: 11.6, depth: 11.4, height: 2.9, band: 1.0, z: 15.2, y: base + 6.46},
   ];
-  for (const tier of tiers) {
-    group.add(box(tier.width, tier.height, tier.depth, 0, tier.y + tier.height / 2, tier.z, materials.white));
-    portholes(group, tier, materials);
-  }
-  const bridgeY = FREEBOARD + 8.5;
-  group.add(box(15.6, 2.7, 7, 0, bridgeY + 1.35, 20.4, materials.white));
-  group.add(box(15.66, 1.15, 7.06, 0, bridgeY + 1.65, 20.4, materials.glass));
-  group.add(box(16.2, 0.25, 7.6, 0, bridgeY + 2.85, 20.4, materials.dark));
-  // Mast with radar scanners and a masthead lamp.
-  group.add(cylinder(0.32, 7.5, 0, bridgeY + 6.4, 19.2, materials.white, 12));
-  group.add(box(4.6, 0.2, 0.5, 0, bridgeY + 5.4, 19.2, materials.dark));
-  group.add(box(3.6, 0.2, 0.5, 0, bridgeY + 8.1, 19.2, materials.dark));
-  group.add(box(0.5, 0.5, 2.8, 0, bridgeY + 4.2, 19.2, materials.steel));
-  const masthead = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), materials.lamp);
-  masthead.position.set(0, bridgeY + 10.2, 19.2);
-  group.add(masthead);
-  // Funnel aft of the accommodation.
-  const funnel = cylinder(1.6, 6.2, 0, FREEBOARD + 9.2, 7.8, materials.white, 20);
-  funnel.scale.z = 1.5;
-  group.add(funnel);
-  group.add(cylinder(1.65, 1.0, 0, FREEBOARD + 11.8, 7.8, materials.dark, 20));
-  group.children.at(-1).scale.z = 1.5;
-  return [masthead];
-}
-
-// Bow cable sheaves on a projecting platform: the silhouette that says "cable ship".
-function bowSheaves(group, materials) {
-  const deck = FREEBOARD + 0.6;
-  group.add(box(6.4, 1.2, 7.5, 0, deck, LENGTH / 2 - 0.4, materials.hull));
-  for (const x of [-2.2, 0, 2.2]) {
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.32, 10, 28), materials.steel);
-    wheel.position.set(x, deck + 2.0, LENGTH / 2 + 2.4);
-    wheel.rotation.y = Math.PI / 2;
-    group.add(wheel);
-    const hub = cylinder(0.42, 0.7, x, deck + 2.0, LENGTH / 2 + 2.4, materials.dark, 12);
-    hub.rotation.z = Math.PI / 2;
-    group.add(hub);
-    group.add(box(0.25, 2.2, 1.0, x - 0.5, deck + 1.1, LENGTH / 2 + 2.4, materials.dark));
-    group.add(box(0.25, 2.2, 1.0, x + 0.5, deck + 1.1, LENGTH / 2 + 2.4, materials.dark));
-  }
-}
-
-// Deck-edge railings and an orange lifeboat on each side of the accommodation.
-function outfit(group, materials) {
-  const rail = new THREE.MeshStandardMaterial({color: 0xd9dcd6, roughness: 0.5, metalness: 0.3});
+  for (const spec of tiers) tier(group, spec, materials);
+  const bridgeY = base + 9.54;
+  const bridge = roundedBlock(11.2, 6.6, 3.0, 1.2, materials.white);
+  bridge.position.set(0, bridgeY, 17.6);
+  group.add(bridge);
+  // Raked bridge front: the glass leans out at the top, under a dark visor.
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.6), materials.glass);
+  front.position.set(0, bridgeY + 2.0, 21.05);
+  front.rotation.x = -0.28;
+  group.add(front);
+  const sides = roundedBlock(11.26, 6.66, 1.3, 1.22, materials.glass);
+  sides.position.set(0, bridgeY + 1.35, 17.6);
+  group.add(sides);
+  group.add(box(12.2, 0.22, 7.6, 0, bridgeY + 3.1, 17.8, materials.dark));
   for (const side of [-1, 1]) {
-    const x = side * (BEAM / 2 - 0.25);
-    group.add(box(0.07, 0.07, LENGTH - 26, x, FREEBOARD + 1.05, -6, rail));
-    group.add(box(0.05, 0.05, LENGTH - 26, x, FREEBOARD + 0.55, -6, rail));
-    for (let z = -LENGTH / 2 + 3; z < LENGTH / 2 - 21; z += 2.4) group.add(box(0.06, 1.05, 0.06, x, FREEBOARD + 0.52, z,
-      rail));
-    const boat = new THREE.Mesh(new THREE.CapsuleGeometry(1.05, 4.6, 4, 12), materials.lifeboat);
+    group.add(box(2.4, 0.2, 3.2, side * 6.8, bridgeY + 0.1, 19.4, materials.white));
+    group.add(box(2.4, 1.1, 0.08, side * 6.8, bridgeY + 0.65, 21.0, materials.white));
+    group.add(box(0.08, 1.1, 3.2, side * 8.0, bridgeY + 0.65, 19.4, materials.white));
+  }
+  const funnel = roundedBlock(3.2, 4.8, 5.2, 1.4, materials.white);
+  funnel.position.set(0, base + 9.36, 9.8);
+  funnel.rotation.x = -0.1;
+  group.add(funnel);
+  const cap = roundedBlock(3.26, 4.86, 0.9, 1.42, materials.dark);
+  cap.position.set(0, base + 13.9, 9.36);
+  cap.rotation.x = -0.1;
+  group.add(cap);
+  for (const side of [-1, 1]) {
+    const boat = new THREE.Mesh(new THREE.CapsuleGeometry(1.0, 4.4, 4, 12), materials.lifeboat);
     boat.rotation.x = Math.PI / 2;
-    boat.scale.set(1, 1, 0.75);
-    boat.position.set(side * 7.4, FREEBOARD + 4.6, 13.5);
+    boat.scale.set(1, 1, 0.78);
+    boat.position.set(side * 7.25, base + 5.0, 11.4);
     group.add(boat);
-    group.add(box(0.25, 2.2, 0.25, side * 7.0, FREEBOARD + 3.6, 11.4, materials.steel));
-    group.add(box(0.25, 2.2, 0.25, side * 7.0, FREEBOARD + 3.6, 15.6, materials.steel));
+    group.add(box(1.8, 0.55, 4.6, side * 7.25, base + 5.85, 11.4, materials.lifeboat));
+    for (const z of [9.2, 13.6]) {
+      const davit = box(0.22, 2.8, 0.22, side * 6.7, base + 5.4, z, materials.steel);
+      davit.rotation.z = side * -0.35;
+      group.add(davit);
+    }
   }
+  return bridgeY;
 }
 
-// Cable tank hatches and the cable run on the main deck.
-function cableDeck(group, materials) {
-  for (const z of [-6, -18]) {
-    group.add(cylinder(4.6, 0.6, 0, FREEBOARD + 0.3, z, materials.dark, 36));
-    group.add(cylinder(3.8, 0.7, 0, FREEBOARD + 0.4, z, materials.steel, 36));
-  }
-  group.add(box(0.9, 0.5, 44, 3.4, FREEBOARD + 0.25, 2, materials.steel));
-  // Deck crane on the port side.
-  group.add(cylinder(0.9, 4.2, -5.2, FREEBOARD + 2.1, -11, materials.frame, 16));
-  const jib = box(0.7, 0.7, 17, -5.2, FREEBOARD + 7.6, -4.4, materials.frame);
-  jib.rotation.x = -0.42;
-  group.add(jib);
-}
-
-// Stern A-frame over the transom with its own sheave.
-function sternFrame(group, materials) {
-  const top = FREEBOARD + 9;
-  for (const x of [-4.6, 4.6]) {
-    const leg = box(0.8, 9.4, 0.8, x, FREEBOARD + 4.4, -LENGTH / 2 + 2.2, materials.frame);
-    leg.rotation.x = 0.16;
+// Tripod mast on the bridge top: radar scanners, masthead light, the red-white-red lights of a vessel
+// restricted in her ability to manoeuvre, and the sidelights on the wings.
+function mast(group, bridgeY, materials) {
+  const top = bridgeY + 3.2;
+  group.add(cylinder(0.22, 9, 0, top + 4.5, 16.4, materials.white, 10));
+  for (const side of [-1, 1]) {
+    const leg = cylinder(0.14, 6.2, side * 1.1, top + 3.0, 15.7, materials.white, 8);
+    leg.rotation.z = side * 0.18;
     group.add(leg);
   }
-  group.add(box(10.2, 0.9, 0.9, 0, top, -LENGTH / 2 + 0.9, materials.frame));
-  const sheave = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.2, 8, 24), materials.steel);
-  sheave.position.set(0, top - 1.6, -LENGTH / 2 + 0.9);
-  sheave.rotation.y = Math.PI / 2;
-  group.add(sheave);
+  group.add(box(5.6, 0.16, 0.3, 0, top + 5.6, 16.4, materials.dark));
+  group.add(box(4.2, 0.18, 0.4, 0, top + 2.6, 17.6, materials.dark));
+  group.add(box(3.2, 0.18, 0.4, 0, top + 4.0, 15.4, materials.dark));
+  const lights = [
+    lightBulb(0xfff4dc, 0.18, 0, top + 9.15, 16.4),
+    lightBulb(0xff2a1c, 0.16, 0, top + 8.2, 16.65),
+    lightBulb(0xfff4dc, 0.16, 0, top + 7.5, 16.65),
+    lightBulb(0xff2a1c, 0.16, 0, top + 6.8, 16.65),
+    lightBulb(0xff2a1c, 0.16, 7.9, bridgeY + 1.5, 20.6),
+    lightBulb(0x1cff6a, 0.16, -7.9, bridgeY + 1.5, 20.6),
+  ];
+  for (const bulb of lights) group.add(bulb);
+  return lights;
 }
 
-// Working floodlights on the accommodation front and the A-frame; their glow fades with setLights.
-function deckLamps(group, materials) {
-  const spots = [[-5.6, FREEBOARD + 8.2, 26.2], [5.6, FREEBOARD + 8.2, 26.2], [-4.6, FREEBOARD + 9.5, -LENGTH / 2 + 1],
-    [4.6, FREEBOARD + 9.5, -LENGTH / 2 + 1], [0, FREEBOARD + 3.6, 9.4]];
+// Side profile (z, y) extruded across the ship from x = -width / 2: used for the bow sponson and its cheek plates.
+function profileBlock(points, width, x, material) {
+  const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
+  const geometry = new THREE.ExtrudeGeometry(shape, {depth: width, bevelEnabled: false});
+  // Shape x -> ship z, shape y -> ship y, extrusion (+z) -> ship -x.
+  geometry.applyMatrix4(new THREE.Matrix4().set(0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1));
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.x = x + width;
+  return mesh;
+}
+
+// Bow sheave sponson overhanging the stem with three sheaves between cheek plates, the cable chute leading aft
+// and the anchor windlass.
+function bowGear(group, materials) {
+  const deck = deckHeight(BOW - 3);
+  const sponson = [[BOW - 6, deck - 0.1], [BOW - 1, deck - 1.6], [BOW + 2.4, deck - 0.5], [BOW + 2.8, deck + 0.3],
+    [BOW - 6, deck + 0.3]];
+  group.add(profileBlock(sponson, 5.4, -2.7, materials.hull));
+  // Inner bearing plates carry the axle; the outer cheeks stay low so the sheave rims show from the side.
+  const cheek = [[BOW - 5, deck + 0.2], [BOW + 2.8, deck + 0.2], [BOW + 3.1, deck + 1.6], [BOW + 1.2, deck + 2.6],
+    [BOW - 2.5, deck + 2.6], [BOW - 5, deck + 1.2]];
+  const outer = [[BOW - 5, deck + 0.2], [BOW + 2.8, deck + 0.2], [BOW + 3.0, deck + 1.0], [BOW + 1.8, deck + 1.75],
+    [BOW - 1.2, deck + 1.75], [BOW - 5, deck + 0.9]];
+  for (const x of [-0.78, 0.78]) group.add(profileBlock(cheek, 0.16, x - 0.08, materials.steel));
+  for (const x of [-2.75, 2.75]) group.add(profileBlock(outer, 0.28, x - 0.14, materials.white));
+  for (const x of [-1.77, 0, 1.77]) {
+    const centre = [x, deck + 1.55, BOW + 1.1];
+    const sheave = cylinder(1.3, 0.34, ...centre, materials.steel, 40);
+    sheave.rotation.z = Math.PI / 2;
+    group.add(sheave);
+    const groove = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.07, 6, 40), materials.dark);
+    groove.position.set(...centre);
+    groove.rotation.y = Math.PI / 2;
+    group.add(groove);
+    const hub = cylinder(0.32, 1.0, ...centre, materials.dark, 14);
+    hub.rotation.z = Math.PI / 2;
+    group.add(hub);
+  }
+  group.add(cylinder(0.12, 5.6, 0, deck + 1.55, BOW + 1.1, materials.steel, 8));
+  group.children.at(-1).rotation.z = Math.PI / 2;
+  // Chute: an open trough from the sheaves back to the accommodation front.
+  const chuteZ = BOW - 10;
+  for (const side of [-1, 1]) {
+    group.add(box(0.12, 0.6, 12, side * 0.7, deckHeight(chuteZ) + 0.3, chuteZ, materials.steel));
+  }
+  group.add(box(1.5, 0.1, 12, 0, deckHeight(chuteZ) + 0.05, chuteZ, materials.steel));
+  for (const side of [-1, 1]) {
+    const z = BOW - 7.5;
+    const drum = cylinder(0.6, 1.2, side * 3.4, deckHeight(z) + 0.8, z, materials.dark, 16);
+    drum.rotation.z = Math.PI / 2;
+    group.add(drum);
+    group.add(box(1.8, 0.9, 1.6, side * 3.4, deckHeight(z) + 0.45, z - 1.2, materials.frame));
+  }
+}
+
+// Open cable tank: coaming ring, coiled cable inside and the centre cone.
+function cableTank(group, z, materials) {
+  const coaming = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 1.3, 48, 1, true), materials.hullInside);
+  coaming.position.set(0, MAIN + 0.62, z);
+  group.add(coaming);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.08, 6, 48), materials.white);
+  lip.position.set(0, MAIN + 1.28, z);
+  lip.rotation.x = Math.PI / 2;
+  group.add(lip);
+  for (let ring = 0; ring < 7; ring++) {
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(1.5 + ring * 0.42, 0.15, 6, 48), materials.cable);
+    coil.position.set(0, MAIN + 0.85 + (ring % 2) * 0.12, z);
+    coil.rotation.x = Math.PI / 2;
+    group.add(coil);
+  }
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.6, 24), materials.frame);
+  cone.position.set(0, MAIN + 1.6, z);
+  group.add(cone);
+}
+
+// After working deck: two cable tanks, the cable engine and trough, a knuckle crane, aft rails and the A-frame.
+function afterDeck(group, materials) {
+  cableTank(group, -4.5, materials);
+  cableTank(group, -17, materials);
+  group.add(box(2.2, 1.6, 6.5, 0, MAIN + 0.8, 3.0, materials.frame));
+  group.add(box(1.6, 0.35, 6.9, 0, MAIN + 1.75, 3.0, materials.dark));
+  group.add(box(0.8, 0.45, 22, 3.2, MAIN + 0.22, -6, materials.steel));
+  const pedestal = cylinder(0.9, 3.4, 5.0, MAIN + 1.7, -11.2, materials.frame, 16);
+  group.add(pedestal);
+  const boom = box(0.8, 0.8, 9.5, 5.0, MAIN + 6.0, -7.8, materials.frame);
+  boom.rotation.x = -0.75;
+  group.add(boom);
+  const knuckle = box(0.7, 0.7, 7.5, 5.0, MAIN + 8.0, -1.4, materials.frame);
+  knuckle.rotation.x = 0.45;
+  group.add(knuckle);
+  group.add(box(0.06, 4.2, 0.06, 5.0, MAIN + 4.4, 1.9, materials.dark));
+  group.add(box(0.5, 0.6, 0.4, 5.0, MAIN + 2.2, 1.9, materials.frame));
+  for (const side of [-1, 1]) {
+    const points = [];
+    for (let z = -HULL.length / 2 + 0.6; z <= -27.5; z += 1.8) {
+      const y = deckHeight(z);
+      points.push([side * (halfBreadth(z, y, 1) - 0.15), y + 1.08, z]);
+    }
+    railRun(group, points, materials.rail);
+  }
+  const stern = -HULL.length / 2 + 1.6;
+  const top = deckHeight(stern) + 9;
+  for (const x of [-4.7, 4.7]) {
+    const leg = box(0.75, 9.6, 0.85, x, deckHeight(stern) + 4.5, stern - 0.6, materials.frame);
+    leg.rotation.x = 0.17;
+    group.add(leg);
+  }
+  group.add(box(10.4, 1.0, 1.0, 0, top, stern - 1.4, materials.frame));
+  const sheave = cylinder(0.9, 0.35, 0, top - 1.5, stern - 1.4, materials.steel, 28);
+  sheave.rotation.z = Math.PI / 2;
+  group.add(sheave);
+  return [[-4.7, top + 0.7, stern - 1.4], [4.7, top + 0.7, stern - 1.4]];
+}
+
+// Working floodlights; their glow fades with setLights.
+function floodlights(group, materials, extra) {
+  const spots = [[-5.4, MAIN + 9.0, 22.4], [5.4, MAIN + 9.0, 22.4], [0, MAIN + 3.4, 6.2], ...extra];
   return spots.map(function lamp([x, y, z]) {
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), materials.lamp);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), materials.lamp);
     bulb.position.set(x, y, z);
     group.add(bulb);
     return bulb;
@@ -200,39 +303,35 @@ export function buildCableShip({lights = 0} = {}) {
   group.name = 'cable-ship';
   const lamp = new THREE.MeshStandardMaterial({color: 0x2a2a26, emissive: COLOURS.lamp, emissiveIntensity: 0});
   const materials = {
-    hull: standard(COLOURS.hull, {roughness: 0.48, metalness: 0.2}),
-    boot: standard(COLOURS.boot, {roughness: 0.7}),
-    deck: standard(COLOURS.deck, {roughness: 0.85}),
+    deck: standard(COLOURS.deck, {roughness: 0.88, side: THREE.DoubleSide}),
     white: standard(COLOURS.white, {roughness: 0.5}),
-    glass: standard(COLOURS.glass, {roughness: 0.2, metalness: 0.3}),
-    steel: standard(COLOURS.steel, {roughness: 0.4, metalness: 0.6}),
-    frame: standard(COLOURS.frame, {roughness: 0.5, metalness: 0.15}),
+    glass: standard(COLOURS.glass, {roughness: 0.12, metalness: 0.4}),
+    steel: standard(COLOURS.steel, {roughness: 0.42, metalness: 0.55}),
+    frame: standard(COLOURS.frame, {roughness: 0.55, metalness: 0.12}),
     dark: standard(COLOURS.dark, {roughness: 0.7}),
-    lamp,
+    cable: standard(COLOURS.cable, {roughness: 0.55}),
+    hull: standard(0x2c4964, {roughness: 0.55, metalness: 0.12}),
+    hullInside: standard(0x56605c, {roughness: 0.8, side: THREE.DoubleSide}),
+    rail: standard(0xd9dcd6, {roughness: 0.5, metalness: 0.3}),
     lifeboat: standard(0xf06a1c, {roughness: 0.45}),
-    window: new THREE.MeshStandardMaterial({color: 0x2a2620, emissive: 0xffc98a, emissiveIntensity: 0.9,
-      roughness: 0.3}),
+    lamp,
   };
-  group.add(hullSlab(BEAM - 0.6, LENGTH - 1, -DRAFT, 0.15, materials.boot, 0.3));
-  group.add(hullSlab(BEAM, LENGTH, 0.1, FREEBOARD - 0.2, materials.hull));
-  group.add(hullSlab(BEAM - 0.5, LENGTH - 0.5, FREEBOARD - 0.25, FREEBOARD - 0.05, materials.deck, 0.25));
-  // Pale sheer stripe just under the deck edge.
-  group.add(hullSlab(BEAM + 0.04, LENGTH + 0.04, FREEBOARD - 0.9, FREEBOARD - 0.6, materials.white));
-  bowSheaves(group, materials);
-  const masthead = superstructure(group, materials);
-  cableDeck(group, materials);
-  outfit(group, materials);
-  sternFrame(group, materials);
-  const bulbs = deckLamps(group, materials);
+  const hull = buildHull(materials);
+  group.add(hull.group);
+  const bridgeY = accommodation(group, materials);
+  const navigation = mast(group, bridgeY, materials);
+  bowGear(group, materials);
+  const frameLamps = afterDeck(group, materials);
+  const bulbs = floodlights(group, materials, frameLamps);
   group.traverse(function shadows(object) {
-    if (!object.isMesh) return;
+    if (!object.isMesh || hull.wake.includes(object)) return;
     object.castShadow = true;
-    object.receiveShadow = true;
+    object.receiveShadow = !object.userData.shell;
   });
   function setLights(level) {
     lamp.emissiveIntensity = 6 * level;
-    for (const bulb of [...bulbs, ...masthead]) bulb.visible = level > 0.02;
+    for (const bulb of bulbs) bulb.visible = level > 0.02;
   }
   setLights(lights);
-  return {group, setLights, length: LENGTH, beam: BEAM};
+  return {group, setLights, setSpeed: hull.setSpeed, navigation, length: HULL.length, beam: HULL.beam};
 }

@@ -28,17 +28,18 @@
      "heading": 40,
      "crew": [
       {
+       "id": "lin_cen",
        "x": 0.6,
        "z": 1.6,
        "heading": 220,
-       "pose": "phone"
+       "action": "radio"
       },
       {
+       "id": "fang_qing",
        "x": -0.8,
        "z": 3.1,
        "heading": 120,
-       "pose": "tablet",
-       "vest": "yellow"
+       "action": "idle"
       }
      ]
     }

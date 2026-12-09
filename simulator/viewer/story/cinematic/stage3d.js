@@ -14,6 +14,7 @@ import {configureRenderQuality} from '../../render_quality.js';
 import {DeployIntro} from '../../deploy_intro.js';
 import {interpolateScalar, interpolateVector} from '../../trailer/camera_path.js';
 import {buildSet} from './sets.js';
+import {loadCrewMember} from '../../crew/stage.js';
 
 // Film-only skies, passed to this renderer's daylight rig; the game's own presets are untouched.
 export const FILM_SKIES = Object.freeze({
@@ -48,6 +49,26 @@ async function loadWorlds(keys) {
   return worlds;
 }
 
+// The named deck cast the films ask for (crew/roster.js ids), loaded once each; a missing file falls back to the
+// generic worker in sets.js.
+async function loadCast(specs) {
+  const ids = new Set();
+  for (const spec of Object.values(specs)) {
+    for (const actor of spec.actors || []) {
+      for (const member of actor.crew || []) if (member.id) ids.add(member.id);
+    }
+  }
+  const cast = {};
+  for (const id of ids) {
+    try {
+      cast[id] = await loadCrewMember(id, BASE + 'models/');
+    } catch (error) {
+      console.warn('[cinematic] crew member unavailable', id, error);
+    }
+  }
+  return cast;
+}
+
 function sceneDetail(quality) {
   if (['performance', 'low'].includes(quality)) return 'low';
   if (['high', 'ultra'].includes(quality)) return 'high';
@@ -70,6 +91,7 @@ export async function createFilmStage(board, {quality = 'medium', width = 1600, 
   const worlds = await loadWorlds(new Set(Object.values(specs).map(spec => spec.world)));
   const needsBoat = Object.values(specs).some(spec => (spec.actors || []).some(actor => actor.kind === 'workBoat'));
   const assets = needsBoat ? await DeployIntro.loadAssets(BASE + 'models/') : {};
+  assets.crew = await loadCast(specs);
   const detail = sceneDetail(quality);
   const sets = {};
   for (const [id, spec] of Object.entries(specs)) {

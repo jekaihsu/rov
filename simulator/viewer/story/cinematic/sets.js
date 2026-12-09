@@ -1,8 +1,9 @@
 // Film sets: the game's own dive sites (offline world data from scene_previews.json, the same the menu backdrop
 // draws) dressed with storyboard actors: the cable ship, the work boat and its deck crew, the vehicle with its
-// lamps and tether, and a telecom cable laid on the seabed. Pure scene construction; stage3d.js renders it.
+// lamps and tether, a telecom cable laid on the seabed and an anchor-drag scar (seabed_cable.js). Deck crew are the
+// named cast (crew/roster.js) posed with the game's crew actions. Pure scene construction; stage3d.js renders it.
 //
-//   const set = await buildSet(spec, {worlds, detail, assets});
+//   const set = await buildSet(spec, {worlds, detail, assets});   // assets: {boat, human, crew: {id: lib}}
 //   set.root          group to add to the scene
 //   set.update(t)     moves and bobs the actors for film time t (seconds from the start of the film)
 //   set.dispose()
@@ -13,7 +14,13 @@ import {createVehicleModel} from '../../vehicle_models.js';
 import {placeWorkBoat} from '../../deploy_intro.js';
 import {Humanoid} from '../../humanoid.js';
 import {interpolateScalar, interpolateVector} from '../../trailer/camera_path.js';
+import {seabedMaterial, siteProfile} from '../../seabed.js';
+import {crewById} from '../../crew/roster.js';
+import {actionPose} from '../../crew/actions.js';
+import {createCrewRadio} from '../../crew/props.js';
+import {spawnCrew} from '../../crew/stage.js';
 import {buildCableShip} from './cable_ship.js';
+import {anchorScar, createRelief, seabedCable} from './seabed_cable.js';
 
 const DEG = Math.PI / 180;
 
@@ -52,10 +59,15 @@ function bob(object, spec, t) {
 
 function cableShipActor(spec) {
   const ship = buildCableShip({lights: spec.lights || 0});
+  const before = new THREE.Vector3();
   return {
     object: ship.group,
     update(t) {
+      // Speed through the water from the keyed path (a fixed position means at anchor: no wake).
+      placeActor(ship.group, spec, Math.max(0, t - 0.5));
+      before.copy(ship.group.position);
       placeActor(ship.group, spec, t);
+      ship.setSpeed(spec.path ? before.distanceTo(ship.group.position) / 0.5 : 0);
       bob(ship.group, {...spec, swell: (spec.swell ?? 1) * 0.5}, t);
     },
   };
@@ -80,7 +92,33 @@ function crewMember(human, colours, member, deck, stern) {
   return figure;
 }
 
-// The work boat, its deck crew and (optionally) the vehicle resting in the A-frame.
+// A named cast member (roster id) with a crew action, or the generic worker in one of the POSES above.
+function castMember(member, assets, deck, stern) {
+  const person = member.id ? crewById(member.id) : null;
+  const lib = person ? assets.crew?.[member.id] : null;
+  if (!lib) {
+    if (!assets.human) return null;
+    const colours = member.vest === 'yellow' ? {shirt: 0x5b6770, pants: 0x30343a, vest: 0xffc21a}
+      : {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13};
+    const figure = crewMember(assets.human, colours, member, deck, stern);
+    return {human: figure, update(dt) { figure.update(dt, figure.pose); }};
+  }
+  const human = spawnCrew(lib, person);
+  human.root.position.set(member.x, deck, stern + member.z);
+  human.root.rotation.y = (member.heading || 0) * DEG;
+  human.play('Idle', {at: member.at || 0});
+  const action = member.action || 'idle';
+  const radio = action === 'radio' ? createCrewRadio(human) : null;
+  return {
+    human,
+    update(dt, t) {
+      human.update(dt, actionPose(action, t + (member.at || 0), human.height).pose);
+      radio?.update();
+    },
+  };
+}
+
+// The work boat and its deck crew.
 function workBoatActor(spec, assets) {
   const boat = placeWorkBoat({boat: assets.boat}, [0, 0, 0], [-1, 0, 0]);
   const holder = new THREE.Group();
@@ -90,14 +128,11 @@ function workBoatActor(spec, assets) {
   const deck = boat.userData.deckY;
   const stern = boat.userData.sternZ;
   const crew = [];
-  if (assets.human) {
-    for (const member of spec.crew || []) {
-      const colours = member.vest === 'yellow' ? {shirt: 0x5b6770, pants: 0x30343a, vest: 0xffc21a}
-        : {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13};
-      const figure = crewMember(assets.human, colours, member, deck, stern);
-      boat.add(figure.root);
-      crew.push(figure);
-    }
+  for (const member of spec.crew || []) {
+    const cast = castMember(member, assets, deck, stern);
+    if (!cast) continue;
+    boat.add(cast.human.root);
+    crew.push(cast);
   }
   let last = 0;
   return {
@@ -107,7 +142,7 @@ function workBoatActor(spec, assets) {
       bob(holder, spec, t);
       const dt = Math.max(0, Math.min(0.1, t - last));
       last = t;
-      for (const figure of crew) figure.update(dt, figure.pose);
+      for (const cast of crew) cast.update(dt, t);
     },
   };
 }
@@ -155,43 +190,18 @@ async function vehicleActor(spec, options) {
   };
 }
 
-// A telecom cable lying on (and partly settled into) the seabed along a polyline of three.js x, z points.
-function seabedCableActor(spec, world) {
-  const points = [];
-  const route = spec.route;
-  for (let i = 0; i < route.length - 1; i++) {
-    for (let step = 0; step < 12; step++) {
-      const u = step / 12;
-      const x = route[i][0] + (route[i + 1][0] - route[i][0]) * u;
-      const z = route[i][1] + (route[i + 1][1] - route[i][1]) * u;
-      points.push(new THREE.Vector3(x, -seabedDepth(world, x, z) + 0.02, z));
-    }
-  }
-  const last = route.at(-1);
-  points.push(new THREE.Vector3(last[0], -seabedDepth(world, last[0], last[1]) + 0.02, last[1]));
-  const curve = new THREE.CatmullRomCurve3(points);
-  const material = new THREE.MeshStandardMaterial({color: 0x2b2d2a, roughness: 0.75, metalness: 0.1});
-  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, points.length * 4, spec.radius || 0.035, 10), material);
-  mesh.receiveShadow = true;
-  const group = new THREE.Group();
-  group.add(mesh);
-  // Marine growth patches and a scour shadow along the cable so it reads as having lain there for years.
-  const growth = new THREE.MeshStandardMaterial({color: 0x6f6a4e, roughness: 0.95});
-  for (let i = 4; i < points.length - 4; i += 5) {
-    const patch = new THREE.Mesh(new THREE.SphereGeometry(spec.radius * 1.5 || 0.05, 8, 6), growth);
-    patch.position.copy(points[i]);
-    patch.scale.set(1, 0.6, 2.2);
-    group.add(patch);
-  }
-  return {object: group, update() {}};
+// Floor height under a point: the environment lays its flat seabed 2 cm above the site depth.
+function floorHeight(world, x, z) {
+  return -seabedDepth(world, x, z) + 0.02;
 }
 
 const ACTORS = {
   cableShip: cableShipActor,
   workBoat: workBoatActor,
-  seabedCable: seabedCableActor,
+  seabedCable,
+  scar: anchorScar,
 };
-const NEEDS_WORLD = new Set(['seabedCable']);
+const ON_SEABED = new Set(['seabedCable', 'scar']);
 
 export async function buildSet(spec, {worlds, detail = 'medium', assets = {}, lod = 1}) {
   const root = new THREE.Group();
@@ -201,10 +211,13 @@ export async function buildSet(spec, {worlds, detail = 'medium', assets = {}, lo
   const env = new Environment(root, world, {detail});
   const structures = buildStructures(world, {detail});
   root.add(structures.group);
+  const scars = (spec.actors || []).filter(actor => actor.kind === 'scar');
+  const seabed = {world, relief: createRelief(scars), floor: floorHeight, ground: null};
   const actors = [];
   for (const actor of spec.actors || []) {
+    if (ON_SEABED.has(actor.kind)) seabed.ground ||= seabedMaterial(siteProfile(world), detail);
     const made = actor.kind === 'vehicle' ? await vehicleActor(actor, {lod})
-      : ACTORS[actor.kind](actor, NEEDS_WORLD.has(actor.kind) ? world : assets);
+      : ACTORS[actor.kind](actor, ON_SEABED.has(actor.kind) ? seabed : assets);
     root.add(made.object, ...(made.extra || []));
     actors.push(made);
   }

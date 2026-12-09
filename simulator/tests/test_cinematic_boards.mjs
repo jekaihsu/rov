@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const FILMS = ['harbor', 'ch3'];
 const LOCALES = ['zh-Hant', 'en', 'zh-Hans', 'ja'];
-const ACTORS = new Set(['cableShip', 'workBoat', 'vehicle', 'seabedCable']);
+const ACTORS = new Set(['cableShip', 'workBoat', 'vehicle', 'seabedCable', 'scar']);
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url)));

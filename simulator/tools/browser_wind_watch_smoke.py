@@ -62,7 +62,7 @@ END_READY = '''() => {
 ROUTES = {
     'wind_set': 'window transitMark station logged',
     'wind_shadow': 'veil standby edge evidence',
-    'wind_return': 'slack anode north catch reverse clear sign licence end',
+    'wind_return': 'slack anode north catch reverse clear sign licence end film',
 }
 # Drive the viewer's touch channels. Positions, camera evidence, hooks and failure all come back from the host.
 FLY = """async hard => {
@@ -137,7 +137,7 @@ def fly(browser, chapter, hard=False):
     frames = []
     expected = ROUTES[chapter].split()
     if hard:
-        expected = expected[:5] + ['parted', 'end']
+        expected = expected[:5] + ['parted', 'end', 'film']
     seen = []
     next_sample = 0
     deadline = time.monotonic() + timeout(240000) / 1000
@@ -191,7 +191,7 @@ def main(chapters):
         for chapter in chapters:
             frames = fly(browser, chapter)
             if chapter == 'wind_return':
-                frames.extend(fly(browser, chapter, True)[-2:])
+                frames.extend(fly(browser, chapter, True)[-3:])
             reference = OUT.parent / 'cold-open/05-snag-incident-1600x900-none.jpg'
             contact_sheet([(reference, 'Cold open / snag')] + frames, OUT / chapter / 'contact-sheet.jpg')
         browser.close()
