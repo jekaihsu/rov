@@ -21,12 +21,16 @@ ACTIVE = 0.02
 # velocity target from the position error (1/s), its integral (1/s^2) and the measured velocity.
 # The hold gains were 0.8 / 0.15 / 0.25 for the old X1 sway and heave added mass (25, 30 kg). With the
 # isotropic 15 kg set the same per-mass velocity loop pushes a smaller force for the same error, so the
-# hold is stiffened and damped to keep the station error in a 0.4 m/s cross current at or below before.
+# hold keeps the station error in a 0.4 m/s cross current at or below before. A steady current is a
+# constant disturbance, so it is carried by integral action (0.5) rather than a stiffer P/D, and the
+# damping term reads the DVL velocity through a first-order filter so ping noise is not fed back as
+# thrust (multi-seed coupled_stability sweep in PR #153).
 VELOCITY_KP = 4.0
 VELOCITY_KI = 2.0
-HOLD_KP = 1.2
-HOLD_KI = 0.3
-HOLD_KD = 0.35
+HOLD_KP = 1.0
+HOLD_KI = 0.5
+HOLD_KD = 0.3
+HOLD_VELOCITY_TAU = 0.4
 
 # speed fraction, authority/mass acceleration fraction, jerk multiplier,
 # yaw rate fraction, stick exponent. All limits scale with the selected vehicle.
@@ -64,6 +68,7 @@ class FlightController:
         self.velocity_integral = np.zeros(3)
         self.position_integral = np.zeros(3)
         self.position_hold = None
+        self.hold_velocity = None
         self.yaw_rate = 0.0
         self.limited = False
         self.control_frame = None
@@ -110,14 +115,17 @@ class FlightController:
             self.position_integral[:] = 0
         elif self.position_hold is None and np.linalg.norm(ground_velocity) < 0.05:
             self.position_hold = position.copy()
-        if self.position_hold is not None:
+        if self.position_hold is None:
+            self.hold_velocity = None
+        else:
+            self.hold_velocity = self._filtered_hold_velocity(ground_velocity, dt)
             error = self.position_hold - position
             if keep_depth:
                 error[2] = 0
             if not self.limited:
                 self.position_integral = np.clip(self.position_integral + error * dt, -0.5, 0.5)
             target = q_rot(q_conj(frame), HOLD_KP * error + HOLD_KI * self.position_integral)
-            target -= HOLD_KD * velocity
+            target -= HOLD_KD * q_rot(q_conj(frame), self.hold_velocity)
             target = np.clip(target, -limits, limits)
         # Small speed caps need a faster reference only for high-acceleration
         # profiles. Preserve critical damping as the natural frequency changes.
@@ -151,6 +159,12 @@ class FlightController:
         force = q_rot(q_conj(q_now), q_rot(frame, newtons))
         force = np.divide(force, v.authority[:3], out=np.zeros(3), where=v.authority[:3] > 1e-9)
         return force, old_integral
+
+    def _filtered_hold_velocity(self, ground_velocity, dt):
+        """First-order low-pass of the ground velocity used by the hold's damping term."""
+        if self.hold_velocity is None:
+            return ground_velocity.copy()
+        return self.hold_velocity + (ground_velocity - self.hold_velocity) * (dt / (HOLD_VELOCITY_TAU + dt))
 
     def reset_holds(self, q_now: np.ndarray | None = None) -> None:
         self.q_hold = (self.v.s.q if q_now is None else q_now).copy()

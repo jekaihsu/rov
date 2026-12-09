@@ -194,6 +194,26 @@ class VehicleHydroTests(unittest.TestCase):
         self.assertLess(np.sqrt(np.mean(errors ** 2)), .0335)
         self.assertLess(errors[-1], .01)
 
+    def test_hold_damping_reads_filtered_dvl_velocity(self):
+        from types import SimpleNamespace
+
+        from qysim.controller import HOLD_VELOCITY_TAU, FlightController
+
+        vehicle = Vehicle()
+        vehicle.s.pos[2] = 20
+        controller = FlightController(vehicle)
+        controller.assist_level = 2
+        pilot = {"surge": 0.0, "sway": 0.0, "heave": 0.0}
+        frame = SimpleNamespace(q=vehicle.s.q.copy(), vel_world=np.zeros(3), pos=np.zeros(3), depth=20.0, vz=0.0)
+        for _ in range(5):
+            controller.assist_force(.01, pilot, "A", True, frame)
+        self.assertIsNotNone(controller.position_hold)
+        # One DVL ping 0.1 m/s off: the hold's damping sees only the first-order filtered share of it.
+        frame.vel_world = np.array([.1, 0.0, 0.0])
+        controller.assist_force(.01, pilot, "A", True, frame)
+        self.assertAlmostEqual(controller.hold_velocity[0], .1 * .01 / (HOLD_VELOCITY_TAU + .01))
+        self.assertIsNotNone(controller.position_hold)
+
     def test_released_assist_does_not_creep(self):
         from qysim.controller import FlightController
 
