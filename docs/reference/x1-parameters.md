@@ -17,7 +17,7 @@
 | vmax | `(2.314998, 1.28611, 0.771666)` | reseller | real-rov-research.md: 經銷商分軸速度；前進亦有官網宣稱 |
 | wmax | `(2.0943951023931953, 1.5707963267948966, 1.5707963267948966)` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | quadratic_drag | `None` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
-| reverse_ratio | `0.9` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
+| reverse_ratio | `1.0` | estimated | 暫定中性值，不宣稱正反推不對稱；待 x1-measurement-checklist.md 正反推實測 |
 | thrust_asymmetry | `True` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | linear_drag | `(8.0, 12.0, 15.0, 1.0, 1.0, 1.0)` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | thrusters | `(('T1 PORT_FRONT', (0.25, -0.193, 0.032), (0.32, -0.54, -0.78)), ('T2 STBD_FRONT', (0.25, 0.193, 0.032), (0.32, 0.54, -0.78)), ('T3 PORT_AFT', (-0.251, -0.171, -0.035), (-0.28, -0.48, 0.83)), ('T4 STBD_AFT', (-0.251, 0.171, -0.035), (-0.28, 0.48, 0.83)), ('T5 PORT_LONG', (-0.061, -0.205, 0.068), (-1.0, 0.0, 0.0)), ('T6 STBD_LONG', (-0.061, 0.205, 0.068), (-1.0, 0.0, 0.0)))` | estimated | Blender 重建／工程假設，非實測；見 real-rov-research.md 幾何缺口 |

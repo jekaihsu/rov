@@ -62,10 +62,10 @@ class TestPhysicsValidation(unittest.TestCase):
     def test_legacy_force_and_drag_unchanged(self):
         # The heavy catalogue entry is calibrated in test_model_o_literature.
         # X1 and Falcon quadratic drag now equals installed thrust at vmax, so it is
-        # no longer the bollard-authority formula. The reverse-ratio step is unchanged.
+        # no longer the bollard-authority formula. The reverse step is unchanged.
         for model in ('x1', 'falcon'):
             vehicle = Vehicle(model_id=model)
-            self.assertEqual(vehicle.p.reverse_ratio, .9)
+            self.assertEqual(vehicle.p.reverse_ratio, 1.)
             self.assertIsNone(vehicle.p.quadratic_drag)
             for axis, speed in enumerate(vehicle.p.vmax):
                 probe = Vehicle(model_id=model)
@@ -85,7 +85,7 @@ class TestPhysicsValidation(unittest.TestCase):
             p = vehicle.p
             command = -np.eye(len(vehicle.thrusters))[0]
             vehicle.step(p.motor_tau, command)
-            expected = command * p.thruster_max * .9 * (1 - np.exp(-1))**2
+            expected = command * p.thruster_max * (1 - np.exp(-1))**2
             np.testing.assert_allclose(vehicle.s.thrust, expected * (1 - vehicle.fit.hull_loss))
 
     def test_legacy_trajectory_with_asymmetry_switch_is_identical(self):
