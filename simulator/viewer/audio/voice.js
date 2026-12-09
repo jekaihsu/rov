@@ -1,8 +1,10 @@
 // Radio dialogue: play a dry clip when a line appears, colour it live, and duck music.
+// Speakers listed in catalog.json `colours` (the news broadcast) skip the radio colour for a broadcast one.
+// Playback timing is reported on the audio clock (AudioContext.currentTime and the clip position), not wall time.
 // Missing clips stay text-only (plus a short noise burst once any clip has been indexed).
 // OS speechSynthesis is a separate fidelity toggle and stays off by default.
 import {createHash} from './voice_hash.js';
-import {createRadioProcessor} from './radio_fx.js';
+import {colourSettings, createRadioProcessor} from './radio_fx.js';
 import {getFidelity} from '../fidelity.js';
 import '../story/feel_settings.js';
 
@@ -19,6 +21,9 @@ const LANGUAGE_ALIASES = {
   'zh-CN': ['zh-CN', 'zh-Hans'],
 };
 
+// A clip counts as finished this close to its end on the audio clock.
+const END_SLACK_S = 0.15;
+
 let sharedVoice;
 let indexCache = null;
 let indexPromise = null;
@@ -27,6 +32,11 @@ let catalogPromise = null;
 
 export function lineId(language, speaker, text) {
   return createHash(`${language}\0${speaker}\0${text}`).slice(0, 20);
+}
+
+export function speakerColour(catalog, speaker) {
+  const colour = catalog?.colours?.[speaker];
+  return colour === 'broadcast' ? 'broadcast' : 'radio';
 }
 
 export function languageCandidates(language) {
@@ -162,7 +172,76 @@ function createController() {
   let live = false;
   let opened = false;
   let endWaiter = null;
+  let colour = 'radio';
+  let startedAt = null;
+  let endMarker = null;
+  let lastFinish = null;
   const boundEngines = new WeakSet();
+
+  function audioNow() {
+    const time = engine?.ctx?.currentTime;
+    return Number.isFinite(time) ? time : null;
+  }
+
+  function applyColour() {
+    radio?.apply(colourSettings(colour, engine?.settings || {}));
+  }
+
+  // Audio-clock time of clip position 0: the position is subtracted, so a late event does not shift it.
+  // Refreshed on every time update, so a stall while buffering moves the start instead of counting as lag.
+  function markStart() {
+    const now = audioNow();
+    if (!live || !element || now === null || element.ended || element.paused) return;
+    if (!Number.isFinite(element.currentTime)) return;
+    startedAt = now - element.currentTime;
+    armEnd();
+  }
+
+  function disarmEnd() {
+    if (!endMarker) return;
+    endMarker.onended = null;
+    try {
+      endMarker.stop();
+    } catch {
+      // Already stopped.
+    }
+    endMarker.disconnect();
+    endMarker.silent.disconnect();
+    endMarker = null;
+  }
+
+  // The media element reports 'ended' only after its output pipeline drains, which can be most of a second
+  // after the last sample is heard. A silent node scheduled on the audio clock marks the real end instead,
+  // so the caption clears with the sound. A stall moves the projected end; the marker then re-arms.
+  function armEnd() {
+    const duration = element?.duration;
+    if (!live || startedAt === null || !Number.isFinite(duration) || !engine?.ctx?.createConstantSource) return;
+    const endAt = startedAt + duration;
+    if (endMarker && Math.abs(endMarker.endAt - endAt) < END_SLACK_S) return;
+    disarmEnd();
+    const marker = engine.ctx.createConstantSource();
+    const silent = engine.ctx.createGain();
+    silent.gain.value = 0;
+    marker.connect(silent);
+    silent.connect(engine.ctx.destination);
+    marker.endAt = endAt;
+    marker.silent = silent;
+    marker.onended = function clipEndOnAudioClock() {
+      silent.disconnect();
+      if (endMarker !== marker) return;
+      endMarker = null;
+      if (!live || !element) return;
+      if (element.ended || element.currentTime >= element.duration - END_SLACK_S) {
+        finish('ended');
+        element.pause();
+      } else {
+        markStart();
+      }
+    };
+    marker.start();
+    marker.stop(Math.max(engine.ctx.currentTime + END_SLACK_S / 3, endAt));
+    endMarker = marker;
+  }
 
   function voiceLevel() {
     if (!engine?.ctx || engine.ctx.state !== 'running' || engine.settings.mute || engine.forcedMute ||
@@ -173,10 +252,22 @@ function createController() {
   function finish(reason) {
     if (!live) return;
     live = false;
+    const now = audioNow();
+    const position = element && Number.isFinite(element.currentTime) ? element.currentTime : null;
+    lastFinish = {
+      reason,
+      position,
+      audioElapsed: startedAt !== null && now !== null ? now - startedAt : null,
+    };
+    disarmEnd();
     radio?.setTalking(false);
     if (opened) {
       opened = false;
       radio?.click('close');
+    }
+    if (colour !== 'radio') {
+      colour = 'radio';
+      applyColour();
     }
     const resolve = endWaiter;
     endWaiter = null;
@@ -219,7 +310,7 @@ function createController() {
       if (!boundEngines.has(engine)) {
         boundEngines.add(engine);
         engine.settingListeners.push(function onAudioSettings() {
-          radio?.apply(engine.settings);
+          applyColour();
         });
       }
     }
@@ -240,13 +331,15 @@ function createController() {
     gainNode = engine.ctx.createGain();
     gainNode.gain.value = 1;
     radio = createRadioProcessor(engine.ctx);
-    radio.apply(engine.settings || {});
+    applyColour();
     sourceNode.connect(radio.input);
     radio.output.connect(gainNode);
     gainNode.connect(engine.buses.voice);
     element.onended = function clipEnded() {
       finish('ended');
     };
+    element.onplaying = markStart;
+    element.ontimeupdate = markStart;
     return element;
   }
 
@@ -303,7 +396,10 @@ function createController() {
       return {played: false, missing: true, id: resolved.id, reason: 'no-audio-context'};
     }
     audio.src = resolved.url;
-    radio?.apply(engine.settings || {});
+    colour = speakerColour(catalog, speaker);
+    startedAt = null;
+    lastFinish = null;
+    applyColour();
     radio?.setTalking(true);
     radio?.click('open');
     opened = true;
@@ -328,11 +424,23 @@ function createController() {
     await loadCatalog();
   }
 
+  // Audio-clock view of the current or last clip, for caption sync checks.
+  function clock() {
+    const now = audioNow();
+    return {
+      audioTime: now,
+      startedAt,
+      position: element && Number.isFinite(element.currentTime) ? element.currentTime : null,
+      last: lastFinish ? {...lastFinish} : null,
+    };
+  }
+
   return {
     bind,
     playLine,
     stop,
     warm,
+    clock,
     resolveClip,
     lineId,
     async debug() {
@@ -345,6 +453,7 @@ function createController() {
           .filter(([name, ids]) => name !== 'ext' && Array.isArray(ids))
           .map(([lang, ids]) => [lang, ids.length])),
         radio: radio ? radio.snapshot() : null,
+        colour,
         duration: element && Number.isFinite(element.duration) ? element.duration : null,
       };
     },

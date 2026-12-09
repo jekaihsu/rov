@@ -76,6 +76,13 @@ python simulator/tools/voice/import_audio.py \
 這些是 Web Audio 上的即時處理，不寫回音檔。關掉語音音量或靜音後，台詞仍以字幕顯示。
 三組預設的數字是播放起點，不是實測無線電響應；之後若有實測，再改 `radio_fx.js` 的 `SCENE_PRESETS`。
 
+### 新聞廣播不走無線電
+
+新聞快訊（`K1-N01`，說話者「播報」）不是船上通話，玩家是從岸上的收音機或電視聽到的。這類說話者在
+`catalog.py` 的 `CREW` 標 `'colour': 'broadcast'`，`catalog.py --write` 把它寫進 `catalog.json` 的 `colours`。
+播放時改用 `radio_fx.js` 的 `BROADCAST_COLOUR`：只輕微切低頻與高頻、廣播式壓縮，**沒有**雜訊與按鍵喀聲，
+也不跟隨玩家選的無線電場景。播完後音色回到玩家的無線電設定。數字是假設的起點，不是實測。
+
 ## 用 TTS 產生正式語音
 
 `simulator/tools/voice/synthesize.py` 讀環境變數 `OPENAI_API_KEY`，只在該次行程使用，不寫進檔案、不印出。沒有金鑰時直接結束，退出碼 2。
@@ -110,3 +117,7 @@ cd simulator && python tools/run_browser_checks.py browser_voice_smoke
 ```
 
 `browser_voice_smoke.py` 會自己產生嗶聲、匯入、打開試聽頁，確認字幕在播放期間存在、音檔結束後字幕消失、跳過立刻清掉字幕，以及繁中與英文的長度不同；並在音訊設定把頻寬與場景切換，確認濾波器是即時改的。結束後刪除 `lab/`。
+字幕同步用音訊時鐘判斷，不用牆鐘：字幕清掉的當下，音檔位置必須已到結尾（差距 ≤ 0.05 秒），且以
+`AudioContext.currentTime` 量的播放起點到字幕清掉的時間與音檔長度差距 < 0.8 秒；播放起點取「播放事件當下的音訊時鐘
+減掉音檔位置」，事件晚到也不會偏移。跳過以新聞廣播那句測試，確認它用廣播音色（無雜訊、無喀聲、頻寬較開），
+並確認跳過時音檔位置還沒到結尾。

@@ -7,10 +7,10 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createHash} from '../viewer/audio/voice_hash.js';
 import {
-  lineId, resolveClip, clipUrl, _resetVoiceForTests
+  lineId, resolveClip, clipUrl, speakerColour, _resetVoiceForTests
 } from '../viewer/audio/voice.js';
 import {
-  bandwidthCorners, compressionParameters, matchRadioScene, SCENE_PRESETS
+  bandwidthCorners, compressionParameters, matchRadioScene, SCENE_PRESETS, colourSettings, noiseLevel
 } from '../viewer/audio/radio_fx.js';
 
 import {mkdtempSync, rmSync} from 'node:fs';
@@ -120,6 +120,25 @@ test('radio colour tightens with the bandwidth control and matches a scene prese
   assert.equal(matchRadioScene(SCENE_PRESETS.dry), 'dry');
   const drifted = {...SCENE_PRESETS.underwater, radioBandwidth: 0.1};
   assert.equal(matchRadioScene(drifted), 'custom');
+});
+
+test('news broadcast plays with the broadcast colour, not the radio chain', () => {
+  const catalog = JSON.parse(readFileSync(new URL('../viewer/audio/voice/catalog.json', import.meta.url), 'utf8'));
+  assert.equal(speakerColour(catalog, '播報'), 'broadcast');
+  assert.equal(speakerColour(catalog, '林岑'), 'radio');
+  assert.equal(speakerColour(catalog, '谷弦'), 'radio');
+  assert.equal(speakerColour({}, '播報'), 'radio');
+  const player = {...SCENE_PRESETS.underwater, radioScene: 'underwater', master: 0.8};
+  const news = colourSettings('broadcast', player);
+  assert.equal(news.radioClicks, false);
+  assert.equal(noiseLevel(news.radioNoise), 0);
+  assert.equal(news.master, 0.8);
+  const corners = bandwidthCorners(news.radioBandwidth);
+  assert.ok(corners.lowpass > 7000, corners.lowpass);
+  assert.ok(corners.highpass < 150, corners.highpass);
+  const narrowest = {...player, radioBandwidth: 1, radioNoise: 1, radioClicks: true};
+  assert.deepEqual(colourSettings('broadcast', narrowest), news);
+  assert.equal(colourSettings('radio', player), player);
 });
 
 test('clip URLs stay under the language directory', () => {

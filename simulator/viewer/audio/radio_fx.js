@@ -1,10 +1,15 @@
 // Live radio colour for a dry voice take: bandwidth, compression, noise and key clicks.
 // The same recording can play as deck intercom or underwater radio. Nothing here is baked into the file.
+// A news broadcast is not a crew call: it plays with a fixed broadcast colour (a radio or TV speaker on
+// shore) that ignores the player's radio scene and never adds noise or key clicks.
 export const SCENE_PRESETS = {
   underwater: {radioBandwidth: 0.72, radioCompression: 0.55, radioNoise: 0.22, radioClicks: true},
   deck: {radioBandwidth: 0.38, radioCompression: 0.28, radioNoise: 0.06, radioClicks: true},
   dry: {radioBandwidth: 0, radioCompression: 0, radioNoise: 0, radioClicks: false},
 };
+
+// Broadcast speaker: a little low and high cut, broadcast-style levelling, no hiss, no keying.
+export const BROADCAST_COLOUR = {radioBandwidth: 0.2, radioCompression: 0.35, radioNoise: 0, radioClicks: false};
 
 export const RADIO_DEFAULTS = {
   radioScene: 'underwater',
@@ -58,6 +63,12 @@ export function radioPreset(scene) {
     radioNoise: preset.radioNoise,
     radioClicks: preset.radioClicks,
   };
+}
+
+// Settings the chain should use for a speaker colour. 'radio' (or anything unknown) follows the player.
+export function colourSettings(colour, settings = {}) {
+  if (colour === 'broadcast') return {...settings, ...BROADCAST_COLOUR, radioScene: 'broadcast'};
+  return settings;
 }
 
 export function matchRadioScene(settings) {

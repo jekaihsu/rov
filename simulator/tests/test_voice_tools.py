@@ -84,6 +84,18 @@ class VoiceToolsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('voiced', result.stdout)
 
+    def test_k1_speakers_and_broadcast_colour(self):
+        sys.path.insert(0, str(VOICE))
+        from catalog import CREW, speaker_colours  # noqa: E402
+        for name in ('余禾', '谷弦', '播報'):
+            self.assertIn(name, CREW)
+        self.assertEqual(speaker_colours(), {'播報': 'broadcast'})
+        shipped = json.loads((ROOT / 'viewer' / 'audio' / 'voice' / 'catalog.json').read_text(encoding='utf-8'))
+        self.assertEqual(shipped['colours'], {'播報': 'broadcast'})
+        with LINES.open(encoding='utf-8-sig', newline='') as handle:
+            by_id = {row['id']: row for row in csv.DictReader(handle)}
+        self.assertEqual(by_id['K1-N01']['角色'], '播報')
+
     def test_export_script_has_context_and_tone(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = subprocess.run(

@@ -1,5 +1,7 @@
 // Harness for the voice pipeline (?voicelab=1). Plays dry stand-in clips through the live radio
 // chain, holds the caption until the clip ends, and can skip or switch language. Not a player screen.
+// Caption timing is measured on the audio clock (AudioContext.currentTime and the clip position), so a busy
+// main thread or a slow test runner does not change the result.
 import {installAudio} from './engine.js';
 import {installVoice} from './voice.js';
 import {localize} from '../i18n/index.js';
@@ -72,8 +74,17 @@ export function installVoiceLab() {
   let language = 'zh-TW';
   let index = 0;
   let generation = 0;
-  let started = 0;
-  let endedAt = 0;
+  let captionClock = null;
+
+  // Where the clip was, on the audio clock, at the moment the caption was cleared.
+  function markCaptionCleared() {
+    const clock = voice.clock();
+    const elapsed = clock.startedAt !== null && clock.audioTime !== null ? clock.audioTime - clock.startedAt : null;
+    captionClock = {
+      elapsed,
+      position: clock.last?.position ?? null,
+    };
+  }
 
   function currentLine() {
     return session.lines[index] || null;
@@ -108,25 +119,26 @@ export function installVoiceLab() {
       caption.textContent = '';
       return;
     }
-    started = performance.now();
-    endedAt = 0;
+    captionClock = null;
     root.dataset.phase = 'playing';
+    root.dataset.colour = (await voice.debug()).colour || '';
+    if (ticket !== generation) return;
     root.dataset.duration = Number.isFinite(result.duration) ? String(result.duration) : '';
     const reason = await result.ended;
     if (ticket !== generation) return;
-    endedAt = performance.now();
+    caption.textContent = '';
+    markCaptionCleared();
     root.dataset.phase = reason === 'stopped' ? 'skipped' : 'idle';
     root.dataset.reason = reason || '';
-    caption.textContent = '';
   }
 
   function skipLine() {
     generation += 1;
     voice.stop();
-    endedAt = performance.now();
+    caption.textContent = '';
+    markCaptionCleared();
     root.dataset.phase = 'skipped';
     root.dataset.reason = 'stopped';
-    caption.textContent = '';
   }
 
   play.addEventListener('click', function onPlay() {
@@ -157,7 +169,9 @@ export function installVoiceLab() {
         id: root.dataset.id || '',
         duration: Number(root.dataset.duration),
         estimate: Number(root.dataset.estimate),
-        elapsed: started && endedAt ? (endedAt - started) / 1000 : null,
+        elapsed: captionClock?.elapsed ?? null,
+        position: captionClock?.position ?? null,
+        colour: root.dataset.colour || '',
         reason: root.dataset.reason || '',
       };
     },

@@ -2,6 +2,11 @@
 
 Generates beeps from the line inventory, imports them with EBU R128 normalisation, and plays them
 through ?voicelab=1. The takes are not speech and are deleted afterwards.
+
+Caption sync is judged on the audio clock: the clip position when the caption cleared and the
+AudioContext time between the clip starting and the caption clearing. Wall-clock time is not used,
+so a loaded machine cannot make the check pass or fail by itself. The news broadcast line plays
+with the broadcast colour, not the radio chain.
 """
 import json
 import shutil
@@ -18,8 +23,13 @@ SIMULATOR = Path(__file__).resolve().parents[1]
 REPO = SIMULATOR.parent
 LAB = SIMULATOR / 'viewer' / 'audio' / 'voice' / 'lab'
 VOICE = SIMULATOR / 'tools' / 'voice'
-IDS = 'P1-001,P1-019'
+IDS = 'P1-001,P1-019,K1-N01'
 LINE = 'P1-019'
+BROADCAST = 'K1-N01'
+# Audio-clock tolerances. The clip must be at its end (voice.js END_SLACK_S) when the caption clears.
+END_POSITION_S = 0.15
+SYNC_S = 0.8
+SKIP_MARGIN_S = 0.3
 
 
 def run_tool(script, *args):
@@ -48,7 +58,7 @@ def prepare():
     by_id = {line['id']: line for line in session['lines']}
     if set(by_id) != set(IDS.split(',')):
         raise RuntimeError(f'session ids {sorted(by_id)}')
-    return by_id[LINE]
+    return by_id
 
 
 def lab_state(page):
@@ -60,8 +70,25 @@ def lab_state(page):
     })''')
 
 
+SKIP_WHEN_PLAYING = '''async () => {
+  const lab = document.querySelector('#voiceLab');
+  const deadline = performance.now() + 15000;
+  while (!(lab.dataset.phase === 'playing' && lab.dataset.colour)) {
+    if (performance.now() > deadline) return {timeout: true, phase: lab.dataset.phase};
+    await new Promise(function wait(resolve) { setTimeout(resolve, 10); });
+  }
+  const voice = await import('./audio/voice.js');
+  const live = await voice.installVoice().debug();
+  const shown = window.__voiceLab.debug();
+  document.querySelector('#voiceLabSkip').click();
+  return {live, lab: shown};
+}'''
+
+
 def run():
-    expected = prepare()
+    lines = prepare()
+    expected = lines[LINE]
+    broadcast_line = lines[BROADCAST]
     zh = expected['durations']['zh-TW']
     en = expected['durations']['en']
     if abs(zh - en) < 0.15:
@@ -99,14 +126,24 @@ def run():
         )
         done = page.evaluate('() => window.__voiceLab.debug()')
         assert done['text'] == '', done
-        assert done['elapsed'] is not None and abs(done['elapsed'] - done['duration']) < 0.8, done
+        assert done['reason'] == 'ended', done
+        assert done['colour'] == 'radio', done
+        assert done['position'] is not None and done['position'] >= done['duration'] - END_POSITION_S, done
+        assert done['elapsed'] is not None and abs(done['elapsed'] - done['duration']) < SYNC_S, done
+        print(f'sync detail: {done}', flush=True)
 
+        page.evaluate("(id) => window.__voiceLab.select(id)", BROADCAST)
         page.click('#voiceLabPlay')
-        page.wait_for_function(
-            "() => document.querySelector('#voiceLab').dataset.phase === 'playing'",
-            timeout=timeout(15000),
-        )
-        page.click('#voiceLabSkip')
+        news = page.evaluate(SKIP_WHEN_PLAYING)
+        assert not news.get('timeout'), news
+        assert news['lab']['id'] == BROADCAST, news
+        assert news['lab']['text'] == broadcast_line['texts']['zh-TW'], news
+        assert news['lab']['colour'] == 'broadcast', news
+        assert news['live']['colour'] == 'broadcast', news
+        assert news['live']['radio']['clicks'] is False, news['live']['radio']
+        assert news['live']['radio']['noise'] == 0, news['live']['radio']
+        assert news['live']['radio']['lowpass'] > 7000, news['live']['radio']
+        assert news['live']['radio']['highpass'] < 150, news['live']['radio']
         page.wait_for_function(
             "() => document.querySelector('#voiceLab').dataset.phase === 'skipped'",
             timeout=timeout(5000),
@@ -114,7 +151,13 @@ def run():
         skipped = page.evaluate('() => window.__voiceLab.debug()')
         assert skipped['text'] == '', skipped
         assert skipped['reason'] == 'stopped', skipped
-        assert skipped['elapsed'] is not None and skipped['elapsed'] < skipped['duration'] - 0.3, skipped
+        assert skipped['position'] is not None, skipped
+        assert skipped['position'] < skipped['duration'] - SKIP_MARGIN_S, skipped
+        assert skipped['elapsed'] is not None and skipped['elapsed'] < skipped['duration'] - SKIP_MARGIN_S, skipped
+        after_news = page.evaluate("import('./audio/voice.js').then(m => m.installVoice().debug())")
+        assert after_news['colour'] == 'radio', after_news
+
+        page.evaluate("(id) => window.__voiceLab.select(id)", LINE)
 
         page.click('[data-lang="en"]')
         page.wait_for_function(
@@ -158,8 +201,9 @@ def run():
         assert not errors, errors
         browser.close()
     print(
-        f'Voice smoke passed: sync {done["elapsed"]:.2f}s vs {done["duration"]:.2f}s, '
-        f'skip {skipped["elapsed"]:.2f}s, en {english["duration"]:.2f}s vs zh {zh:.2f}s'
+        f'Voice smoke passed: audio-clock sync {done["elapsed"]:.3f}s, clip end {done["position"]:.3f}s '
+        f'of {done["duration"]:.3f}s; news skipped at {skipped["position"]:.2f}s of {skipped["duration"]:.2f}s '
+        f'(broadcast colour); en {english["duration"]:.2f}s vs zh {zh:.2f}s'
     )
 
 
