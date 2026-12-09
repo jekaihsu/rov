@@ -1,13 +1,14 @@
 # R2：第一章（港口）四關，以冷開場為水準
 
-每關一張聯絡表，第一格是冷開場的開場鏡頭（`docs/design/cold-open/02-establish-1366x768-playstation.jpg`），
-其後依序是：開場定場鏡頭（地點字卡）、物理轉折、作業報告卡、結算畫面；C1-4 另有甲板兩項檢查、K1 複寫聯三拍與章末卡。
-全部由 `simulator/tools/browser_chapter1_smoke.py` 以鍵盤實際飛完一關時拍下（1280×720，performance，真實模式）：
+每關一張聯絡表，第一格是冷開場的開場鏡頭（`docs/design/cold-open/02-establish-1600x900-none.jpg`），
+其後依序是：開場定場鏡頭（地點字卡）、交接後 3 秒（推進器已解鎖、只有一個提示）、物理轉折、作業報告卡、結算畫面；
+C1-4 另有甲板兩項檢查、K1 複寫聯三拍與章末卡。
+全部由 `simulator/tools/browser_chapter1_smoke.py` 以鍵盤實際飛完一關時拍下（1600×900，performance，真實模式）：
 
 ```bash
 cd simulator
-python tools/browser_chapter1_smoke.py --deck --docs ../docs/design/chapter1-r2 \
-  --cold ../docs/design/cold-open/02-establish-1366x768-playstation.jpg
+python tools/browser_chapter1_smoke.py --deck --size 1600x900 --docs ../docs/design/chapter1-r2 \
+  --cold ../docs/design/cold-open/02-establish-1600x900-none.jpg
 ```
 
 | 關卡 | 聯絡表 | 看得見的轉折 |
@@ -29,3 +30,14 @@ python tools/browser_chapter1_smoke.py --deck --docs ../docs/design/chapter1-r2 
 | 6 | 只有玩家不在操控時才演 | 黑幕、定場、報告卡、K1 複寫聯、章末卡；轉折期間玩家一直在操控，只把輔助圖層收起 |
 | 7 | HUD 漸進 | 雷射、聲納、張力表、漂移表只在對應轉折打開 |
 | 8 | 收尾 | 報告卡（照片、讀數、獎章、角色評語）；C1-4 再接 K1 伏筆（K1-H01、複寫聯、港口電信斷線）與章末卡 |
+
+## 審查後修正（R2 第二輪）
+
+- **開場後不再上鎖**：世界暫停延續到切回機載畫面之後，直到推進器確實解鎖（最多 6 秒）。切鏡是頁面最重的一刻，
+  卡頓超過心跳保護時伺服器失聯保護仍會上鎖；鎖定封包握手在暫停中完成，玩家拿到的一定是已解鎖的載具。
+  失聯保護與所有時間常數未動。smoke 斷言交接後 3 秒仍未上鎖，之後的上鎖只能落在 smoke 自己截圖造成的卡頓內。
+- **讀數來自場景**：`simulator/viewer/pile_growth.js` 是樁上附著生物的唯一配置來源（場景照它擺放、雷射照它讀厚度），
+  每根樁、每個深度不同。雷射比例尺在交付項的最遠站距內都能讀。`tests/test_pile_growth.mjs` 在讀數全相同時失敗。
+- **報告照片**：在交付當下載具的位置與燈光，轉向樁軸、收窄視角拍一張乾淨畫面（不含目標線框）；縮圖放大為一列三張。
+- **章末卡底圖**：現場渲染 A 列樁的乾淨畫面（隱藏輔助圖層，同冷開場的做法），不再用含線框的舊底圖。
+- **K1 複寫聯**：改為填好的岸台收件單（件名、地點、附件數、送出時間、備註），正聯與底聯；不再出現「第二聯」字樣。

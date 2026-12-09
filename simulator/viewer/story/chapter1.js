@@ -20,13 +20,22 @@ import {showTitleCard} from '../brand/chapter_card.js';
 import {careerChapterCardData} from '../brand/chapters.js';
 import {installVoice} from '../audio/voice.js';
 import {getLanguage} from '../i18n/index.js';
+import {growthAtPoint} from '../pile_growth.js';
 
 const MISSION_SET = new Set(CHAPTER1_MISSIONS);
 const CLOCK_STEP_MAX_S = 1.0;
 const CUT_SETTLE_S = 0.6;
+const ARM_WAIT_S = 6;
 const STAMP_S = 2.6;
 const THUMB_W = 320;
 const THUMB_H = 180;
+const THUMB_HALF_M = 1.1;             // half-width framed round a pile (0.6 m radius plus growth and margin)
+const THUMB_FOV_MIN = 24;
+const PLATE_W = 800;
+const PLATE_H = 900;
+// NED: just off the A row's outer face by the first bent, looking up the row (the sign-off water shows about 5 m).
+const PLATE_EYE = [18.5, -12, 3.5];
+const PLATE_LOOK = [31, -9.5, 6];
 // Twist thresholds (presentation reads of the server state; the physics lives in qysim/chapter1.py).
 const MURK_VIS_M = 2.2;              // C1-1: inside the near-bed layer the pile only shows up close
 const SNAG_TENSION_N = 120;          // C1-4: a hooked or hard-loaded tether starts the twist
@@ -120,6 +129,8 @@ export function installChapter1({
   let worldHeld = false;
   let deckDone = false;
   let worldReleased = false;
+  let workSince = null;
+  let wasLocked = false;
   let lastFrameAt = null;
   let queue = [];
   let speaking = null;
@@ -143,7 +154,7 @@ export function installChapter1({
   const shots = new Map();
   const seenDone = new Set();
   const log = [];
-  const report = {beats: [], lines: log, hints: [], twist: [], missionId, outcome: null, card: null};
+  const report = {beats: [], lines: log, hints: [], twist: [], relocks: [], missionId, outcome: null, card: null};
 
   window.__chapter1 = {
     controls: () => ({
@@ -382,23 +393,81 @@ export function installChapter1({
     }
     stage.stamp.classList.toggle('visible', clock < stampedUntil && !CLOSING_BEATS.includes(view?.beat));
   }
-  // Report thumbnails: the frame the deliverable was accepted on, scaled down at once (the buffer is not kept).
-  function snapshot() {
-    if (!renderer || !scene || !camera) return null;
-    renderer.render(scene, camera);
+  // Clean renders for the report thumbnails and the chapter-card plate: the aids the cutscenes hide (objective
+  // wireframes, guide line, current arrow, tether rings and contact dots) stay hidden for this one render.
+  function renderClean(eye) {
+    if (!renderer || !scene || !eye) return null;
+    const shown = hidden.filter(function visible(object) {
+      return object?.visible;
+    });
+    for (const object of shown) object.visible = false;
+    plain?.();
+    renderer.render(scene, eye);
+    for (const object of shown) object.visible = true;
     return renderer.domElement;
   }
+  // Report thumbnail: from where the vehicle stood when the deliverable was accepted (the measuring or photo
+  // distance), with its lamps as they were, turned onto the item's point and narrowed so the pile fills the frame.
+  function photoEye(item) {
+    if (!camera) return null;
+    const eye = camera.clone();
+    const point = Array.isArray(item.point) ? item.point.map(Number) : null;
+    if (!point || point.some(Number.isNaN)) return eye;
+    // On a pile, frame the pile itself (the contract point may sit a little off its axis).
+    const pile = growthAtPoint(world?.obstacles, point);
+    const [north, east] = pile ? pile.axis : point;
+    const target = [-east, -point[2], north];
+    const gap = Math.hypot(eye.position.x - target[0], eye.position.y - target[1], eye.position.z - target[2]);
+    eye.lookAt(target[0], target[1], target[2]);
+    if (eye.isPerspectiveCamera && gap > 0.2) {
+      eye.fov = Math.min(camera.fov, Math.max(THUMB_FOV_MIN, 2 * Math.atan(THUMB_HALF_M / gap) * 180 / Math.PI));
+      eye.aspect = THUMB_W / THUMB_H;
+      eye.updateProjectionMatrix();
+    }
+    eye.updateMatrixWorld(true);
+    return eye;
+  }
   function capture(item) {
-    const canvas = snapshot();
+    // A still is metered on its own subject: the underwater pipeline's exposure loop snaps for this frame instead of
+    // easing in from the live view (no pipeline on the performance tier).
+    const exposure = renderer?.userData?.underwaterPipeline?.exposurePass;
+    if (exposure) exposure.reset = true;
+    const canvas = renderClean(photoEye(item));
     if (!canvas) return;
     try {
       const thumb = document.createElement('canvas');
       thumb.width = THUMB_W;
       thumb.height = THUMB_H;
-      thumb.getContext('2d').drawImage(canvas, 0, 0, THUMB_W, THUMB_H);
+      const sh = Math.min(canvas.height, canvas.width * THUMB_H / THUMB_W);
+      const sw = sh * THUMB_W / THUMB_H;
+      thumb.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0,
+        THUMB_W, THUMB_H);
       shots.set(item.id, thumb.toDataURL('image/jpeg', 0.8));
     } catch {
       shots.delete(item.id);
+    }
+  }
+  // Chapter-card plate: the A row from outside the jetty, rendered clean instead of the stock plate (which shows the
+  // objective wireframes). Portrait crop for the card's photo half.
+  function chapterPlate() {
+    if (!camera) return null;
+    const eye = camera.clone();
+    eye.position.set(-PLATE_EYE[1], -PLATE_EYE[2], PLATE_EYE[0]);
+    eye.lookAt(-PLATE_LOOK[1], -PLATE_LOOK[2], PLATE_LOOK[0]);
+    eye.updateMatrixWorld(true);
+    const canvas = renderClean(eye);
+    if (!canvas) return null;
+    try {
+      const plate = document.createElement('canvas');
+      plate.width = PLATE_W;
+      plate.height = PLATE_H;
+      const sw = Math.min(canvas.width, canvas.height * PLATE_W / PLATE_H);
+      const sh = sw * PLATE_H / PLATE_W;
+      plate.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0,
+        PLATE_W, PLATE_H);
+      return plate.toDataURL('image/jpeg', 0.85);
+    } catch {
+      return null;
     }
   }
   function renderMeter() {
@@ -423,6 +492,15 @@ export function installChapter1({
     if (stage) return;
     stage = createBeatStage('chapter1', STRINGS.locations[missionId], STRINGS.stamp.photo);
     stage.body.classList.add('chapter1');
+  }
+  // A lock after the hand-over (link failsafe or the lock key) is logged for the smoke checks, with the page clock.
+  function noteRelock(s) {
+    const locked = !!s?.locked;
+    if (handedOver && locked && !wasLocked) {
+      report.relocks.push({beat: view?.beat || '', at: Math.round(clock * 10) / 10, wall: Math.round(performance.now()),
+        latched: !!s.input_latched});
+    }
+    wasLocked = locked;
   }
   function midJob(s) {
     const rc = input?.rc;
@@ -478,8 +556,15 @@ export function installChapter1({
   }
   // The opening is told before the dive starts: the world waits (paused) through the black and the establishing shot,
   // so the vehicle is handed over where the shot showed it rather than wherever the current carried it meanwhile.
+  // The world stays paused through the opening and the cut to the onboard camera, and on into the first work frames
+  // until the vehicle is armed again. The cut is the page's heaviest moment (first onboard render, shader compiles):
+  // if it stalls longer than the input heartbeat covers, the server's link failsafe locks the vehicle. midJob's
+  // locked-packet handshake re-arms it while the world is still held, so the pilot is never handed a locked vehicle.
+  // The failsafe and its timings are untouched. ARM_WAIT_S bounds the wait if the vehicle never reports armed.
   function holdWorld(beat) {
-    const opening = ['black', 'establish'].includes(beat);
+    if (beat === 'work' && workSince === null) workSince = clock;
+    const arming = beat === 'work' && !handedOver && clock - workSince < ARM_WAIT_S;
+    const opening = ['black', 'establish', 'handover'].includes(beat) || arming;
     if (readOnly || !send || opening === worldHeld) return;
     if (opening && worldReleased) return;
     worldHeld = opening;
@@ -533,7 +618,9 @@ export function installChapter1({
     }
     if (beat === 'chapter') {
       paperEl?.classList.remove('visible');
+      const image = chapterPlate();
       const data = careerChapterCardData('ch1', {title: STRINGS.cards.ch1End});
+      if (image) data.image = image;
       chapterCard = showTitleCard(data, {duration: TIMING.chapter * 1000});
     }
     if (beat === 'done') finish();
@@ -606,19 +693,30 @@ export function installChapter1({
   function skipClosing() {
     if (view && CLOSING_BEATS.includes(view.beat)) apply(director.skip(clock));
   }
-  function sheet(title, time) {
+  // One carbon set of the shore-desk receipt: header, then label/value rows the crew filled in.
+  function sheet(part, note, time) {
     const node = element('div', 'chapter1-sheet');
-    node.append(element('b', '', title), element('p', '', pendingReport?.contract?.title || ''),
-      element('p', '', STRINGS.locations[missionId][0]), element('p', '', time));
+    const head = element('div', 'chapter1-sheet-head');
+    head.append(element('b', '', STRINGS.paper.title), element('span', '', part));
+    const rows = element('dl', 'chapter1-sheet-rows');
+    const counts = {photos: report.card?.photos ?? 0, readings: report.card?.readings ?? 0};
+    const files = STRINGS.paper.filesValue.replace(/\{(\w+)\}/g, function fill(match, key) {
+      return key in counts ? String(counts[key]) : match;
+    });
+    const fields = [[STRINGS.paper.job, pendingReport?.contract?.title || ''],
+      [STRINGS.paper.site, STRINGS.locations[missionId][0]], [STRINGS.paper.files, files],
+      [STRINGS.paper.sent, time], [STRINGS.paper.note, note]];
+    for (const [label, value] of fields) rows.append(element('dt', '', label), element('dd', '', value));
+    node.append(head, rows);
     return node;
   }
   function showPaper() {
     const paper = element('div', 'chapter1-paper');
     const sheets = element('div', 'chapter1-sheets');
     const time = new Date().toTimeString().slice(0, 5);
-    const copy = sheet(STRINGS.paper.copy, time);
+    const copy = sheet(STRINGS.paper.copy, STRINGS.paper.noteCopy, time);
     copy.append(element('div', 'chapter1-ink', STRINGS.paper.stamp));
-    sheets.append(sheet(STRINGS.paper.receipt, time), copy);
+    sheets.append(sheet(STRINGS.paper.receipt, STRINGS.paper.noteOriginal, time), copy);
     paper.append(sheets, element('div', 'chapter1-link', STRINGS.paper.line),
       element('div', 'chapter1-desk', STRINGS.paper.window));
     paper.dataset.shot = '0';
@@ -654,6 +752,7 @@ export function installChapter1({
     else if (getWorld) world = getWorld() || world;
     state = s;
     if (view && !view.ended && view.beat !== 'waiting') midJob(s);
+    noteRelock(s);
   }
   function shot() {
     if (!camera || !rovG) return;

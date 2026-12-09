@@ -397,6 +397,7 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
         kind: item.def.kind,
         label: item.def.label,
         point: item.def.point || null,
+        standoff: item.def.standoff || null,
         required: required(item),
         done: item.done,
         progress: item.progress,

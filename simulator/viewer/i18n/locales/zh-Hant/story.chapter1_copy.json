@@ -46,8 +46,17 @@
     "none": "中止"
   },
   "paper": {
-    "receipt": "收件單 · 第一聯",
-    "copy": "第二聯 · 複寫",
+    "title": "岸台收件單",
+    "receipt": "正聯",
+    "copy": "底聯 · 複寫",
+    "job": "件名",
+    "site": "地點",
+    "files": "附件",
+    "filesValue": "照片 {photos} 張 · 量測 {readings} 筆",
+    "sent": "送出",
+    "note": "備註",
+    "noteOriginal": "電傳未送達",
+    "noteCopy": "港口斷線 · 底聯人工送件",
     "line": "港口電信 · 連線中斷",
     "window": "夜班收件",
     "stamp": "收"

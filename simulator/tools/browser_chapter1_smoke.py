@@ -42,18 +42,22 @@ PROP_HUB = [14.4, 0.0, 5.56]
 # qysim/chapter1.py PILE_A3_CENTER (C1-4 snag pile).
 SNAG_PILE = [31.0, -10.0]
 TICK_MS = 120
+# A laser reading is taken this far inside the near stand-off limit.
+MEASURE_IN_M = 0.9
 MISSION_LIMIT_S = 900
 STATE = '''() => {
   const S = window.__viewer?.S; const c = window.__chapter1?.debug?.(); const career = window.__career;
   const snap = career?.snapshot?.(); const report = window.__chapter1?.report;
   return {beat: c?.beat || null, twist: c?.twist || null, hint: c?.hint || null, paper: c?.paper ?? null,
     lines: c?.lines || [], pos: S?.pos || null, locked: !!S?.locked,
+    lamps: [S?.rc?.right_switch ?? null, S?.power?.lights_on ?? null],
     tether: S?.tether ? [Math.round(S.tether.length), Math.round(S.tether.tension_rov), S.tether.snagged_on] : null,
     heading: S?.euler?.[2] ?? null, vel: S?.vel || [0, 0, 0],
     settled: !!career?.settled, complete: !!snap?.complete, procedure: S?.procedure?.active ? S.procedure : null,
     penalties: (snap?.penalties || []).map(p => p.kind + ':' + p.points),
     items: (snap?.items || []).map(i => ({id: i.id, kind: i.kind, done: i.done, required: i.required})),
-    report: report ? {card: report.card, outcome: report.outcome, done: !!report.done, beats: report.beats} : null,
+    report: report ? {card: report.card, outcome: report.outcome, done: !!report.done, beats: report.beats,
+      relocks: report.relocks || []} : null,
     results: !!document.querySelector('#resultsScreen:not([hidden])')};
 }'''
 
@@ -85,6 +89,14 @@ def seed(page):
                          'localStorage.setItem("rov.coldOpen.v1", JSON.stringify({seen: true, enabled: true}));')
 
 
+# Page-clock windows (ms) of the smoke's own screenshots. A soft-GL screenshot can stall the page past the input
+# heartbeat, so the link failsafe may lock the vehicle then; that lock is the smoke's, not the game's.
+STALLS = []
+STALL_GRACE_MS = 4000
+# The post-opening frame is taken this long after the work beat starts; no relock is allowed before it.
+POST_OPENING_S = 3
+
+
 def capture(page, path, frames, label):
     # A soft-GL screenshot stalls the page for seconds; the dive is paused meanwhile so the stall neither drifts the
     # vehicle nor trips the link failsafe (a real page keeps sending RC).
@@ -93,10 +105,12 @@ def capture(page, path, frames, label):
     if not held:
         page.evaluate('() => window.__viewer.send({type: "pause", value: true})')
         page.wait_for_function('() => window.__viewer?.S?.paused', timeout=timeout(10000))
+    began = page.evaluate('() => performance.now()')
     skip_render(page, False)
     page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     page.screenshot(path=str(path), type='jpeg', quality=80)
     skip_render(page)
+    STALLS.append((began, page.evaluate('() => performance.now()')))
     if not held:
         page.evaluate('() => window.__viewer.send({type: "pause", value: false})')
         page.wait_for_function('() => !window.__viewer?.S?.paused', timeout=timeout(10000))
@@ -207,12 +221,15 @@ class Pilot:
         return [north, east, s['pos'][2] if level else goal['point'][2]]
 
     def spot_for(self, goal, s):
-        """Station for a standoff item: on the side the vehicle came from, at the middle of the standoff."""
+        """Station for a standoff item, on the side the vehicle came from: the middle of the standoff, or for a
+        laser measurement close in (as a pilot reads growth thickness), where the lamps show the growth."""
         standoff = goal.get('standoff') or ([1.0, 1.0] if goal['kind'] == 'inspect' else None)
         if not standoff or goal['kind'] not in ('photo', 'measure', 'inspect'):
             return goal['point'], None
         if self.spots.get(goal['id']) is None:
             stop = (standoff[0] + standoff[1]) / 2
+            if goal['kind'] == 'measure':
+                stop = min(stop, standoff[0] + MEASURE_IN_M)
             n, e = s['pos'][0] - goal['point'][0], s['pos'][1] - goal['point'][1]
             length = math.hypot(n, e) or 1.0
             self.spots[goal['id']] = [goal['point'][0] + stop * n / length, goal['point'][1] + stop * e / length,
@@ -316,6 +333,14 @@ def frame_beat(page, s, seen, shots, frames, pilot):
         if beat in ('establish', 'report', 'chapter'):
             page.wait_for_timeout(600 if beat == 'establish' else 1500)
             capture(page, shots / f'{len(frames):02}-{beat}.jpg', frames, beat)
+    # The moment the pilot gets the vehicle: armed, no unlock prompt.
+    if beat == 'work' and 'post-opening' not in seen:
+        began = seen_at.setdefault('work', time.monotonic())
+        if time.monotonic() - began >= POST_OPENING_S:
+            seen.add('post-opening')
+            assert not s['locked'] and s['hint'] != 'unlock', f'relocked after the opening: {s}'
+            seen_at['post-opening'] = page.evaluate('() => performance.now()')
+            capture(page, shots / f'{len(frames):02}-post-opening.jpg', frames, 'post-opening')
     # The twist is shown where it bites: on station (framed) or, failing that, after a while in it.
     if beat == 'twist' and 'twist-frame' not in seen:
         began = seen_at.setdefault('twist', time.monotonic())
@@ -336,6 +361,7 @@ def fly(page, mission, shots, frames):
     skip_render(page)
     seen = set()
     seen_at.clear()
+    STALLS.clear()
     wait_state(page, lambda st: st['beat'] not in (None, 'waiting'), timeout(120000) / 1000, 'opening never started')
     pilot = None
     start = time.monotonic()
@@ -356,7 +382,7 @@ def fly(page, mission, shots, frames):
             done = sum(1 for item in s['items'] if item['done'])
             where = [round(v, 1) for v in s['pos']]
             print(f"  {noted - start:4.0f}s {s['beat']} {s['hint']} pos {where} tether {s['tether']} "
-                  f"done {done}/{len(s['items'])} penalties {len(s['penalties'])}", flush=True)
+                  f"done {done}/{len(s['items'])} penalties {len(s['penalties'])} lamps {s['lamps']}", flush=True)
         page.wait_for_timeout(TICK_MS)
     raise AssertionError(f'{mission}: no settle in time; last {s}')
 
@@ -377,6 +403,20 @@ def check(mission, s, seen):
         expected |= {'paper', 'chapter'}
     directed = {entry['beat'] for entry in s['report']['beats']}
     assert expected <= directed, f'{mission}: missing beats {expected - directed}; seen {seen}'
+    check_relocks(mission, s['report']['relocks'])
+
+
+def check_relocks(mission, relocks):
+    """No lock after the hand-over: none before the post-opening frame, later ones only inside a screenshot stall."""
+    opened = seen_at.get('post-opening')
+    assert opened is not None, f'{mission}: no post-opening frame'
+    early = [entry for entry in relocks if entry['wall'] < opened]
+    assert not early, f'{mission}: relocked right after the opening: {early}'
+    late = [entry for entry in relocks if not any(start <= entry['wall'] <= end + STALL_GRACE_MS
+                                                 for start, end in STALLS)]
+    assert not late, f'{mission}: relocked outside a screenshot stall: {late}; stalls {STALLS}'
+    if relocks:
+        print(f'  {mission}: {len(relocks)} lock(s) inside screenshot stalls', flush=True)
 
 
 def run_mission(page, mission, args):

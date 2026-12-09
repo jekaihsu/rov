@@ -4,6 +4,7 @@
 // growth. Dive wires setMeasureResult from reading(); this module never writes physics.
 
 import { localize } from '../i18n/core.js';
+import { growthAtPoint } from '../pile_growth.js';
 
 const STRINGS = localize('career.laser_scaler', {
   title: '雷射比例尺',
@@ -57,7 +58,9 @@ function activeMeasure(snapshot, state) {
   for (const item of snapshot.items) {
     if (item.kind !== 'measure' || item.done || !item.point) continue;
     const gap = distance(pos, item.point);
-    if (gap > NEAR_M || gap >= bestGap) continue;
+    // The scale reads wherever the measurement is accepted: out to the item's far stand-off.
+    const reach = Math.max(NEAR_M, Number(item.standoff?.[1]) || 0);
+    if (gap > reach || gap >= bestGap) continue;
     best = item;
     bestGap = gap;
   }
@@ -164,7 +167,8 @@ export function installLaserScaler({ getState, getWorld, getCamMode, owned = [],
     root.hidden = false;
     const pos = vector(live.pos);
     const gap = pos && item.point ? distance(pos, item.point) : 1;
-    const truthField = item.truth_cm ?? item.readingTruthCm;
+    const scene = growthAtPoint(getWorld?.()?.obstacles, item.point);
+    const truthField = item.truth_cm ?? item.readingTruthCm ?? scene?.thickness_cm;
     if (Number.isFinite(Number(truthField))) {
       const cm = Number(truthField);
       const width = Math.max(160, root.clientWidth || window.innerWidth || 800);

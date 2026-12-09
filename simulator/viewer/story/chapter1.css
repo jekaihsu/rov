@@ -20,7 +20,7 @@ body.chapter1 .sonar-panel { right: 6vw; bottom: 30vh; }
 .chapter1-report header small { font-size: 12px; letter-spacing: .2em; color: var(--text-dim, #a9bcc4); }
 .chapter1-report h3 { margin: 0 0 6px; font-size: 11px; font-weight: 500; letter-spacing: .22em;
   color: var(--accent, #4fd1e0); }
-.chapter1-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.chapter1-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
 .chapter1-photos figure { margin: 0; display: grid; gap: 4px; }
 .chapter1-photos img, .chapter1-photos i { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block;
   background: rgba(234, 244, 247, .06); border: 1px solid rgba(234, 244, 247, .18); }
@@ -55,18 +55,23 @@ body.chapter1 .sonar-panel { right: 6vw; bottom: 30vh; }
 .chapter1-paper { position: absolute; inset: 0 0 24vh; display: grid; place-items: center; opacity: 0;
   transition: opacity .6s ease-out; }
 .chapter1-paper.visible { opacity: 1; }
-.chapter1-sheets { position: relative; width: min(520px, 56vw); aspect-ratio: 4 / 3; }
+.chapter1-sheets { position: relative; width: min(640px, 60vw); aspect-ratio: 4 / 3; }
 /* The carbon copies sit above the subtitle line and under it in the layer order (chapter1.js), so the radio stays
    readable over the paper beats. */
-.chapter1-sheet { position: absolute; inset: 0; padding: 26px 28px; background: #ece6d6; color: #2a3a52;
-  font: 15px/1.7 "Noto Serif TC", serif; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); transition: transform 1.4s ease; }
+.chapter1-sheet { position: absolute; inset: 0; padding: 30px 36px; background: #ece6d6; color: #2a3a52;
+  font: 18px/1.6 "Noto Serif TC", serif; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); transition: transform 1.4s ease; }
 .chapter1-sheet + .chapter1-sheet { background: #d8dbe7; color: #2b3f7a;
   transform: rotate(-3deg) translate(-18px, 10px); }
 .chapter1-paper[data-shot="0"] .chapter1-sheet + .chapter1-sheet { transform: rotate(-1deg) translate(-4px, 3px); }
-.chapter1-sheet b { display: block; font-size: 13px; letter-spacing: .3em; margin-bottom: 14px; }
-.chapter1-sheet p { margin: 0; border-bottom: 1px solid rgba(42, 58, 82, .2); }
-.chapter1-ink { position: absolute; right: 26px; bottom: 30px; width: 70px; height: 70px; border-radius: 50%;
-  border: 3px solid #2848a8; color: #2848a8; display: grid; place-items: center; font-size: 20px; font-weight: 700;
+.chapter1-sheet-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 10px;
+  margin-bottom: 14px; border-bottom: 2px solid currentColor; }
+.chapter1-sheet-head b { font-size: 24px; letter-spacing: .24em; }
+.chapter1-sheet-head span { font-size: 16px; letter-spacing: .12em; }
+.chapter1-sheet-rows { display: grid; grid-template-columns: max-content 1fr; gap: 0 18px; margin: 0; }
+.chapter1-sheet-rows dt { font-size: 15px; letter-spacing: .2em; opacity: .7; padding: 8px 0; }
+.chapter1-sheet-rows dd { margin: 0; padding: 8px 0; border-bottom: 1px solid rgba(42, 58, 82, .25); }
+.chapter1-ink { position: absolute; right: 34px; bottom: 34px; width: 86px; height: 86px; border-radius: 50%;
+  border: 3px solid #2848a8; color: #2848a8; display: grid; place-items: center; font-size: 26px; font-weight: 700;
   transform: rotate(-12deg) scale(1.4); opacity: 0; transition: opacity .2s, transform .25s ease-in; }
 .chapter1-paper[data-shot="2"] .chapter1-ink { opacity: .85; transform: rotate(-12deg); }
 .chapter1-link { position: absolute; left: 50%; top: 4vh; transform: translateX(-50%); padding: 6px 16px;

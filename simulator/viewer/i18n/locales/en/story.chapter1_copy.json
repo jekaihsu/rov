@@ -46,8 +46,17 @@
     "none": "Aborted"
   },
   "paper": {
-    "receipt": "Receipt · original",
-    "copy": "Carbon copy",
+    "title": "Shore desk receipt",
+    "receipt": "Original",
+    "copy": "Bottom copy · carbon",
+    "job": "Job",
+    "site": "Site",
+    "files": "Attached",
+    "filesValue": "{photos} photos · {readings} readings",
+    "sent": "Sent",
+    "note": "Note",
+    "noteOriginal": "Wire copy not received",
+    "noteCopy": "Port line down · copy carried by hand",
     "line": "Port telecom · link down",
     "window": "Night desk",
     "stamp": "REC’D"

@@ -46,8 +46,17 @@
     "none": "中止"
   },
   "paper": {
-    "receipt": "受領票・正",
+    "title": "陸上局 受領票",
+    "receipt": "正",
     "copy": "控え・複写",
+    "job": "件名",
+    "site": "場所",
+    "files": "添付",
+    "filesValue": "写真 {photos} 枚・測定 {readings} 件",
+    "sent": "送信",
+    "note": "備考",
+    "noteOriginal": "電送 未着",
+    "noteCopy": "回線断・控えを手渡し",
     "line": "港湾通信・回線断",
     "window": "夜勤受付",
     "stamp": "受"
