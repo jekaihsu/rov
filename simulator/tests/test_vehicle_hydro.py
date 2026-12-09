@@ -193,3 +193,19 @@ class VehicleHydroTests(unittest.TestCase):
         self.assertLess(errors.max(), .0685)
         self.assertLess(np.sqrt(np.mean(errors ** 2)), .0335)
         self.assertLess(errors[-1], .01)
+
+    def test_released_assist_does_not_creep(self):
+        from qysim.controller import FlightController
+
+        for assist in (1, 2):
+            vehicle = Vehicle()
+            vehicle.s.pos[2] = 20
+            controller = FlightController(vehicle)
+            for tick in range(3000):
+                pilot = {"surge": 1 if tick < 1500 else 0}
+                motors = controller.update(.01, pilot, "A", False, False, assist=assist, profile="sport")
+                vehicle.step(.01, motors)
+            # Before the release anti-windup the cruise integral held 0.085 m/s indefinitely.
+            self.assertLess(abs(vehicle.world_velocity()[0]), .01)
+            if assist == 2:
+                self.assertTrue(controller.assist_state()["holding"])

@@ -132,7 +132,8 @@ class FlightController:
         integration_error = error if self.position_hold is not None else np.where(settling, error, 0.0)
         if not active:
             # Anti-windup on release: the integral learned the cruise force deficit. Let it unwind
-            # (never grow) outside the settling band, so it cannot hold the vehicle at a creep speed.
+            # (never grow) outside the settling band, so it cannot hold the vehicle at a creep speed
+            # short of the position hold (assist 2 engages only below 0.05 m/s).
             unwind = (~settling) & (error * old_integral < 0.0)
             integration_error = np.where(unwind, error, integration_error)
         self.velocity_integral = np.clip(old_integral + integration_error * dt,
