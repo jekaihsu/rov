@@ -68,6 +68,8 @@
         "radius_range": {"$ref": "#/$defs/range"},
         "depth_range": {"$ref": "#/$defs/range"},
         "sectors": {"type": "integer", "minimum": 4, "maximum": 48},
+        "arc": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 360}, "minItems": 2, "maxItems": 2,
+                "description": "lap only: compass bearings [from, to] (clockwise) of the arc that counts; default the full circle"},
         "hold_s": {"type": "number", "minimum": 0},
         "standoff": {"$ref": "#/$defs/range"},
         "condition": {"$ref": "#/$defs/condition"},

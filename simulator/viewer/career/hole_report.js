@@ -38,6 +38,7 @@ function ensureStyle() {
       border:0;font:inherit;cursor:pointer}
     .hole-report button:focus-visible{outline:2px solid #4fd1e0}
     .hole-report[hidden]{display:none}
+    .hole-report .hr-message{margin:8px 0 0;color:#ffcf8a;min-height:1em}
   `;
   document.head.append(style);
 }
@@ -63,7 +64,7 @@ export function createHoleReport({ onSubmit } = {}) {
     option.textContent = `${hour} ${STRINGS.clockUnit}`;
     clock.append(option);
   }
-  clock.value = '6';
+  clock.value = '12';
   clockRow.append(clockLabel, clock);
   const depthRow = element('div', 'hr-row');
   const depthLabel = element('label', '', STRINGS.depth);
@@ -74,27 +75,39 @@ export function createHoleReport({ onSubmit } = {}) {
   depth.min = '0';
   depth.max = '30';
   depth.step = '0.5';
-  depth.value = '7';
+  depth.value = '';
   const depthUnit = element('span', '', STRINGS.depthUnit);
   depthRow.append(depthLabel, depth, depthUnit);
   const submit = element('button', '', STRINGS.submit);
   submit.type = 'button';
   let activeId = null;
+  let shownId = null;
+  const message = element('p', 'hr-message');
+  message.setAttribute('role', 'status');
   submit.addEventListener('click', function send() {
-    if (!activeId || !onSubmit) return;
+    if (!activeId || !onSubmit || depth.value === '') return;
     onSubmit(activeId, { clock: Number(clock.value), depth: Number(depth.value) });
   });
-  root.append(title, hint, clockRow, depthRow, submit);
+  root.append(title, hint, clockRow, depthRow, submit, message);
 
   function show(item) {
     activeId = item?.id || null;
     root.hidden = !activeId;
-    if (item?.truth?.clock) clock.value = String(Math.round(Number(item.truth.clock)) || 6);
-    if (item?.truth?.depth != null) depth.value = String(Number(item.truth.depth));
+    // Never pre-fill the answer: the pilot reads the clock bearing and depth off the instruments.
+    if (activeId !== shownId) {
+      clock.value = '12';
+      depth.value = '';
+      message.textContent = '';
+    }
+    shownId = activeId;
   }
   function hide() {
     activeId = null;
+    shownId = null;
     root.hidden = true;
   }
-  return { root, show, hide };
+  function status(text) {
+    message.textContent = text || '';
+  }
+  return { root, show, hide, status };
 }

@@ -59,6 +59,12 @@ export function installChapter2Radio(cues = []) {
   let until = 0;
 
   function show(cue) {
+    // A directed chapter stage owns the single radio line on screen; it takes the cue when it cancels this.
+    const routed = new CustomEvent('rov-radio-cue', {cancelable: true, detail: {...cue}});
+    if (!document.dispatchEvent(routed)) {
+      root.hidden = true;
+      return;
+    }
     speaker.textContent = cue.speaker || STRINGS.fallbackSpeaker;
     text.textContent = cue.text || '';
     root.dataset.urgent = String(!!cue.urgent);

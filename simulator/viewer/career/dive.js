@@ -273,8 +273,20 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     else if (result.summary.pay.outcome === 'complete') careerRadio.play('done');
     else if (result.summary.pay.outcome === 'partial') careerRadio.play('partial');
     const outcome = careerOutcome(result.summary, snapshot, chapterOutcome, examValid);
-    if (!chapterOutcome) showResult?.(outcome);
+    if (!chapterOutcome) presentResult(outcome);
     return outcome;
+  }
+  // A directed story layer (story/chapter2.js) may cancel this event to play its own wrap-up first; it then
+  // calls detail.show() to open the results screen.
+  function presentResult(outcome) {
+    const show = function showNow() {
+      showResult?.(outcome);
+    };
+    const event = new CustomEvent('rov-career-result', {
+      cancelable: true,
+      detail: {contract: contract.id, outcome, show},
+    });
+    if (document.dispatchEvent(event)) show();
   }
   function chapterSnapshot(outcome) {
     const lost = Math.max(0, 100 - (Number(outcome.score) || 0));
@@ -353,6 +365,7 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     if (!tracker || settled) return null;
     const result = tracker.report(id, values);
     feedback = result.message;
+    holeReport.status(result.ok ? '' : result.message);
     if (result.ok) {
       holeReport.hide();
       careerRadio.play(id);

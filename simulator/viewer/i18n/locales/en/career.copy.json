@@ -267,8 +267,8 @@
     "c2_net_inspection": {
       "title": "Net inspection",
       "clientName": "Qingwan Pens / Weng Ci",
-      "summary": "Work order YX-AQ-001: circle the outside of the net, photograph two holes and report each by clock bearing and depth. Keep the lamps low.",
-      "brief": "Client: Qingwan Pens / Weng Ci. Site: Zhefan Bay, pen 3. Vehicle: YX Model R, lamps dimmed. You start on the damaged side: photograph both holes and report clock bearing and depth, then circle the outside of the net once (scored on coverage) and recover on the same side. Conditions: 0.3–0.8 kn current; medium visibility; dense stock. Note: on the east, downstream face the current bellies the net out; give it room before you go round. Keep the thrusters off the net and the lamps low.",
+      "summary": "Work order YX-AQ-001: photograph two holes, report each by clock bearing and depth, then run the downstream half of the net from outside. Keep the lamps low.",
+      "brief": "Client: Qingwan Pens / Weng Ci. Site: Zhefan Bay, pen 3. Vehicle: YX Model R, lamps dimmed. You start on the damaged side: photograph both holes and report clock bearing and depth, then run the downstream half of the net from outside, south round the east face to the north (scored on coverage), and come back the same way to recover. The tender is on the south side and the current sets east, so on the upstream (west) face the tether would be pressed onto the net: that half is left out of this dive and noted as not inspected. Conditions: 0.3–0.8 kn current; medium visibility; dense stock. Note: on the east, downstream face the current bellies the net out; give it room before you go round. Keep the thrusters off the net and the lamps low.",
       "radio": {
         "speaker": "Weng Ci",
         "start": "Pen deck, Weng. Pen three, routine net. Lamps low or the fish go wild.",
@@ -280,7 +280,7 @@
         "hole_upper_report": "Report upper hole bearing and depth",
         "hole_lower": "Hole · about 13 m deep",
         "hole_lower_report": "Report lower hole bearing and depth",
-        "lap": "Circle the outside of the net (about 4–14 m)",
+        "lap": "Downstream half of the net, outside (south → east → north, about 4–14 m)",
         "recover": "Recover at the launch point"
       }
     },

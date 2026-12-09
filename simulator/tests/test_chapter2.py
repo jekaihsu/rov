@@ -53,12 +53,14 @@ def sticks(sim, seconds, surge=0.0, until=None):
 
 class Chapter2SiteTests(unittest.TestCase):
     def test_variants_are_registered(self):
-        for key in ("aquaculture_pen_slack", "aquaculture_pen_inside", "aquaculture_pen_escape"):
+        for key in ("aquaculture_pen_net", "aquaculture_pen_slack", "aquaculture_pen_inside",
+                    "aquaculture_pen_escape"):
             self.assertIn(key, LIBRARY)
             sc = build(key, 1)
             aqua = sc.summary()["aquaculture"]
             self.assertIn("chapter2", aqua)
             self.assertEqual(aqua["chapter2"]["mission"], {
+                "aquaculture_pen_net": "net_inspection",
                 "aquaculture_pen_slack": "net_inspection",
                 "aquaculture_pen_inside": "mort_recovery",
                 "aquaculture_pen_escape": "escape",
@@ -70,6 +72,51 @@ class Chapter2SiteTests(unittest.TestCase):
         self.assertAlmostEqual(c2.clock_on_pen([24.0, 18.0, 7.0]), 3.0, delta=0.2)
         self.assertFalse(c2.in_billow_zone([6.0, 0.0, 7.0]))  # west / hole side
         self.assertFalse(c2.in_billow_zone([42.0, 0.0, 7.0]))  # north
+
+
+def net_radius(sc, bearing_deg, depth):
+    """Radius where the pen wall (net panels only) sits along one bearing, found by marching outward to it."""
+    nets = [ob for ob in sc.obstacles if ob.kind == "pen_net" and str(ob.name).startswith("pen-net-")]
+    angle = math.radians(bearing_deg)
+    radius = 15.0
+    while radius < 25.0:
+        point = np.array([24.0 + radius * math.cos(angle), radius * math.sin(angle), depth])
+        if min(ob.sdf(point)[0] for ob in nets) <= 0.0:
+            return radius
+        radius += 0.01
+    return radius
+
+
+class Chapter2BillowTests(unittest.TestCase):
+    """C2-1: the C2-1 launch site bows the downstream (east) wall outward; frame, sinker and west wall stay put."""
+
+    def setUp(self):
+        self.net = build("aquaculture_pen_net", 1)
+        self.slack = build("aquaculture_pen_slack", 1)
+
+    def test_lee_wall_bellies_out_at_mid_depth(self):
+        bowed = net_radius(self.net, 90.0, 8.0) - net_radius(self.slack, 90.0, 8.0)
+        self.assertAlmostEqual(bowed, c2.BILLOW_PEAK_M, delta=0.15)
+        self.assertEqual(self.net.summary()["aquaculture"]["chapter2"]["mission"], "net_inspection")
+
+    def test_frame_sinker_and_upstream_wall_do_not_move(self):
+        for bearing, depth in ((90.0, 0.3), (90.0, 15.7), (270.0, 8.0), (0.0, 8.0)):
+            moved = net_radius(self.net, bearing, depth) - net_radius(self.slack, bearing, depth)
+            self.assertLess(abs(moved), 0.25, (bearing, depth, moved))
+        kinds = {ob.kind for ob in self.net.obstacles} - {"pen_net"}
+        self.assertEqual(kinds, {ob.kind for ob in self.slack.obstacles} - {"pen_net"})
+
+    def test_the_usual_lap_radius_is_tight_on_the_lee_face(self):
+        lap = np.array([24.0, 19.6, 8.0])
+        clear_slack = min(ob.sdf(lap)[0] for ob in self.slack.obstacles)
+        clear_net = min(ob.sdf(lap)[0] for ob in self.net.obstacles)
+        self.assertGreater(clear_slack, 1.2)
+        self.assertLess(clear_net, 0.5)
+
+    def test_bowed_net_keeps_its_snag_hold(self):
+        slices = [ob for ob in self.net.obstacles if "-b" in str(ob.name) and ob.kind == "pen_net"]
+        self.assertGreaterEqual(len(slices), c2.BILLOW_SLICES * 10)
+        self.assertTrue(all(ob.snag_hold for ob in slices))
 
 
 class Chapter2NetSnagTests(unittest.TestCase):
@@ -134,6 +181,23 @@ class Chapter2SiltTests(unittest.TestCase):
         self.assertGreater(sim.world.silt_field.emitted, 0.01)
 
 
+    def test_falcon_set_down_by_a_mort_then_take_off_silts_out(self):
+        # The mission vehicle settles its skids beside mort-1 to pick it, then lifts off at full up.
+        sim = Simulator("aquaculture_pen_inside", seed=1, model_id="falcon")
+        sim.rc_physical.rc_lock = 0
+        sim.vehicle.s.pos[:] = [12.6, -2.0, sim.world.seabed_depth - 1.0]
+        sim.vehicle.s.vel[:] = 0
+        sim.rc_physical.left_wave = 1300
+        for _ in range(300):
+            sim.step(0.01)
+        self.assertGreater(sim.vehicle.s.pos[2], sim.world.seabed_depth - 0.8)
+        sim.rc_physical.left_wave = 1950
+        worst = sim.camera_turbidity()["visibility_m"]
+        for _ in range(300):
+            sim.step(0.01)
+            worst = min(worst, sim.camera_turbidity()["visibility_m"])
+        self.assertLess(worst, 2.5)
+
 class Chapter2EscapeTests(unittest.TestCase):
     """C2-3: escape hole metadata and school soft bounds toward the priority tear."""
 
@@ -144,6 +208,27 @@ class Chapter2EscapeTests(unittest.TestCase):
         self.assertEqual(aqua["escape"]["window_s"], c2.ESCAPE_WINDOW_S)
         self.assertIsNotNone(sim.world.escape_hole)
         self.assertAlmostEqual(sim.world.escape_hole[0], aqua["escape"]["truth"]["pos"][0], places=4)
+
+    def test_escape_launch_streams_the_tether_clear_of_the_net(self):
+        import json
+        from pathlib import Path
+        from qysim.aquaculture import CENTER, RADIUS
+        sc = build("aquaculture_pen_escape", 0)
+        # Inside the mooring grid (its south rope runs along north = 0) and off the net.
+        for point in (sc.start_pos, sc.spool_pos):
+            self.assertGreater(point[0], 0.5)
+            self.assertGreater(math.hypot(point[0] - CENTER[0], point[1] - CENTER[1]), RADIUS + 4)
+        # Upstream (west) of the breach: the east-setting current carries the tether along the south face.
+        self.assertLess(sc.spool_pos[1], 0.)
+        contracts = json.loads((Path(__file__).resolve().parents[1] / "viewer/career/contracts.json").read_text())
+        order = next(c for c in contracts["contracts"] if c["id"] == "c2_escape_event")
+        recover = next(d for d in order["deliverables"] if d["id"] == "recover")
+        self.assertLessEqual(math.dist(recover["point"][:2], sc.start_pos[:2]), recover["radius"])
+        sim = Simulator("aquaculture_pen_escape", seed=1)
+        sim.rc_physical.rc_lock = 0
+        for _ in range(3000):
+            sim.step(0.01)
+        self.assertEqual(sim.viewer_state()["tether"]["snags"], [])
 
     def test_schools_are_drawn_toward_the_hole(self):
         sim = Simulator("aquaculture_pen_escape", seed=1)

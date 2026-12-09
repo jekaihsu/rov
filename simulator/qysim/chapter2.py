@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import math
 
-from .aquaculture import CENTER, DEPTH, RADIUS, hole_truth, layout
+from .aquaculture import CENTER, DEPTH, RADIUS, SEGMENTS, hole_truth, layout
+from .world import Box
 
 # Current flows toward east (90°). The lee / downstream face is the east arc; panels there bow out into
 # the fairway when the water pushes through the net (C2-1 turning point).
@@ -24,6 +25,12 @@ BILLOW_DEPTH = (4.0, 14.0)
 LEE_SNAG_START = (36.0, 21.0, 7.0)
 LEE_SNAG_TARGET = (12.0, 21.0, 7.0)
 LEE_SNAG_YAW_DEG = 180.0  # south along the east face
+
+# How far the lee net belly stands out at mid-depth on the downstream face (metres, provisional presentation
+# value like every scenario number; not measured). The panels are sliced by depth and set out along a half-sine
+# so collision, tether snags and the rendered net all follow the same bowed surface.
+BILLOW_PEAK_M = 1.3
+BILLOW_SLICES = 16
 
 # C2-2: morts sit on the net floor. The inside variant drops the seabed to that floor and removes the
 # polygonal floor panels so thruster jets reach the fluff bed (incident_silt pattern). Floor panels
@@ -65,6 +72,55 @@ def in_billow_zone(pos) -> bool:
     return clock >= lo or clock <= hi
 
 
+def billow_weight(angle: float) -> float:
+    """0 at the ends of the lee arc, 1 on the face straight downstream (angle 0 = +N, as aquaculture.point)."""
+    clock = (math.degrees(angle) % 360.0) / 30.0
+    lo, hi = BILLOW_CLOCK
+    if not lo <= clock <= hi:
+        return 0.0
+    return math.sin(math.pi * (clock - lo) / (hi - lo))
+
+
+def billow_offset(angle: float, depth: float) -> float:
+    """Outward set of the net at this bearing and depth: frame and sinker ring stay put, the middle bellies."""
+    z = min(max(float(depth), 0.0), DEPTH)
+    return BILLOW_PEAK_M * billow_weight(angle) * math.sin(math.pi * z / DEPTH)
+
+
+def _billow_panel(panel: Box, index: int) -> list:
+    """Replace one full-height lee wall panel by depth slices set out along the belly."""
+    step = math.tau / SEGMENTS
+    mid = (index + .5) * step
+    if billow_weight(mid) <= 0:
+        return [panel]
+    inner = RADIUS * math.cos(step / 2)
+    height = DEPTH / BILLOW_SLICES
+    slices = []
+    for k in range(BILLOW_SLICES):
+        depth = (k + .5) * height
+        radius = inner + billow_offset(mid, depth)
+        center = (CENTER[0] + radius * math.cos(mid), radius * math.sin(mid), depth)
+        half = (radius * math.tan(step / 2), panel.half[1], height / 2)
+        part = Box(f"{panel.name}-b{k}", center, half, panel.yaw_deg, panel.kind)
+        if getattr(panel, "snag_hold", None):
+            part.snag_hold = panel.snag_hold
+        slices.append(part)
+    return slices
+
+
+def billowed(obstacles: list) -> list:
+    """The same pen with its lee (downstream) wall panels bowed outward by the current (C2-1 turning point)."""
+    out = []
+    for obstacle in obstacles:
+        name = str(getattr(obstacle, "name", ""))
+        parts = name.split("-")
+        if obstacle.kind == "pen_net" and name.startswith("pen-net-") and len(parts) == 4:
+            out.extend(_billow_panel(obstacle, int(parts[2])))
+        else:
+            out.append(obstacle)
+    return out
+
+
 def chapter2_summary(key: str) -> dict:
     """Presentation metadata for the three Chapter 2 variants; empty for unrelated sites."""
     key = str(key)
@@ -79,7 +135,10 @@ def chapter2_summary(key: str) -> dict:
             "center": list(CENTER),
         },
     }
-    if key == "aquaculture_pen_slack":
+    if key == "aquaculture_pen_net":
+        data["mission"] = "net_inspection"
+        data["billow"]["peak_m"] = BILLOW_PEAK_M
+    elif key == "aquaculture_pen_slack":
         data["mission"] = "net_inspection"
         data["lee_snag"] = {
             "start": list(LEE_SNAG_START),

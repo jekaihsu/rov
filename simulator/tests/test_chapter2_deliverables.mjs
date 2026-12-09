@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  clockBearing, clockDelta, createTracker, reportMatches,
+  clockBearing, clockDelta, createTracker, lapSectorsWanted, reportMatches,
 } from '../viewer/career/deliverables.js';
 
 test('clock bearing puts west-side holes near 6 o\'clock', () => {
@@ -31,6 +31,30 @@ test('lap coverage fills sectors around the pen', () => {
   const snap = tracker.snapshot();
   assert.equal(snap.complete, true);
   assert.equal(snap.items[0].done, true);
+});
+
+test('a lap arc counts only the sectors on that arc', () => {
+  assert.equal(lapSectorsWanted(undefined, 24).size, 24);
+  assert.deepEqual([...lapSectorsWanted([0, 180], 24)], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual([...lapSectorsWanted([270, 90], 8)].sort((a, b) => a - b), [0, 1, 6, 7]);
+  const contract = {
+    id: 'half',
+    deliverables: [{
+      id: 'ring', kind: 'lap', label: 'ring', arc: [0, 180],
+      center: [24, 0, 0], radius_range: [19.2, 22.5], depth_range: [4, 14], sectors: 24,
+    }],
+  };
+  const tracker = createTracker(contract);
+  const at = (deg, t) => tracker.observe({
+    t, pos: [24 + 21 * Math.cos(deg * Math.PI / 180), 21 * Math.sin(deg * Math.PI / 180), 7],
+    euler: [0, 0, 0], vel: [0, 0, 0], events: [], tether: {},
+  }, 0.1);
+  for (let deg = 190; deg < 360; deg += 15) at(deg, deg);
+  assert.equal(tracker.snapshot().items[0].progress, 0, 'the west half does not count');
+  for (let deg = 7.5; deg < 180; deg += 15) at(deg, 400 + deg);
+  const snap = tracker.snapshot();
+  assert.equal(snap.items[0].done, true);
+  assert.equal(snap.complete, true);
 });
 
 test('a hole report finishes only when clock and depth match truth', () => {

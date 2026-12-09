@@ -102,6 +102,20 @@ export function visibleRange(visibility) {
   return 0.3 + 0.8 * Math.max(0, visibility * 1.35 - 0.3);
 }
 
+/** Lap sector indices (0 = the sector clockwise of north) whose centre lies on arc [from, to]; all without arc. */
+export function lapSectorsWanted(arc, sectors = 24) {
+  const all = new Set(Array.from({ length: sectors }, (_, index) => index));
+  if (!Array.isArray(arc) || arc.length !== 2) return all;
+  const from = ((Number(arc[0]) % 360) + 360) % 360;
+  const span = ((Number(arc[1]) - Number(arc[0])) % 360 + 360) % 360 || 360;
+  const wanted = new Set();
+  for (const index of all) {
+    const centre = (index + 0.5) * 360 / sectors;
+    if (((centre - from) % 360 + 360) % 360 <= span) wanted.add(index);
+  }
+  return wanted;
+}
+
 /** Whether a photo taken now would show the deliverable's target: {ok, reason, yaw}. */
 export function photoCheck(item, state, { view = 'onboard', visibility = 12 } = {}) {
   if (view !== 'onboard') return { ok: false, reason: 'offboard' };
@@ -253,7 +267,8 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     item.progress = Math.min(1, set.size / count);
     if (set.size >= count) finish(item);
   }
-  // Angular coverage around center while the vehicle stays in the radius and depth band.
+  // Angular coverage around center while the vehicle stays in the radius and depth band. Optional def.arc
+  // [from, to] (degrees clockwise from north, 90 = east) limits the sectors that count to that arc.
   function trackLap(item, state) {
     const pos = vector(state.pos);
     if (!pos) return;
@@ -261,21 +276,19 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     const [rMin, rMax] = item.def.radius_range || [19.2, 22.5];
     const [dMin, dMax] = item.def.depth_range || [3, 14];
     const sectors = item.def.sectors || 24;
+    const wanted = lapSectorsWanted(item.def.arc, sectors);
+    const set = lapSectors.get(item) || new Set();
+    lapSectors.set(item, set);
     const dn = pos[0] - center[0];
     const de = pos[1] - center[1];
     const radius = Math.hypot(dn, de);
-    if (radius < rMin || radius > rMax || pos[2] < dMin || pos[2] > dMax) {
-      const set = lapSectors.get(item) || new Set();
-      item.progress = set.size / sectors;
-      return;
+    if (radius >= rMin && radius <= rMax && pos[2] >= dMin && pos[2] <= dMax) {
+      const angle = Math.atan2(de, dn);
+      const index = Math.floor(((angle + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2 / sectors));
+      if (wanted.has(index)) set.add(index);
     }
-    const set = lapSectors.get(item) || new Set();
-    lapSectors.set(item, set);
-    const angle = Math.atan2(de, dn);
-    const index = Math.floor(((angle + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2 / sectors));
-    set.add(index);
-    item.progress = set.size / sectors;
-    if (set.size >= sectors) finish(item);
+    item.progress = set.size / wanted.size;
+    if (set.size >= wanted.size) finish(item);
   }
   function trackEvents(state) {
     for (const event of state.events || []) {
