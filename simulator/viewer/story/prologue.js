@@ -1,6 +1,7 @@
 // Stage the training watch against the host's active beat and live vehicle telemetry.
 import * as THREE from 'three';
 import {playBoard} from './cinematic/player.js';
+import {buildCableShip} from './cinematic/cable_ship.js';
 import {beatDecision, idleReminder} from './beat_director.js';
 import {createBeatStage, establishingShot, presentStage} from './beat_stage.js';
 import {createCinematicLook} from './cutscene_look.js';
@@ -19,6 +20,17 @@ import {chapterCardData} from '../brand/chapters.js';
 const PILE_PLATE = Object.freeze({north: 6.0, east: 0.0, radius: .65, depth: 2.8, label: '2'});
 // Long-lens shot from the work-boat deck out past the breakwater head (three.js metres, see harbor_shallows_scene).
 const AIS_SHOT = Object.freeze({eye: [.6, 2.3, -6.2], from: [22, 4.5, -130], to: [40, 6, -172], fov: [28, 20]});
+// The ship of the AIS line: K2's cable-ship hull (no name, no livery) under way out of the harbour mouth. It comes
+// out past the breakwater head, bow first, during the long-lens shot. Three.js metres; heading turns its bow to +x.
+const AIS_SHIP = Object.freeze({from: [28, 0, -186], to: [48, 0, -186], heading: Math.PI / 2});
+// The establishing shot cuts below the surface for its last part: the vehicle hangs under the boat with its lamps
+// on, the piles fade into the harbour water beyond it. Offsets from the vehicle (three.js metres).
+const UNDER_SHOT = Object.freeze({
+  cut: .55,
+  eye: [[2.3, 1.2, -4.4], [1.6, .5, -3.4]],
+  look: [[-.2, -.4, 5], [-.1, -.6, 6.5]],
+  fov: [60, 54],
+});
 
 function plateTexture(label) {
   const canvas = document.createElement('canvas');
@@ -70,9 +82,21 @@ function aisShot(camera, progress) {
   camera.updateProjectionMatrix();
 }
 
-/** Boat-stern establishing shot: from the work-boat transom above the water, looking at the ROV as it settles. */
-function sternLaunchShot(camera, rovG, spool, progress) {
+/** Below the surface behind the vehicle: lamps, the tether and the piles fading into the water ahead. */
+function underShot(camera, rovG, progress) {
   const k = Math.min(1, Math.max(0, progress));
+  const lerp = ([a, b]) => new THREE.Vector3(...a).lerp(new THREE.Vector3(...b), k);
+  camera.position.copy(rovG.position).add(lerp(UNDER_SHOT.eye));
+  camera.up.set(0, 1, 0);
+  camera.lookAt(rovG.position.clone().add(lerp(UNDER_SHOT.look)));
+  camera.fov = UNDER_SHOT.fov[0] + (UNDER_SHOT.fov[1] - UNDER_SHOT.fov[0]) * k;
+  camera.updateProjectionMatrix();
+}
+
+/** Boat-stern establishing shot: from the work-boat transom above the water, then a cut below it. */
+function sternLaunchShot(camera, rovG, spool, progress) {
+  if (progress >= UNDER_SHOT.cut) return underShot(camera, rovG, (progress - UNDER_SHOT.cut) / (1 - UNDER_SHOT.cut));
+  const k = Math.min(1, Math.max(0, progress / UNDER_SHOT.cut));
   // Three.js: (-east, -depth, north). Eye on the work-boat deck aft of the spool. It opens on the harbour skyline
   // (cranes, sheds, town, hills) over the jetty, then tilts down to the tether entering the water.
   const spoolN = spool?.[0] || -5;
@@ -123,6 +147,39 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   let plates = [];
   let radioUntil = 0;
   let spool = [-6, 0, 0];
+  let ship = null;
+  let lampsSet = false;
+  // Built the first time its shot comes up, and shown only in that shot: nothing else in the watch can see it.
+  function stageShip() {
+    if (!ship) {
+      ship = buildCableShip();
+      ship.group.rotation.y = AIS_SHIP.heading;
+      ship.setSpeed(2.5);
+      scene.add(ship.group);
+    }
+    ship.group.visible = true;
+    return ship;
+  }
+  function dropShip() {
+    if (!ship) return;
+    scene.remove(ship.group);
+    ship.group.traverse(function free(object) {
+      object.geometry?.dispose();
+      for (const material of [object.material].flat()) {
+        material?.map?.dispose();
+        material?.alphaMap?.dispose();
+        material?.dispose();
+      }
+    });
+    ship = null;
+  }
+  // The crew launched with the lamps on, as for any harbour job in murky water: asserted until the host echoes
+  // it once, then the switch is the pilot's.
+  function lampsOn(s) {
+    if (lampsSet || !input?.rc) return;
+    if ((s.rc?.right_switch || 0) >= 2) lampsSet = true;
+    else input.rc.right_switch = 2;
+  }
   document.addEventListener('rov-input-device', function device(event) {
     family = deviceFamily(event.detail === 'touch' ? '' : event.detail);
   });
@@ -213,6 +270,8 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
       plate.material.dispose();
     }
     plates = [];
+    dropShip();
+    lampsSet = false;
     stage.body.classList.remove('cold-open', 'cold-open-cinematic');
     delete stage.body.dataset.coldReveal;
     delete stage.body.dataset.coldHint;
@@ -234,6 +293,7 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
       if (plates.length) scene.add(...plates);
     }
     if (beat?.id !== c.node.id || s.t < entered) enter(c.node, s);
+    lampsOn(s);
     if (beat.storyboard && !filmEnded) return;
     const presented = performance.now() / 1000 - shotStart;
     const age = beat.cinematic || beat.card ? Math.min(presented, s.t - entered) : s.t - entered;
@@ -295,10 +355,13 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     // The crew's radio and the plates say where to look. Objective spheres and the guide line stay off.
     for (const object of hidden) object.visible = false;
     plain();
+    if (ship) ship.group.visible = beat?.shot === 'ais';
     if (!beat?.location && !beat?.shot) return;
     const progress = Math.min(1, (performance.now() / 1000 - shotStart) / beat.limit);
-    if (beat.shot === 'ais') aisShot(camera, progress);
-    else if (beat.id === 'establish') sternLaunchShot(camera, rovG, spool, progress);
+    if (beat.shot === 'ais') {
+      aisShot(camera, progress);
+      stageShip().group.position.fromArray(AIS_SHIP.from).lerp(new THREE.Vector3(...AIS_SHIP.to), progress);
+    } else if (beat.id === 'establish') sternLaunchShot(camera, rovG, spool, progress);
     else establishingShot(camera, rovG, progress);
   }
   return {update, frame};

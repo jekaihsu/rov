@@ -28,11 +28,26 @@ RECORD_BEATS = """() => {
 }"""
 
 
+def pause(page, paused):
+    """Hold the host's clock (vehicle and beat timers) while a slow software render is captured."""
+    page.evaluate('''(value) => {
+      window.__viewer.send({type: "pause", value});
+      // The pause is the smoke's, not the story's: keep its badge out of the frame.
+      document.getElementById('hPaused')?.style.setProperty('visibility', value ? 'hidden' : '');
+    }''', paused)
+
+
 def capture(page, path):
+    start = time.monotonic()
+    # One software frame at 1600x900 can take over a second on a loaded machine; without the pause a short beat
+    # ends, or the vehicle drifts, before its own frame is drawn.
+    pause(page, True)
     skip_render(page, False)
     page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     page.screenshot(path=str(path), type='jpeg', quality=82, timeout=timeout(30000))
     skip_render(page)
+    pause(page, False)
+    print(f'   captured {path.name} in {time.monotonic() - start:.1f} s', flush=True)
 
 
 def release(page, held):
@@ -57,6 +72,8 @@ def flight_keys(page):
       return pairs;
     }""")
 
+# Time the underwater part of the establishing shot settles after the cut before it is captured.
+UNDER_SETTLE_MS = 1200
 EXPECTED = tuple('black establish unlock descend approach coast hold trim A B C report ais licence harbor'.split())
 FLIGHT_BEATS = ('descend', 'approach', 'coast', 'hold', 'trim', 'A', 'B', 'C')
 # Depth hold is taught in the hold beat. From then on the pilot keeps it on.
@@ -138,6 +155,8 @@ def play_prologue(page, shots=None, keys=None):
     entered = time.monotonic()
     last_press = 0
     last_report = 0
+    under = None
+    report_frame = None
     deadline = time.monotonic() + timeout(420000) / 1000
     while time.monotonic() < deadline:
         state = page.evaluate(STATE)
@@ -176,6 +195,14 @@ def play_prologue(page, shots=None, keys=None):
                     capture(page, path)
                 frames.append((path, beat))
             entered = time.monotonic()
+        if shots and beat == 'establish' and not under:
+            # The establishing shot cuts below the surface for its last seconds. Render live until the cut.
+            skip_render(page, False)
+            if page.evaluate('window.__viewer.camera.position.y') < -.5:
+                page.wait_for_timeout(UNDER_SETTLE_MS)
+                under = shots / '02b-establish-under.jpg'
+                capture(page, under)
+                frames.append((under, 'establish (under)'))
         if time.monotonic() - last_report > 5:
             last_report = time.monotonic()
             print('  ', beat, [round(v, 2) for v in state['p']], 'locked' if state['locked'] else 'armed',
@@ -226,12 +253,21 @@ def play_prologue(page, shots=None, keys=None):
                         state = page.evaluate(STATE)
                     print('   shutter', beat, [round(v, 2) for v in state['p']], round(state['yaw']),
                           'photos', state['photos'], 'accepted', state['accepted'], flush=True)
+                    if shots and state['photos'] > before and state['beat'] == 'report':
+                        # The last photo moves straight on to the short report beat. Its card is DOM over the last
+                        # frame, so take it before the slow documentation render below can outlast it.
+                        report = shots / f'{EXPECTED.index("report") + 1:02}-report.jpg'
+                        page.screenshot(path=str(report), type='jpeg', quality=82, timeout=timeout(30000))
+                        seen.append('report')
+                        report_frame = (report, 'report')
                     if shots and state['photos'] > before:
                         # Document what the shutter saw: the sticks are still centred. A retry overwrites the frame.
                         path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
                         capture(page, path)
                         if not any(name == beat for _, name in frames):
                             frames.append((path, beat))
+                    if report_frame and not any(name == 'report' for _, name in frames):
+                        frames.append(report_frame)
         page.wait_for_timeout(110)
     skip_render(page, False)
     assert state['status'] == 'completed', state

@@ -1,7 +1,7 @@
 // Harbour shallows (directed prologue site): concrete piles with their attached growth, a crab pot, the pontoon
 // chain and its shackle from the harbour prop models, a quay face in place of the plain backdrop, and the town
-// skyline above it: portal cranes, sheds, buildings of uneven height, hills, a breakwater and a ship outside it.
-// Everything above the waterline is out of the vehicle's reach and has no collider.
+// skyline above it: portal cranes, sheds, buildings of uneven height, hills and a breakwater.
+// Everything above the waterline except the pontoon float is out of the vehicle's reach and has no collider.
 import * as THREE from 'three';
 import {along, buildPiles, harborYard, pileSkin} from './harbor.js';
 import {prop} from './harbor_props.js';
@@ -17,10 +17,11 @@ const PAINT = Object.freeze({
   hill: [0x46534b, 1],
   breakwater: [0x8d8b84, .97],
   beacon: [0x3d7a52, .7],
-  hullDark: [0x2d3338, .75],
-  bootTop: [0x6e2f26, .8],
   superWhite: [0xd5d4cc, .8],
   quayRunoff: [0x7d4a2a, .93],
+  pontoonFloat: [0x3a3f40, .82],
+  pontoonSlime: [0x4b5434, 1],
+  deckTimber: [0x7c6a52, .92],
 });
 
 // The yard of harbor.js was laid out behind a quay at north 42 m. Shift it behind this quay (north 14 m).
@@ -122,37 +123,45 @@ function breakwater(set) {
     'superWhite', [], 'above', []);
 }
 
-// A coaster lying outside the breakwater: dark hull, oxide boot top, white accommodation aft. No name painted.
-function distantShip(set) {
-  const profile = new THREE.Shape();
-  profile.moveTo(-48, 0);
-  profile.lineTo(44, 0);
-  profile.lineTo(52, 8.5);
-  profile.lineTo(-50, 8.5);
-  profile.lineTo(-50, 2.5);
-  profile.closePath();
-  const hull = new THREE.ExtrudeGeometry(profile, {depth: 15, bevelEnabled: false});
-  hull.translate(0, -3, -7.5);
-  const boot = boxPart(0, -2.4, 0, 96, 1.2, 15.2);
-  const house = [
-    boxPart(-38, 10.5, 0, 12, 4, 13),
-    boxPart(-38.5, 14.3, 0, 10, 3.6, 12),
-    boxPart(-38.5, 17.6, 0, 8, 3, 14.5),
-    boxPart(-44, 15, 0, 2.6, 9, 2.6),
-  ];
-  const mast = [boxPart(30, 13, 0, .5, 9, .5), boxPart(-2, 12, 0, .5, 7, .5), boxPart(14, 9.5, 0, 22, 2.2, 12),
-    // Bridge and deck window bands, funnel cap, radar mast and yard: enough to read as a ship at long range.
-    boxPart(-38.5, 18.2, 0, 8.2, .9, 14.6), boxPart(-38.5, 14.9, 0, 10.1, .6, 12.1),
-    boxPart(-44, 19.9, 0, 2.8, 1.2, 2.8), boxPart(-38.5, 21, 0, .35, 4, .35), boxPart(-38.5, 22.2, 0, .3, .3, 5)];
-  // Bow toward the breakwater, so the hull hides behind it and only the stern and accommodation show past the head.
-  const turn = new THREE.Matrix4().makeRotationY(Math.PI + .18);
-  const place = new THREE.Matrix4().makeTranslation(14, 0, -178);
-  for (const [parts, kind] of [[[hull, ...mast], 'hullDark'], [[boot], 'bootTop'], [house, 'superWhite']]) {
-    for (const part of parts) {
-      part.applyMatrix4(turn).applyMatrix4(place);
-      set.addBatched('ship-' + kind, part, kind, [], 'above', []);
+// The pontoon float: a moulded float with a slimed waterline, a timber deck, a rubber rubbing strake round its
+// sheer and four cleats. Every part stays inside the float's collision box (the ship outside the breakwater is
+// the K2 cable-ship hull, staged by story/prologue.js for the one shot that shows it).
+function pontoon(set, obstacles, consumed) {
+  const ob = obstacles.find(item => item.name === 'Pontoon float');
+  if (!ob) return;
+  const [hx, hy, hz] = ob.half;
+  const place = new THREE.Matrix4().makeRotationY(-ob.yaw_deg * Math.PI / 180)
+    .setPosition(-ob.center[1], -ob.center[2], ob.center[0]);
+  const width = 2 * hy;
+  const length = 2 * hx;
+  const top = hz - .2;
+  const parts = {
+    pontoonFloat: [boxPart(0, (top - hz) / 2, 0, width - .04, top + hz, length - .04)],
+    pontoonSlime: [boxPart(0, -hz + .11, 0, width + .03, .22, length + .03)],
+    rubber: [-1, 1].flatMap(side => [
+      boxPart(side * (hy - .01), top - .14, 0, .12, .14, length + .1),
+      boxPart(0, top - .14, side * (hx - .01), width + .1, .14, .12),
+    ]),
+    deckTimber: [],
+    steel: [],
+  };
+  const boards = Math.floor(length / .16);
+  for (let i = 0; i < boards; i++) {
+    parts.deckTimber.push(boxPart(0, top + .035, -hx + .1 + i * (length - .2) / (boards - 1), width - .12, .07, .14));
+  }
+  for (const [x, z] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+    const at = [x * (hy - .2), z * (hx - .45)];
+    parts.steel.push(boxPart(at[0], top + .12, at[1], .08, .08, .34), boxPart(at[0], top + .09, at[1], .07, .09, .1));
+  }
+  for (const [kind, list] of Object.entries(parts)) {
+    for (const part of list) {
+      part.applyMatrix4(place);
+      const underwater = kind === 'pontoonFloat' || kind === 'pontoonSlime';
+      set.addBatched('pontoon-' + kind, part, kind, underwater ? [ob.name] : [], underwater ? 'solid' : 'above',
+        underwater ? [ob] : []);
     }
   }
+  consumed.add(ob.name);
 }
 
 // Pontoon chain: links in two runs with the shackle model bridging the gap at the photo station.
@@ -197,6 +206,7 @@ export function harborShallows(set, obstacles, consumed, seeded, boxAt) {
   for (const ob of piles) consumed.add(ob.name);
   crabPot(set, obstacles, consumed);
   pontoonChain(set, obstacles, consumed);
+  pontoon(set, obstacles, consumed);
   const wall = obstacles.find(ob => ob.name === 'Harbor backdrop');
   if (wall) {
     quayFace(set, wall, seeded);
@@ -207,5 +217,4 @@ export function harborShallows(set, obstacles, consumed, seeded, boxAt) {
   town(set, rng);
   hills(set, rng);
   breakwater(set);
-  distantShip(set);
 }
