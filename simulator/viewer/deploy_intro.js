@@ -233,6 +233,21 @@ export function placeWorkBoat(assets, spool, start) {
 }
 
 export class DeployIntro {
+  static boatAssetCache = new Map();
+
+  /** Boat assets loaded once per base path and shared (spool station, deploy intro). */
+  static sharedBoatAssets(base = 'models/') {
+    if (!DeployIntro.boatAssetCache.has(base)) {
+      DeployIntro.boatAssetCache.set(base, DeployIntro.loadBoatAssets(base));
+    }
+    return DeployIntro.boatAssetCache.get(base);
+  }
+
+  /** The figure shown in the pilot picture-in-picture: the pilot crew member when loaded. */
+  static pilotFigure(assets) {
+    return assets.crew?.ma_li || assets.human;
+  }
+
   /** Boat, the shared worker and the storyboard. No per-character GLBs. */
   static async loadBoatAssets(base = 'models/', { tier = assetTextureTier() } = {}) {
     const boatFile = tier === 'high' ? 'workboat_high.glb' : 'workboat.glb';
