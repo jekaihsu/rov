@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' || github.event.action == 'ready_for_review') && 20 || 5 }}
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the PR base for tools/agent_rules diff checks
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -34,7 +37,8 @@ jobs:
       - name: Run selected tier
         env:
           TIER: ${{ (github.event_name == 'workflow_dispatch' || github.event.action == 'ready_for_review') && 'full' || 'quick' }}
-        run: python tools/run_checks.py --kind unit --tier "$TIER"
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: python tools/run_checks.py --kind unit --tier "$TIER" --base "$BASE"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -67,6 +67,8 @@ def ensure_objects(sim):
 
 def step_objects(world, dt, t):
     """Called once per room tick, never once per vehicle."""
+    free = []
+    proposed = []
     for ob in getattr(world, "work_objects", {}).values():
         if ob["held_by"] is not None or ob.get("anchored"):
             continue
@@ -76,13 +78,19 @@ def step_objects(world, dt, t):
         force = -3. * relative * np.linalg.norm(relative)
         force[2] += (ob["mass"] - ob["buoyancy_kg"]) * G
         vel += force / (ob["mass"] + 1.) * dt
-        proposed = pos + vel * dt
-        distance, normal, _ = world.sdf(proposed)
+        free.append(ob)
+        proposed.append(pos + vel * dt)
+    if not free:
+        return
+    surfaces = world.sdf_pairs(np.stack(proposed))
+    for ob, point, surface in zip(free, proposed, surfaces):
+        vel = ob["vel"]
+        distance, normal = surface
         if distance < ob["radius"]:
-            proposed += normal * (ob["radius"] - distance)
+            point = point + normal * (ob["radius"] - distance)
             vel -= min(0., float(np.dot(vel, normal))) * normal
             vel *= math.exp(-8. * dt)
-        ob["pos"] = proposed
+        ob["pos"] = point
 
 
 class VehicleOperations:

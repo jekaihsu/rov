@@ -40,7 +40,7 @@ def near_target_pose(sim):
         return None
     goal = np.asarray(objective.point, float)
     face = np.asarray(getattr(objective, "face_point", None) or objective.point, float)
-    origin = np.asarray(scenario.start_pos, float)
+    origin = np.asarray(scenario.near_from or scenario.start_pos, float)
     direction = goal[:2] - origin[:2]
     distance = float(np.linalg.norm(direction))
     if distance < 1e-6:
@@ -80,6 +80,7 @@ def apply_near_target_start(sim):
     state.omega[:] = 0
     state.q = q_from_euler(0.0, 0.0, math.radians(pose["heading"]))
     sim.controller.reset_holds(state.q)
+    sim._spawn_framing_released = True
     old = sim.tether
     gland = state.pos + q_rot(state.q, old.gland_body)
     sim.tether = Tether(sim.world, old.spool, gland, old.length, old.p, gland_body=old.gland_body)

@@ -95,14 +95,16 @@ the two piano edits were subsequently looped and re-encoded for U3 (below). Sour
 
 Credit is not required by any of these licences; it is given here for provenance.
 
-### U3 選單與場景環境底
+### U3 menu and site ambience
 
-下表使用 Freesound 作者發佈的高品質預覽。甲板將前兩筆混合；港口收窄頻帶以呈現遠船，
-養殖場保留水槽氣泡，風場使用洪水錄音的水下效果，沉船使用放慢的金屬聲。
-兩首既有巴哈鋼琴曲的錄音授權見上表；U3 另行製作循環接縫並以 −23 LUFS、64 kbps Opus 重編。
-精確的來源雜湊、取樣區間及增益見 `simulator/tools/audio_u3_sources.json` 與 `build_audio_u3.py`。
+The tracks below use the high-quality previews published by their Freesound authors. The deck mixes
+surf and engine recordings. The harbor uses a narrow frequency band to suggest a distant ship.
+The farm retains the tank bubbles, the wind farm uses the underwater effect from the waterfall recording,
+and the wreck uses slowed metal creaks. The two Bach recordings credited above were edited for seamless
+loops and re-encoded as 64 kbps Opus at −23 LUFS. Source hashes, sample intervals and gain settings are
+in `simulator/tools/audio_u3_sources.json` and `build_audio_u3.py`.
 
-| 發行檔 | 原素材標題 | 作者 | 錄音授權證明 |
+| Shipped file | Source title | Author | Recording licence evidence |
 |---|---|---|---|
 | `ambience/deck.opus` | surf waves seagulls australia | moto_harmony | [CC0 1.0](https://freesound.org/people/moto_harmony/sounds/201284/) |
 | `ambience/deck.opus` | Engine Ship Ambience | Wakerone | [CC0 1.0](https://freesound.org/people/Wakerone/sounds/417555/) |
@@ -120,8 +122,8 @@ Credit is not required by any of these licences; it is given here for provenance
 `python simulator/tools/voice/synthesize.py --chapter prologue --language zh-TW`（需環境變數 `OPENAI_API_KEY`）。
 
 ### Input mapping data
-`../input/controller-db.json` is a compact conversion of the Linux records from
-[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB), retrieved 2026-11-14.
+`../input/controller-db.json` is a compact conversion of Linux records and selected Windows records from
+[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB), revision `01af257a606ebec9b932f274129c383873bbda67`.
 Licensed under zlib; full notice in `../input/SDL-LICENSE.txt`. Rebuild with
 `python3 simulator/tools/build_input_db.py gamecontrollerdb.txt`.
 
@@ -172,3 +174,39 @@ their lettering, border and scale bars on a canvas in `story/prologue.js`.
 
 港景、分區窗燈、四型船影、ROV、纜線、浮標、虛構海峽圖與「潮窗」播報圖形皆由
 `story/cinematic/` 以程式繪製。環境聲由既有環境音軌合成，配樂沿用上列遊戲曲目。
+
+### Theme film typography (external build input; not shipped)
+
+Noto Sans CJK TC Regular 2.004, Noto / Adobe contributors, **SIL Open Font License 1.1**.
+Source: [versioned font](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf).
+[Licence source](https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/LICENSE), checked 2026-12-06:
+“This Font Software is licensed under the SIL Open Font License, Version 1.1.”
+SHA-256: `dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4`.
+Used unchanged by ffmpeg to rasterise multilingual cards; neither font nor rendered video is committed.
+The task explicitly requests an OFL font: this limited production-font exception does not change
+the AGENTS.md licence whitelist for game assets. Download instructions: `docs/design/theme-film/README.md`.
+
+## Theme film — orchestral recordings (downloaded at build time only)
+
+No music binaries are added by this task. The three recordings below are the 2012 Musopen Kickstarter
+Project performances by Czech National Symphony Orchestra (also credited as Musopen Symphony).
+The [official Musopen project announcement](https://musopen.org/nl/blog/musopen-kickstarter-project-1-complete/)
+links to [The Musopen DVD](https://archive.org/details/musopen-dvd), whose **Usage** field says
+“Public Domain Mark 1.0”. Its recording-project description says:
+“This project raised money to purchase and release music to the public domain.” Checked 2026-12-06.
+
+Each recording page below was also opened and its separate **Recording** section checked:
+“This work has been released into the public domain by its author, Musopen. This applies worldwide.”
+This checks the sound recording, not merely the age of the composition. The Archive MP3s, not the Commons
+FLACs, are the pinned download sources. No cover artwork or general webpage text is used as a film asset.
+
+| Recording | Recording-specific evidence | Licence | Film edit |
+|---|---|---|---|
+| Grieg — Peer Gynt Suite No. 1, Op. 46: I. Morning | [Recording page](https://commons.wikimedia.org/wiki/File:Grieg_-_Peer_Gynt_Suite_No._1,_Op._46_-_I._Morning_Mood_(Musopen_Symphony).flac); [original source](https://archive.org/details/musopen-dvd) | Public Domain Mark 1.0; Recording quotation above | Source 0–30 s → film 0–30 s; fades |
+| Beethoven — Coriolan Overture, Op. 62 | [Recording page](https://commons.wikimedia.org/wiki/File:Beethoven_-_Coriolan_Overture,_Op._62_(Musopen_Symphony).flac); [original source](https://archive.org/details/musopen-dvd) | Public Domain Mark 1.0; Recording quotation above | Source 0–56 s → film 30–86 s; fades |
+| Beethoven — Egmont Overture, Op. 84 | [Recording page](https://commons.wikimedia.org/wiki/File:Beethoven_-_Egmont_Overture,_Op._84_(Musopen_Symphony).flac); [original source](https://archive.org/details/musopen-dvd) | Public Domain Mark 1.0; Recording quotation above | Source 518–540 s → film 86–108 s; −4 dB relative gain, fades |
+
+All cuts are assembled and normalized using two-pass EBU R128 loudnorm to −23 LUFS, ≤ −2 dBTP;
+48 kHz stereo PCM is a local intermediate. Rebuild with `simulator/tools/trailer/fetch_theme_music.py`.
+Exact download URLs, SHA-256, licence quotations and cue timing: `simulator/tools/trailer/theme_music.json`.
+Source review: `docs/design/theme-film/music.md`. Public-domain credit is voluntary provenance.

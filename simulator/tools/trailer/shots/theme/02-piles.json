@@ -1,0 +1,79 @@
+{
+  "format": "rov-trailer-1",
+  "title": "港口樁林",
+  "fps": 60,
+  "width": 1920,
+  "height": 1080,
+  "shots": [
+    {
+      "id": "02-piles",
+      "title": "港口樁林",
+      "duration": 8,
+      "scenario": "harbor_inspection",
+      "seed": 7,
+      "camera": {
+        "mode": "fixed",
+        "keyframes": [
+          {
+            "t": 0,
+            "position": [
+              15,
+              -5,
+              18
+            ],
+            "lookAt": [
+              10,
+              -6,
+              21
+            ],
+            "fov": 60
+          },
+          {
+            "t": 8,
+            "position": [
+              15,
+              -5,
+              24
+            ],
+            "lookAt": [
+              10,
+              -6,
+              27
+            ],
+            "fov": 60
+          }
+        ]
+      },
+      "drive": [
+        {
+          "t": 0,
+          "surge": 0.18,
+          "sway": 0,
+          "heave": 0,
+          "yaw": 0,
+          "keep_depth": true,
+          "led": 2,
+          "locked": false
+        },
+        {
+          "t": 6,
+          "surge": 0
+        }
+      ],
+      "hud": false,
+      "weather": {
+        "current_kn": 0.3,
+        "surface_dir": 90,
+        "visibility_m": 8
+      },
+      "hero_at": 4.4,
+      "cards": {
+        "zh-Hant": "每一張影像，都是交班的依據。",
+        "en": "Every image informs the next shift.",
+        "zh-Hans": "每一张影像，都是交班的依据。",
+        "ja": "一枚の記録を、次の班へ。"
+      },
+      "notes": "Theme film 010–018s. See docs/design/theme-film/storyboard.md for available-image limits; all numbers are scenario assumptions."
+    }
+  ]
+}
