@@ -34,7 +34,8 @@ export async function loadGLTF(...urls) {
   for (const url of urls) {
     try {
       const buf = await fetchGlb(url);
-      const parse = () => loader.parseAsync(buf, '');
+      const resourceBase = new URL('.', new URL(url, document.baseURI)).href;
+      const parse = () => loader.parseAsync(buf, resourceBase);
       if (aroundParse) return await aroundParse(parse);
       return await parse();
     } catch (e) { err = e; }

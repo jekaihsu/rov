@@ -247,7 +247,7 @@ const objG = new THREE.Group(); scene.add(objG);
 let objMarkers = [];
 let structureSet = null;                // structures.js: detailed meshes drawn inside the collision shapes
 
-const spoolStation = new SpoolStation(scene, () => loadIntroAssets(), renderer);
+const spoolStation = new SpoolStation(scene, () => DeployIntro.sharedBoatAssets('models/'), renderer);
 const worldQueue = createWorldBuildQueue({budgetMs: 8});
 let env = null;
 function buildWorld() {
@@ -1133,7 +1133,9 @@ async function ensurePip() {
   if (!on || pip || ensurePip.loading) return;
   ensurePip.loading=true;
   const assets = await loadIntroAssets();
-  pip = new PilotPiP($('pip'), { mirror: renderer.domElement, human: assets.human, width: 300, height: 190 });
+  pip = new PilotPiP($('pip'), {
+    mirror: renderer.domElement, human: DeployIntro.pilotFigure(assets), width: 300, height: 190,
+  });
   ensurePip.loading=false;
   $('pip').hidden = !$('optPip').checked || params.has('nopip');
 }
