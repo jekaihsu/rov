@@ -284,7 +284,7 @@
     },
     {
       "id": "establish",
-      "limit": 8,
+      "limit": 10,
       "radio": "establish",
       "speaker": "tender",
       "hud": [],

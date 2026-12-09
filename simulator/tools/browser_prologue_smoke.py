@@ -165,9 +165,10 @@ def play_prologue(page, shots=None, keys=None):
                     # black card is short, and the chapter card leaves after 3.5 s; neither may wait on a render.
                     page.screenshot(path=str(path), type='jpeg', quality=82, timeout=timeout(30000))
                 elif beat in ('establish', 'ais'):
-                    # Live frames so the scripted shot and the letterbox settle.
+                    # Live frames so the scripted shot and the letterbox settle, but not so many that a slow machine
+                    # misses the shot.
                     skip_render(page, False)
-                    page.wait_for_timeout(800)
+                    page.wait_for_timeout(300)
                     capture(page, path)
                     skip_render(page)
                 else:
