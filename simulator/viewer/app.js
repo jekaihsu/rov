@@ -1285,7 +1285,7 @@ const surveyView = {hidden: [objG, guide, curArrow, wrapG, contactMesh],
 const watches = installDirectedWatches({input, send, camera, scene, rovG, setCam, music, ...surveyView});
 const coldOpen = installColdOpen({input, setCam, camera, rovG, music, readOnly: !!REPLAY, ...surveyView});
 const chapter1 = installChapter1({input, setCam, camera, rovG, music, getWorld: () => W, readOnly: !!REPLAY,
-  ...surveyView, snapshot: () => { renderer.render(scene, camera); return renderer.domElement; }});
+  ...surveyView, send, snapshot: () => { renderer.render(scene, camera); return renderer.domElement; }});
 const freeDive = installFreeDive({params, rc, camera, rovG, setCam, radio: procedurePanel.radio, readOnly: !!REPLAY});
 const flightFeedback = installFlightFeedback({canvas: renderer.domElement, radio: procedurePanel.radio,
   onboard: () => camMode === 'onboard'});

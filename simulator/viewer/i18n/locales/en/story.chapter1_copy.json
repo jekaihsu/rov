@@ -29,7 +29,8 @@
     "slow": "Ease in",
     "hold": "Hold against the flow",
     "sonar": "Sonar: three echoes",
-    "reverse": "Back up"
+    "reverse": "Back up",
+    "unlock": "Arm thrusters"
   },
   "report": {
     "title": "Dive report",

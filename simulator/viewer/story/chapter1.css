@@ -20,12 +20,13 @@ body.chapter1 .sonar-panel { right: 6vw; bottom: 30vh; }
 .chapter1-report header small { font-size: 12px; letter-spacing: .2em; color: var(--text-dim, #a9bcc4); }
 .chapter1-report h3 { margin: 0 0 6px; font-size: 11px; font-weight: 500; letter-spacing: .22em;
   color: var(--accent, #4fd1e0); }
-.chapter1-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.chapter1-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .chapter1-photos figure { margin: 0; display: grid; gap: 4px; }
 .chapter1-photos img, .chapter1-photos i { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block;
   background: rgba(234, 244, 247, .06); border: 1px solid rgba(234, 244, 247, .18); }
 .chapter1-photos figcaption { font-size: 12px; color: var(--text-dim, #a9bcc4); }
-.chapter1-readings { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
+.chapter1-readings { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr;
+  gap: 4px 28px; font-size: 14px; }
 .chapter1-readings li { display: flex; justify-content: space-between; gap: 18px;
   border-bottom: 1px solid rgba(234, 244, 247, .08); padding-bottom: 3px; }
 .chapter1-readings li span:last-child { font-family: var(--f-mono, "JetBrains Mono", ui-monospace, monospace);
@@ -45,6 +46,9 @@ body.chapter1 .sonar-panel { right: 6vw; bottom: 30vh; }
 .chapter1-verdict blockquote { margin: 0; font-size: 19px; line-height: 1.4; }
 .chapter1-verdict cite { display: block; margin-top: 4px; font-size: 12px; font-style: normal; letter-spacing: .2em;
   color: var(--accent, #4fd1e0); }
+/* The card owns the frame: the last radio line and the hint step back while it is up. */
+.cold-open-layer:has(.chapter1-report.visible) .cold-open-radio,
+.cold-open-layer:has(.chapter1-report.visible) .cold-open-hint { visibility: hidden; }
 .chapter1-report footer { font-size: 11px; letter-spacing: .2em; color: var(--text-dim, #a9bcc4); text-align: right; }
 
 /* ── K1 paper beats: two carbon copies, the dropped port line, the night desk ── */

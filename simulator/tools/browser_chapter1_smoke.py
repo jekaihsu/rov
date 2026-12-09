@@ -41,10 +41,13 @@ STATE = '''() => {
   const S = window.__viewer?.S; const c = window.__chapter1?.debug?.(); const career = window.__career;
   const snap = career?.snapshot?.(); const report = window.__chapter1?.report;
   return {beat: c?.beat || null, twist: c?.twist || null, hint: c?.hint || null, paper: c?.paper ?? null,
-    lines: c?.lines || [], pos: S?.pos || null, heading: S?.euler?.[2] ?? null, vel: S?.vel || [0, 0, 0],
+    lines: c?.lines || [], pos: S?.pos || null, locked: !!S?.locked,
+    tether: S?.tether ? [Math.round(S.tether.length), Math.round(S.tether.tension_rov), S.tether.snagged_on] : null,
+    heading: S?.euler?.[2] ?? null, vel: S?.vel || [0, 0, 0],
     settled: !!career?.settled, complete: !!snap?.complete, procedure: S?.procedure?.active ? S.procedure : null,
+    penalties: (snap?.penalties || []).map(p => p.kind + ':' + p.points),
     items: (snap?.items || []).map(i => ({id: i.id, kind: i.kind, done: i.done, required: i.required})),
-    report: report ? {card: report.card, outcome: report.outcome, done: !!report.done} : null,
+    report: report ? {card: report.card, outcome: report.outcome, done: !!report.done, beats: report.beats} : null,
     results: !!document.querySelector('#resultsScreen:not([hidden])')};
 }'''
 
@@ -74,10 +77,16 @@ def seed(page):
 
 
 def capture(page, path, frames, label):
+    # A soft-GL screenshot stalls the page for seconds; the dive is paused meanwhile so the stall neither drifts the
+    # vehicle nor trips the link failsafe (a real page keeps sending RC).
+    page.evaluate('() => window.__viewer.send({type: "pause", value: true})')
+    page.wait_for_function('() => window.__viewer?.S?.paused', timeout=timeout(10000))
     skip_render(page, False)
     page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     page.screenshot(path=str(path), type='jpeg', quality=80)
     skip_render(page)
+    page.evaluate('() => window.__viewer.send({type: "pause", value: false})')
+    page.wait_for_function('() => !window.__viewer?.S?.paused', timeout=timeout(10000))
     frames.append((path, label))
     print('  frame', label, path.name, flush=True)
 
@@ -97,6 +106,8 @@ class Pilot:
         self.detour = []
         self.last_point = None
         self.shutter_at = 0.0
+        self.unlock_at = 0.0
+        self.spots = {}
 
     def key(self, axis, index):
         codes = self.keys.get(axis, {}).get('keys') or []
@@ -128,39 +139,59 @@ class Pilot:
             return entry
         return None
 
-    def steer(self, s, point, stop):
-        n, e, z = (a - b for a, b in zip(point, s['pos']))
+    def steer(self, s, spot, look=None, slack=0.15):
+        """Keys that fly to spot (body-frame surge/sway, braking on velocity) while the bow faces look."""
+        n, e, z = (a - b for a, b in zip(spot, s['pos']))
         dist = math.hypot(n, e)
         surge, sway, heave = (list(s['vel']) + [0, 0, 0])[:3]
         keys = set()
         vertical = z - heave * 1.5
         if abs(vertical) > 0.3:
             keys.add(self.key('heave', int(vertical > 0)))
-        heading = wrap(math.degrees(math.atan2(e, n)) - s['heading'])
-        if abs(heading) > 6 and dist > 0.5:
+        aim = look or spot
+        bearing = math.degrees(math.atan2(aim[1] - s['pos'][1], aim[0] - s['pos'][0]))
+        heading = wrap(bearing - s['heading'])
+        if abs(heading) > 5 and (look or dist > 0.8):
             keys.add(self.key('yaw', int(heading < 0)))
-        if abs(heading) < 30:
-            forward = dist - stop - 1.6 * surge
-            if forward > 0.15:
-                keys.add(self.key('surge', 0))
-            elif forward < -0.15:
-                keys.add(self.key('surge', 1))
+        bow = math.radians(s['heading'])
+        ahead = n * math.cos(bow) + e * math.sin(bow) - 1.6 * surge
+        side = -n * math.sin(bow) + e * math.cos(bow) - 1.6 * sway
+        if abs(heading) < 35 or look:
+            if abs(ahead) > slack:
+                keys.add(self.key('surge', int(ahead < 0)))
+            if abs(side) > slack + 0.05:
+                keys.add(self.key('sway', int(side < 0)))
         elif abs(surge) > 0.15:
             keys.add(self.key('surge', int(surge > 0)))
-        if dist < stop + 1.5:
-            bow = math.radians(s['heading'])
-            side = (0 if stop else e * math.cos(bow) - n * math.sin(bow)) - 1.6 * sway
-            if abs(side) > 0.2:
-                keys.add(self.key('sway', int(side < 0)))
         return keys, dist, heading, abs(z)
 
+    def spot_for(self, goal, s):
+        """Station for a standoff item: on the side the vehicle came from, at the middle of the standoff."""
+        standoff = goal.get('standoff') or ([1.0, 1.0] if goal['kind'] == 'inspect' else None)
+        if not standoff or goal['kind'] not in ('photo', 'measure', 'inspect'):
+            return goal['point'], None
+        if self.spots.get(goal['id']) is None:
+            stop = (standoff[0] + standoff[1]) / 2
+            n, e = s['pos'][0] - goal['point'][0], s['pos'][1] - goal['point'][1]
+            length = math.hypot(n, e) or 1.0
+            self.spots[goal['id']] = [goal['point'][0] + stop * n / length, goal['point'][1] + stop * e / length,
+                                      goal['point'][2]]
+        return self.spots[goal['id']], goal['point']
+
     def tick(self, s):
+        if s['hint'] == 'unlock':
+            # The link failsafe (a page stalled by a screenshot) relocked the vehicle: unlock like a player.
+            self.release()
+            if time.monotonic() - self.unlock_at > 2:
+                self.unlock_at = time.monotonic()
+                self.page.keyboard.press(self.keys['lock']['keys'][0], delay=80)
+            return
         if s['twist'] == 'snag':
             self.detour = [list(point) for point in DETOURS['snag']]
             self.press({self.key('surge', 1)})
             return
         if self.detour:
-            keys, dist, _, _ = self.steer(s, self.detour[0], 0)
+            keys, dist, _, _ = self.steer(s, self.detour[0])
             if dist < 1.2:
                 self.detour.pop(0)
             self.press(keys)
@@ -170,16 +201,15 @@ class Pilot:
             self.release()
             return
         if goal['kind'] == 'hold':
-            self.press(self.steer(s, goal['point'], 0)[0])
+            self.press(self.steer(s, goal['point'])[0])
             return
-        standoff = goal.get('standoff')
-        stop = (standoff[0] + standoff[1]) / 2 if standoff and goal['kind'] in ('photo', 'measure') else 0
-        keys, dist, heading, vertical = self.steer(s, goal['point'], stop)
-        self.last_point = goal['point']
-        framed = bool(stop) and abs(dist - stop) < 0.6 and abs(heading) < 8 and vertical < 0.4
+        spot, look = self.spot_for(goal, s)
+        self.last_point = spot
+        keys, dist, heading, vertical = self.steer(s, spot, look)
+        framed = look is not None and dist < 0.6 and abs(heading) < 8 and vertical < 0.4
         if framed and goal['kind'] == 'measure':
-            yaw = set(self.keys['yaw']['keys'] or [])
-            keys = {code for code in keys if code in yaw}
+            # Hold still for the reading: only larger slips are corrected.
+            keys = self.steer(s, spot, look, slack=0.45)[0]
         self.press(keys)
         if framed and goal['kind'] == 'photo' and time.monotonic() - self.shutter_at > 2.5:
             self.shutter_at = time.monotonic()
@@ -219,7 +249,8 @@ def frame_beat(page, s, seen, shots, frames):
         seen.add(beat)
         if beat == 'establish':
             page.wait_for_timeout(timeout(3500))
-        if beat in ('black', 'establish', 'handover', 'report', 'chapter'):
+        # A soft-GL screenshot runs the director's clock through several beats, so the opening keeps one frame.
+        if beat in ('establish', 'report', 'chapter'):
             capture(page, shots / f'{len(frames):02}-{beat}.jpg', frames, beat)
         if beat == 'twist':
             page.wait_for_timeout(timeout(2500))
@@ -239,6 +270,7 @@ def fly(page, mission, shots, frames):
     wait_state(page, lambda st: st['beat'] not in (None, 'waiting'), timeout(120000) / 1000, 'opening never started')
     pilot = None
     start = time.monotonic()
+    noted = start
     s = read(page)
     while time.monotonic() - start < timeout(MISSION_LIMIT_S * 1000) / 1000:
         s = read(page)
@@ -250,21 +282,29 @@ def fly(page, mission, shots, frames):
             pilot.release()
         if s['report'] and s['report']['done']:
             return s, seen
+        if time.monotonic() - noted > 10:
+            noted = time.monotonic()
+            done = sum(1 for item in s['items'] if item['done'])
+            where = [round(v, 1) for v in s['pos']]
+            print(f"  {noted - start:4.0f}s {s['beat']} {s['hint']} pos {where} tether {s['tether']} "
+                  f"done {done}/{len(s['items'])}", flush=True)
         page.wait_for_timeout(TICK_MS)
     raise AssertionError(f'{mission}: no settle in time; last {s}')
 
 
 def check(mission, s, seen):
     required = [item for item in s['items'] if item['required']]
-    assert all(item['done'] for item in required), [item['id'] for item in required if not item['done']]
+    missing = [item['id'] for item in required if not item['done']]
+    assert not missing, f'{mission}: unfinished {missing}; outcome {s["report"]["outcome"]}; pos {s["pos"]}'
     assert s['settled'] and s['complete'], s
     card = s['report']['card']
-    assert card and card['photos'] >= 1 and card['medal'] in ('gold', 'silver', 'bronze'), card
+    assert card and card['photos'] >= 1 and card['medal'] in ('gold', 'silver', 'bronze'), (card, s['penalties'])
     assert s['report']['outcome']['success'], s['report']
     expected = {'black', 'establish', 'handover', 'work', 'twist', 'report'}
     if mission == 'c1_signoff_exam':
         expected |= {'paper', 'chapter'}
-    assert expected <= seen, f'{mission}: missing beats {expected - seen}'
+    directed = {entry['beat'] for entry in s['report']['beats']}
+    assert expected <= directed, f'{mission}: missing beats {expected - directed}; seen {seen}'
 
 
 def run_mission(page, mission, args):

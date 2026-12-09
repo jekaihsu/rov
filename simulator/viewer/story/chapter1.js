@@ -95,7 +95,7 @@ function inertApi() {
 export function installChapter1({
   input, setCam, camera, rovG, music = null, getWorld = null, readOnly = false,
   params = new URLSearchParams(globalThis.location?.search || ''),
-  hidden = [], plain = null, snapshot = null,
+  hidden = [], plain = null, snapshot = null, send = null,
 } = {}) {
   const missionId = readOnly ? '' : wantedMission(params);
   if (!missionId) {
@@ -115,6 +115,8 @@ export function installChapter1({
   let view = null;
   let family = 'keyboard';
   let clock = 0;
+  let worldHeld = false;
+  let worldReleased = false;
   let lastFrameAt = null;
   let queue = [];
   let speaking = null;
@@ -146,6 +148,7 @@ export function installChapter1({
       heave: axisControl('heave'),
       sway: axisControl('sway'),
       photo: actionControl('photo'),
+      lock: actionControl('lock'),
     }),
     debug: () => ({
       beat: view?.beat || 'waiting',
@@ -315,7 +318,14 @@ export function installChapter1({
     if (id === 'reverse') return [axisCaps('surge', family, keys), STRINGS.hints.reverse];
     if (id === 'sonar') return ['', STRINGS.hints.sonar];
     if (id === 'photo') return [actionCaps('photo', family, keys), STRINGS.stamp.photo];
+    if (id === 'unlock') return [actionCaps('lock', family, keys), STRINGS.hints.unlock];
     return null;
+  }
+  // A vehicle locked while the player flies (their own lock key, or the link failsafe after a stalled page) can
+  // not move; the one hint then says how to unlock, with the player's own control (as in the cold open).
+  function relockHint(next) {
+    const flying = ['work', 'twist'].includes(next.beat);
+    return flying && handedOver && state?.locked ? 'unlock' : null;
   }
   function renderHint(id) {
     const line = id ? hintLine(id) : null;
@@ -433,11 +443,22 @@ export function installChapter1({
     if (since < 0 || since > CUT_SETTLE_S) return 0;
     return since < CUT_SETTLE_S / 2 ? 1 : 2 - 2 * since / CUT_SETTLE_S;
   }
+  // The opening is told before the dive starts: the world waits (paused) through the black and the establishing shot,
+  // so the vehicle is handed over where the shot showed it rather than wherever the current carried it meanwhile.
+  function holdWorld(beat) {
+    const opening = ['black', 'establish'].includes(beat);
+    if (readOnly || !send || opening === worldHeld) return;
+    if (opening && worldReleased) return;
+    worldHeld = opening;
+    if (!opening) worldReleased = true;
+    send({type: 'pause', value: opening});
+  }
   function apply(next) {
     const before = view?.beat;
     view = next;
     if (next.beat === 'waiting') return;
     ensureStage();
+    holdWorld(next.beat);
     if (next.beat !== before) {
       report.beats.push({beat: next.beat, at: Math.round(clock * 10) / 10});
       stage.body.dataset.coldBeat = next.beat;
@@ -462,7 +483,7 @@ export function installChapter1({
       location: next.location,
       reveal: next.reveal,
     });
-    renderHint(next.ended ? null : next.hint);
+    renderHint(next.ended ? null : relockHint(next) || next.hint);
     pinSonar(next.reveal.includes('sonar') && !next.ended && !CLOSING_BEATS.includes(next.beat));
     look.set(isScriptedBeat(next) && next.beat !== 'paper' && next.beat !== 'chapter');
     if (['black', 'establish'].includes(next.beat) || next.twist) cue(CINEMATIC_MUSIC.scripted);
@@ -574,6 +595,7 @@ export function installChapter1({
     });
   }
   function finish() {
+    holdWorld(null);
     look.release();
     cue(null);
     queue = [];

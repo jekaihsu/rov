@@ -29,7 +29,8 @@
     "slow": "慢慢靠近",
     "hold": "顶住水流",
     "sonar": "看声纳：三个回波",
-    "reverse": "后退"
+    "reverse": "后退",
+    "unlock": "解锁推进器"
   },
   "report": {
     "title": "作业报告",

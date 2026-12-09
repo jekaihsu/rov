@@ -23,6 +23,7 @@ export const STRINGS = localize('story.chapter1_copy', {
     hold: '頂住水流',
     sonar: '看聲納：三個回波',
     reverse: '後退',
+    unlock: '解鎖推進器',
   },
   report: {
     title: '作業報告',

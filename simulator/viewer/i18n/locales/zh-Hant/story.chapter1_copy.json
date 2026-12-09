@@ -29,7 +29,8 @@
     "slow": "慢慢靠近",
     "hold": "頂住水流",
     "sonar": "看聲納：三個回波",
-    "reverse": "後退"
+    "reverse": "後退",
+    "unlock": "解鎖推進器"
   },
   "report": {
     "title": "作業報告",
