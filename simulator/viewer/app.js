@@ -1414,6 +1414,7 @@ window.__viewer = {
   setCam, rc, touch, toggleLock,
   takePhoto: options => photoClient.takePhoto(options),
   send, trailer,
+  aids: surveyView.hidden,
 };
 Object.defineProperties(window.__viewer, { debrief: { get: () => debrief }, rep: { get: () => rep } });
 window.__viewer.performance=()=>({fps,...renderQualityInfo(renderer)});

@@ -247,6 +247,8 @@ export function installChapter2({input, camera, rovG, setCam, music, career, hid
     else if (hint === 'clearance') caps = axisCaps('sway', family, controls) || axisCaps('yaw', family, controls);
     else if (hint === 'hold' || hint === 'surface') caps = axisCaps('heave', family, controls);
     else if (hint === 'photo') caps = actionCaps('photo', family, controls);
+    // The pad and keyboard bindings have no grip button: the arm mode toggle is the one control that opens the jaws.
+    else if (hint === 'grip' || hint === 'basket') caps = actionCaps('arm', family, controls);
     return `${caps} ${STRINGS.hints[hint] || hint}`.trim();
   }
 

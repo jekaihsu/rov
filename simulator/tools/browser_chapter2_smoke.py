@@ -85,6 +85,9 @@ TICK = """({axes, buttons}) => {
     tether: {length: s.tether?.length, reel: s.tether?.reel?.mode, tension: s.tether?.tension_rov,
              on: (s.tether?.snags || []).map((hook) => hook?.name || hook?.on || JSON.stringify(hook)).slice(0, 3)},
     visibility: s.turbidity?.visibility_m ?? null,
+    card: !!document.querySelector('.brand-card-overlay'),
+    cardPlate: document.querySelector('.brand-card-overlay .brand-card-photo img')?.currentSrc || null,
+    aidsShown: (v.aids || []).filter((o) => o?.visible).map((o) => o.name || o.type),
   };
 }"""
 
@@ -172,6 +175,11 @@ class Pilot:
                 self.shot(f'beat-{beat}', settle_ms=900 if beat in ('establish', 'cards', 'boat') else 300)
         if beat in TEXT_SHOTS:
             self.text_shot(TEXT_SHOTS[beat])
+        if state.get('card'):
+            # A chapter or continue card is a clean plate: no markers, guide line, wrap rings or contact dots.
+            if state['aidsShown']:
+                raise AssertionError(f'aids visible under the title card: {state["aidsShown"]}')
+            self.extra.setdefault('card-plates', set()).add(state.get('cardPlate'))
         if pause_ms:
             self.page.wait_for_timeout(pause_ms)
         return state
@@ -397,6 +405,10 @@ def open_contract(page, contract_id, vehicle):
 LAP_RADIUS = 20.2
 LEE_RADIUS = 21.8
 LEE_ARC = (25, 155)
+# The billow picture: off the peak of the belly (clock 3, due east of the pen centre), about 4 m from the net.
+FRAME_ARC = (80, 100)
+FRAME_BEARING = 90
+FRAME_RADIUS = 23.0
 
 
 def lap_leg(run, angles, depth=9.0):
@@ -419,9 +431,26 @@ def lap_leg(run, angles, depth=9.0):
                 run.fly(back, limit=45, label=f'retrace to {previous}')
             run.fly(goal, limit=60, label=f'lap waypoint {angle} (retry)')
         previous = angle
-        if run.state['beat'] == 'billow' and 'lee-shot' not in run.extra:
+        if run.extra.get('lee') and 'lee-shot' not in run.extra and FRAME_ARC[0] <= angle % 360 <= FRAME_ARC[1]:
             run.extra['lee-shot'] = True
-            run.shot('lee-face', settle_ms=400)
+            frame_billow(run, depth)
+
+
+def frame_billow(run, depth):
+    """The C2-1 twist picture: stand off the top of the lee belly, turn square to the net and put the lamps on it so
+    the bulge reads (bright, close middle; darker, curving edges), then lamps off and on round."""
+    spot = pilot.ring_point(FRAME_BEARING, FRAME_RADIUS, depth)
+    face = pilot.bearing(spot, pilot.PEN_CENTER)
+    goal = {'point': spot, 'heading': face, 'tol': 0.6, 'speed': 0.3}
+    try:
+        run.fly(goal, hold=1.0, still=0.2, limit=45, label='billow framing')
+    except AssertionError as error:
+        print(f'  {error}', flush=True)
+    while (run.state['rc'] or {}).get('right_switch', 0) != 2:
+        run.tap(9)
+    run.hold_still(spot, face, 2.0)
+    run.shot('billow-net', settle_ms=600)
+    run.tap(9)
 
 
 def fly_net(run):
@@ -580,6 +609,12 @@ def run_mission(browser, mission, sheets):
     assert (outcome.get('score') or 0) >= MIN_SCORE, outcome.get('score')
     for name in required_beats:
         assert name in seen, f'{mission}: beat {name} never played: {seen}'
+    if 'cards' in required_beats:
+        plates = run.extra.get('card-plates', set())
+        print(f'{mission}: card plates {sorted(str(p) for p in plates)}', flush=True)
+        assert any(plate and '/brand/plates/' in plate for plate in plates), plates
+    if mission == 'c21':
+        assert any(path.name.endswith('-billow-net.jpg') for path in run.paths), 'no billow framing picture'
     return outcome
 
 

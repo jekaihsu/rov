@@ -71,6 +71,10 @@ CAPTURE = '''([view, real, width, height, quality, frames]) => {
   scene.traverse((o) => {
     if (o.visible && (o.isGridHelper || o.material?.wireframe)) helpers.push(o);
   });
+  // objective markers, guide line, current arrow, tether wrap rings and contact dots: the aids the cold open hides
+  for (const o of v.aids || []) {
+    if (o?.visible) helpers.push(o);
+  }
   for (const o of helpers) o.visible = false;
   const gl = renderer.getContext(), pixel = new Uint8Array(4);
   // Let the camera's auto-exposure and white balance (fx/exposure.js) settle on this view: between captures the
