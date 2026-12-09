@@ -90,12 +90,13 @@ function inertApi() {
 
 /**
  * Options: input, setCam, camera, rovG, music, getWorld, readOnly, params, hidden (aids hidden in cutscenes and
- * twists), plain (clears structure highlights), snapshot (renders and returns the canvas for report thumbnails).
+ * twists), plain (clears structure highlights), send (the dive pauses through the opening), renderer and scene
+ * (the frame a deliverable is accepted on becomes a report thumbnail).
  */
 export function installChapter1({
   input, setCam, camera, rovG, music = null, getWorld = null, readOnly = false,
   params = new URLSearchParams(globalThis.location?.search || ''),
-  hidden = [], plain = null, snapshot = null, send = null,
+  hidden = [], plain = null, send = null, renderer = null, scene = null,
 } = {}) {
   const missionId = readOnly ? '' : wantedMission(params);
   if (!missionId) {
@@ -355,8 +356,13 @@ export function installChapter1({
     stage.stamp.classList.toggle('visible', clock < stampedUntil && !CLOSING_BEATS.includes(view?.beat));
   }
   // Report thumbnails: the frame the deliverable was accepted on, scaled down at once (the buffer is not kept).
+  function snapshot() {
+    if (!renderer || !scene || !camera) return null;
+    renderer.render(scene, camera);
+    return renderer.domElement;
+  }
   function capture(item) {
-    const canvas = snapshot?.();
+    const canvas = snapshot();
     if (!canvas) return;
     try {
       const thumb = document.createElement('canvas');
