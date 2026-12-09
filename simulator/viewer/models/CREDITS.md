@@ -170,11 +170,26 @@ R5 港區的藤壺剖面、貽貝殼、海藻葉、岸壁配件、岸吊、天�
 The training-pool A/B/C wall plates are original procedural artwork. The viewer draws
 their lettering, border and scale bars on a canvas in `story/prologue.js`.
 
+## V2 港口近景
+
+`harbor/*.glb`、各 GLB 內的 base color／ORM／normal 與 `harbor/pile-*.jpg` 皆由本專案
+`cad/build_harbor_props.py` 以原創幾何、剖面、雜訊與高度場產生，授權 CC0-1.0。
+未使用攝影素材、外部模型或掃描。樁圖每次水平重複對應約 0.94 m 周長，垂直範圍自水面上 2 m 到水下 18 m。
+
+V2 修訂的樁面色圖、法線、ORM 與高度圖皆以公尺為單位，從原創藤壺板片、雙殼瓣、
+細藻及海鞘剖面烘焙。鐵件鏽蝕、沉積膜、貽貝足絲與雙水管海鞘也由同一支 Blender
+腳本產生。獨立的 `harbor/chain-links.glb` 提供連續鏈環。以上資產皆為 CC0-1.0。
+
 ### 自由潛水的碧海號螺槳
 
 原創程序幾何，使用本專案既有的螺槳輪轂、槳葉繪製與碰撞形狀。自由潛水情境將脫落的螺槳放在船艉外側。
 
 `crew/cloth-normal.png` is original procedural artwork, generated deterministically by `cad/crew_surface.py`; no third-party photographs, texture source, logos, or manufacturer designs are used. The crew clothing palettes and fitted PPE are art-direction assumptions: the story bible defines roles and ages, not a physical appearance sheet. The anatomical head is the only newly incorporated third-party asset; no runtime dependency was added.
+
+### K2 過場動畫
+
+修纜船、海底電纜、虛構海峽圖、新聞框與班簿紙頁皆為 `story/cinematic/` 的原創程序幾何與程式繪圖，無船名、國旗或品牌。
+場景沿用遊戲既有的站點、工作艇、人員與 ROV 模型。環境聲由既有環境音軌合成，配樂沿用上列遊戲曲目。
 
 ### Theme film typography (external build input; not shipped)
 

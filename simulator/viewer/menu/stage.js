@@ -595,7 +595,9 @@ export function createStage(host, { quality = 'auto' } = {}) {
   function frame(now) {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
-    if (still || skipFrame(now)) return;
+    const covered = document.getElementById('cinematicPlayer');
+    if (covered) last = now;
+    if (covered || still || skipFrame(now)) return;
     const seconds = (now - last) / 1000;
     const dt = Math.min(0.05, seconds);
     last = now;

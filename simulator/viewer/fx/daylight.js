@@ -412,7 +412,9 @@ function aimShadow(sun, mapSize) {
   sun.shadow.autoUpdate = true;
 }
 
-export function createDaylight(scene, {base = 'models/', normals = null} = {}) {
+// presets: extra named presets for this rig only (the storyboard player's dawn); the game's table is unchanged.
+export function createDaylight(scene, {base = 'models/', normals = null, presets = {}} = {}) {
+  const table = {...DAYLIGHT_PRESETS, ...presets};
   const hemi = new THREE.HemisphereLight(UNDERWATER_DAYLIGHT.sky, UNDERWATER_DAYLIGHT.ground,
     UNDERWATER_DAYLIGHT.hemisphere);
   const sun = new THREE.DirectionalLight(UNDERWATER_DAYLIGHT.sun, UNDERWATER_DAYLIGHT.sunIntensity);
@@ -448,7 +450,7 @@ export function createDaylight(scene, {base = 'models/', normals = null} = {}) {
   }
 
   function applyPreset(name, waterType) {
-    preset = DAYLIGHT_PRESETS[name];
+    preset = table[name];
     sunDirection(preset, direction);
     uniforms.uSunDir.value.copy(direction);
     setVector(uniforms.uSunRadiance.value, preset.sunColour, preset.sun);
@@ -530,9 +532,10 @@ export function createDaylight(scene, {base = 'models/', normals = null} = {}) {
    * no sea so the vehicle stays visible from above. `surface` (the viewer's flat surface) is hidden while the
    * sea shows. Automatic quality's fallback (effects suppressed) drops the shadow pass.
    */
-  function update({camera, world = null, dt = 0, view = 'chase', surface = null, renderer = null} = {}) {
+  function update({camera, world = null, dt = 0, view = 'chase', surface = null, renderer = null,
+    sky: named = null} = {}) {
     const effectsSuppressed = !!(renderer && renderQualityState(renderer)?.effectsSuppressed);
-    const name = daylightPresetFor(world);
+    const name = Object.hasOwn(table, named || '') ? named : daylightPresetFor(world);
     const waterType = world?.scenario?.water_type ?? null;
     const key = `${name}|${waterType}`;
     if (key !== presetName) {
