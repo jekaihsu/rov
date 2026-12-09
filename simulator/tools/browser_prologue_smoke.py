@@ -15,11 +15,20 @@ STATE = """() => {
           locked:s.locked, hold:s.keep_depth, target:s.campaign.node?.target};
 }"""
 
+RECORD_BEATS = """() => {
+  const root = document.querySelector('#prologue');
+  window.__prologueBeats = [root.dataset.beat];
+  new MutationObserver(function record() {
+    const beats = window.__prologueBeats;
+    if (beats[beats.length - 1] !== root.dataset.beat) beats.push(root.dataset.beat);
+  }).observe(root, {attributes: true, attributeFilter: ['data-beat']});
+}"""
+
 
 def capture(page, path):
     skip_render(page, False)
     page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
-    page.screenshot(path=str(path), quality=82)
+    page.screenshot(path=str(path), type='jpeg', quality=82, timeout=timeout(30000))
     skip_render(page)
 
 
@@ -39,9 +48,41 @@ def flight_keys(page):
       return pairs;
     }""")
 
+# Photo stations sit this far short of each landmark, facing it (qysim/harbor_shallows.py), so the landmark is
+# centred. The shutter only counts from at least 2 m short along the launch-lane bearing (campaign/beats.py).
+STATION_M = 2.6
+# Hold the camera half a metre over the crab pot lid rather than at the bed.
+FLOOR_DEPTH = 5.1
+
+
+def station_keys(state, keys):
+    """Face the beat target, close to the photo station, match depth, then press the shutter."""
+    target = state['target']
+    north = target[0] - state['p'][0]
+    east = target[1] - state['p'][1]
+    down = min(target[2], FLOOR_DEPTH) - state['p'][2]
+    distance = math.hypot(north, east)
+    radial = math.hypot(target[0], target[1])
+    stand_off = (north * target[0] + east * target[1]) / radial
+    error = (math.degrees(math.atan2(east, north)) - state['yaw'] + 540) % 360 - 180
+    want = set()
+    if abs(error) > 8:
+        want.add(keys['yaw'][int(error < 0)])
+    if abs(error) < 25:
+        if distance > STATION_M + .45:
+            want.add(keys['surge'][0])
+        elif distance < STATION_M - .35 or stand_off < 2.15:
+            want.add(keys['surge'][1])
+    if abs(down) > .35:
+        want.add(keys['heave'][int(down > 0)])
+    framed = abs(error) < 9 and stand_off >= 2.15 and abs(down) < .5 and distance < STATION_M + .6
+    return want, 'photo' if framed else None
+
+
 def play_prologue(page, shots=None, keys=None):
     keys = keys or flight_keys(page)
     page.wait_for_function('document.querySelector("#prologue")?.dataset.beat', polling=30, timeout=timeout(90000))
+    page.evaluate(RECORD_BEATS)
     skip_render(page)
     frames = []
     seen = []
@@ -60,8 +101,8 @@ def play_prologue(page, shots=None, keys=None):
             print(beat, state['p'], flush=True)
             if shots and beat not in ('A', 'B', 'C'):
                 path = shots / f'{len(seen):02}-{beat}.jpg'
-                if beat == 'establish':
-                    # Live frames so sternLaunchShot and the letterbox transition settle; stay under the 5 s limit.
+                if beat in ('establish', 'ais'):
+                    # Live frames so the scripted shot and the letterbox settle. Frames advance the shot clock.
                     skip_render(page, False)
                     page.wait_for_timeout(800)
                     capture(page, path)
@@ -72,34 +113,19 @@ def play_prologue(page, shots=None, keys=None):
                 frames.append((path, beat))
             if beat == 'report':
                 assert '3/3' in page.locator('#prologue .cold-open-words').inner_text()
-        if beat == 'unlock' or beat in ('approach', 'descend', 'hold', 'A', 'B', 'C') and state['locked']:
+        if beat == 'unlock' or beat in ('descend', 'approach', 'hold', 'A', 'B', 'C') and state['locked']:
             if state['locked']:
                 tap = 'lock'
-        elif beat == 'approach':
-            want.add(keys['surge'][0])
         elif beat == 'descend':
             want.add(keys['heave'][1])
+        elif beat == 'approach':
+            want.add(keys['surge'][0])
+            if state['p'][2] < 2.6:
+                want.add(keys['heave'][1])
         elif beat == 'hold' and not state['hold']:
             tap = 'depth'
         elif state['target']:
-            north, east, down = (a-b for a, b in zip(state['target'], state['p']))
-            tn, te, _ = state['target']
-            distance = math.hypot(tn, te)
-            stand_off = (north * tn + east * te) / distance
-            # Approach a camera station five metres out from the wall, then yaw toward the printed plate.
-            travel_n = north - 5 * tn / distance
-            travel_e = east - 5 * te / distance
-            station = math.hypot(travel_n, travel_e) > 1.6
-            bearing = math.atan2(travel_e, travel_n) if station else math.atan2(east, north)
-            error = (math.degrees(bearing) - state['yaw'] + 540) % 360 - 180
-            if abs(error) > 9:
-                want.add(keys['yaw'][int(error < 0)])
-            if station and abs(error) < 22:
-                want.add(keys['surge'][0])
-            if abs(down) > 0.45:
-                want.add(keys['heave'][int(down > 0)])
-            if not station and abs(error) < 10 and stand_off > 2.5 and abs(down) < 0.7:
-                tap = 'photo'
+            want, tap = station_keys(state, keys)
         for key in held - want:
             page.keyboard.up(key)
         for key in want - held:
@@ -115,7 +141,9 @@ def play_prologue(page, shots=None, keys=None):
         page.wait_for_timeout(110)
     skip_render(page, False)
     assert state['status'] == 'completed', state
-    expected = 'black establish unlock approach descend coast hold trim A B C report licence harbor'.split()
+    expected = 'black establish unlock descend approach coast hold trim A B C report ais licence harbor'.split()
+    # Polling can miss a short card on a loaded machine. The page records every beat it presents.
+    seen = page.evaluate('window.__prologueBeats') or seen
     # The results smoke attaches after menu navigation. Only the dedicated capture must witness the first frame.
     if not shots:
         assert seen[0] in expected[:3], seen

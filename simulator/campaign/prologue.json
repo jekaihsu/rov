@@ -284,7 +284,7 @@
     },
     {
       "id": "establish",
-      "limit": 5,
+      "limit": 8,
       "radio": "establish",
       "speaker": "tender",
       "hud": [],
@@ -307,24 +307,6 @@
         "op": "eq",
         "value": false
       },
-      "next": "approach"
-    },
-    {
-      "id": "approach",
-      "limit": 85,
-      "radio": "approach",
-      "speaker": "ma",
-      "hud": [
-        "heading"
-      ],
-      "hint": "surge",
-      "idle": 15,
-      "reminder": "again",
-      "condition": {
-        "path": "pos.0",
-        "op": "gt",
-        "value": 3.2
-      },
       "next": "descend"
     },
     {
@@ -342,7 +324,26 @@
       "condition": {
         "path": "pos.2",
         "op": "gt",
-        "value": 4.0
+        "value": 2.5
+      },
+      "next": "approach"
+    },
+    {
+      "id": "approach",
+      "limit": 85,
+      "radio": "approach",
+      "speaker": "ma",
+      "hud": [
+        "depth",
+        "heading"
+      ],
+      "hint": "surge",
+      "idle": 15,
+      "reminder": "again",
+      "condition": {
+        "path": "pos.0",
+        "op": "gt",
+        "value": 3.0
       },
       "next": "coast"
     },
@@ -407,7 +408,7 @@
         "photo"
       ],
       "target": [
-        4.0,
+        5.3,
         0.0,
         2.8
       ],
@@ -432,9 +433,9 @@
         "photo"
       ],
       "target": [
-        3.6,
-        1.2,
-        4.4
+        5.0,
+        1.9,
+        5.5
       ],
       "hint": "photo",
       "idle": 15,
@@ -457,8 +458,8 @@
         "photo"
       ],
       "target": [
-        5.4,
-        -1.6,
+        7.0,
+        -2.8,
         2.8
       ],
       "hint": "photo",
@@ -477,6 +478,17 @@
       "radio": "report",
       "speaker": "lin",
       "hud": [],
+      "next": "ais"
+    },
+    {
+      "id": "ais",
+      "limit": 8,
+      "radio": "ais",
+      "speaker": "fang",
+      "hud": [],
+      "cinematic": true,
+      "shot": "ais",
+      "cue": "cinematic",
       "next": "licence"
     },
     {

@@ -13,42 +13,69 @@ import {licenceSerial, showLicenceAward} from '../brand/licence_award.js';
 import {showTitleCard} from '../brand/chapter_card.js';
 import {chapterCardData} from '../brand/chapters.js';
 
-const MARK_LABELS = Object.freeze({A: '2', B: '籠', C: '卸'});
-// Visual mount points (landmark faces). Beat targets stay on the stand-off poses used by photo_matches.
-const MARK_FACES = Object.freeze({
-  A: [6.0, 0.0, 2.8],
-  B: [5.2, 2.0, 5.2],
-  C: [7.0, -2.8, 2.8],
-});
+// Pile 2 (NED metres) carries the number plate the first photo station frames. The crab pot and the shackle are
+// photographed as they are: they need no label.
+const PILE_PLATE = Object.freeze({north: 6.0, east: 0.0, radius: .65, depth: 2.8, label: '2'});
+// Frames advance the presented clock by at most this much, so a stalled or captured page cannot skip a shot.
+const FRAME_STEP_MAX_S = .5;
+// Long-lens shot from the work-boat deck out past the breakwater head (three.js metres, see harbor_shallows_scene).
+const AIS_SHOT = Object.freeze({eye: [.6, 2.3, -6.2], from: [14, 4.5, -120], to: [30, 6, -170], fov: [28, 20]});
 
-function wallPlate(id, target) {
-  const [north, east, depth] = MARK_FACES[id] || target;
+function plateTexture(label) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
+  canvas.width = 256;
+  canvas.height = 192;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#e3dec6';
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.fillStyle = '#163540';
-  ctx.fillRect(8, 8, 240, 240);
-  ctx.fillStyle = '#f3eedb';
-  ctx.font = 'bold 140px sans-serif';
+  ctx.fillStyle = '#d6d2c0';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = '#1d2326';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(12, 12, 232, 168);
+  ctx.fillStyle = '#1d2326';
+  ctx.font = 'bold 132px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(MARK_LABELS[id] || id, 128, 170);
-  for (let x = 18; x < 240; x += 20) ctx.fillRect(x, 211, 10, 17);
+  ctx.fillText(label, 128, 146);
+  // Slime and early growth creep in from the edges of a plate that has been in the water a season.
+  ctx.fillStyle = 'rgba(72, 92, 58, .35)';
+  for (let i = 0; i < 26; i++) {
+    const edge = i % 4;
+    const x = edge === 1 ? 236 + (i % 3) * 6 : edge === 3 ? 6 + (i % 3) * 5 : 10 + (i * 37) % 236;
+    const y = edge === 0 ? 8 + (i % 3) * 5 : edge === 2 ? 178 - (i % 3) * 5 : 10 + (i * 53) % 172;
+    ctx.beginPath();
+    ctx.arc(x, y, 5 + (i * 7) % 11, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85), new THREE.MeshBasicMaterial({map}));
-  const radial = Math.hypot(north, east) || 1;
-  // Sit on the near face of the landmark so the mark reads as a pile / gear plate, not a free float.
-  plate.position.set(-east + (east / radial) * 0.35, -depth, north - (north / radial) * 0.35);
-  plate.lookAt(0, -depth, 0);
+  return map;
+}
+
+/** Enamel number plate wrapped on the face of pile 2 that looks back toward the launch lane. */
+function pilePlate() {
+  const {north, east, radius, depth, label} = PILE_PLATE;
+  const arc = .62 / radius;
+  const shell = new THREE.CylinderGeometry(radius + .014, radius + .014, .46, 12, 1, true, Math.PI - arc / 2, arc);
+  const material = new THREE.MeshStandardMaterial({map: plateTexture(label), roughness: .85, metalness: 0});
+  const plate = new THREE.Mesh(shell, material);
+  plate.position.set(-east, -depth, north);
   return plate;
+}
+
+function aisShot(camera, progress) {
+  const k = Math.min(1, Math.max(0, progress));
+  camera.position.set(...AIS_SHOT.eye);
+  const look = new THREE.Vector3(...AIS_SHOT.from).lerp(new THREE.Vector3(...AIS_SHOT.to), k);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(look);
+  camera.fov = AIS_SHOT.fov[0] + (AIS_SHOT.fov[1] - AIS_SHOT.fov[0]) * k;
+  camera.updateProjectionMatrix();
 }
 
 /** Boat-stern establishing shot: from the work-boat transom above the water, looking at the ROV as it settles. */
 function sternLaunchShot(camera, rovG, spool, progress) {
   const k = Math.min(1, Math.max(0, progress));
-  // Three.js: (-east, -depth, north). Eye sits on the work-boat deck aft of the spool so the hull, ROV and piles share the frame.
+  // Three.js: (-east, -depth, north). Eye sits on the work-boat deck aft of the spool so the hull, ROV and piles
+  // share the frame.
   const spoolN = spool?.[0] || -5;
   const eye = new THREE.Vector3(
     0.35 + 0.4 * k,
@@ -70,7 +97,7 @@ export function prologueControlsBlocked(state) {
   return campaign?.directed && campaign.status === 'active' && (campaign.node?.cinematic || campaign.node?.card);
 }
 
-export function installPrologue({input, send, camera, scene, rovG, setCam, music}) {
+export function installPrologue({input, send, camera, scene, rovG, setCam, music, hidden = [], plain = () => {}}) {
   const look = createCinematicLook();
   const voice = installVoice();
   let stage;
@@ -83,6 +110,8 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   let lastCount = 0;
   let stampedUntil = 0;
   let shotStart = 0;
+  let presentedClock = 0;
+  let lastFrameAt = null;
   let retryAt = 0;
   let nextLineAt = null;
   let family = 'keyboard';
@@ -109,7 +138,7 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     beat = node;
     entered = s.campaign.beat_since;
     lastInput = s.t;
-    shotStart = performance.now() / 1000;
+    shotStart = presentedClock;
     reminded = false;
     retryAt = 0;
 
@@ -162,6 +191,7 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
       plate.material.map.dispose();
       plate.material.dispose();
     }
+    plates = [];
     stage.body.classList.remove('cold-open', 'cold-open-cinematic');
     delete stage.body.dataset.coldReveal;
     delete stage.body.dataset.coldHint;
@@ -179,11 +209,11 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     if (Array.isArray(s.spool)) spool = s.spool;
     if (!stage) {
       stage = createBeatStage('prologue', [STRINGS.site, STRINGS.sub], '');
-      plates = c.plates.map(({id, target}) => wallPlate(id, target));
-      scene.add(...plates);
+      plates = c.plates.some(plate => plate.id === 'A') ? [pilePlate()] : [];
+      if (plates.length) scene.add(...plates);
     }
     if (beat?.id !== c.node.id || s.t < entered) enter(c.node, s);
-    const presented = performance.now() / 1000 - shotStart;
+    const presented = presentedClock - shotStart;
     const age = beat.cinematic || beat.card ? Math.min(presented, s.t - entered) : s.t - entered;
     if (nextLineAt !== null && s.t >= nextLineAt) {
       say(beat.radio, s.t, c.accepted);
@@ -238,9 +268,17 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   }
 
   function frame() {
-    if (!beat?.location) return;
-    const progress = Math.min(1, (performance.now() / 1000 - shotStart) / beat.limit);
-    if (beat.id === 'establish') sternLaunchShot(camera, rovG, spool, progress);
+    const now = performance.now() / 1000;
+    presentedClock += lastFrameAt === null ? 0 : Math.min(FRAME_STEP_MAX_S, Math.max(0, now - lastFrameAt));
+    lastFrameAt = now;
+    if (!stage) return;
+    // The crew's radio and the plates say where to look. Objective spheres and the guide line stay off.
+    for (const object of hidden) object.visible = false;
+    plain();
+    if (!beat?.location && !beat?.shot) return;
+    const progress = Math.min(1, (presentedClock - shotStart) / beat.limit);
+    if (beat.shot === 'ais') aisShot(camera, progress);
+    else if (beat.id === 'establish') sternLaunchShot(camera, rovG, spool, progress);
     else establishingShot(camera, rovG, progress);
   }
   return {update, frame};

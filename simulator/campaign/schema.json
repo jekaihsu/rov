@@ -352,6 +352,9 @@
           "location": {
             "type": "boolean"
           },
+          "shot": {
+            "type": "string"
+          },
           "onBreak": {
             "type": "string"
           },

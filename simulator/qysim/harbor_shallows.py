@@ -7,15 +7,18 @@ scenario data for the existing physics (AGENTS.md): piles and debris reuse the s
 Layout (NED metres, origin at the launch lane):
 
 * seabed 6 m (within the 4–8 m training band), clear morning, slack tide, visibility 8 m;
+* the vehicle starts afloat at the transom, as at a real launch, about 5 m short of pile 2;
 * three concrete piles on a short jetty face, pile 2 dead ahead and inside the start visibility cone;
 * a floating pontoon with marker, anchor chain and a mid-depth shackle (the last photo station);
-* a crab pot, a tyre, cut cable and rubble on the bed;
+* a crab pot (about 0.75 m across) on the bed beside pile 2, a tyre, cut cable and rubble;
 * fish schools parked between the piles (a jetty is an artificial reef);
 * the spool sits south of the start so the tether rises aft of the camera when the pilot faces the piles;
 * a light northward current (0.18 kn) drifts an unlocked vehicle toward pile 2 when the sticks are released.
 
 No full quay Wall (kind=quay): the viewer's 20 m quay back-face only matches harbour_inspection's wide cope.
-A plain backdrop wall keeps a depth cue without that mesh/collision mismatch. Photo objectives are stand-off poses.
+A plain backdrop wall, 2 m above the water like a working quay, keeps a depth cue without that mesh/collision
+mismatch; the viewer dresses it as a quay face (viewer/harbor_shallows_scene.js). Objectives are stand-off poses
+2.3 m short of each landmark, facing it, so every photo station puts the landmark in the middle of the frame.
 """
 from __future__ import annotations
 
@@ -34,19 +37,21 @@ STRINGS = {
 
 SEABED = 6.0
 VISIBILITY_M = 8.0
-START = (0.0, 0.0, 1.8)
+START = (0.3, 0.0, 0.4)
 START_HEADING = 0.0
 SPOOL = (-5.0, 0.0, 0.0)
 TETHER_LENGTH = 22.0
 CURRENT_KN = 0.18
 CURRENT_DIR = 0.0
-PILE_2_FACE = (6.0, 0.0, 2.8)
-PILE_2 = (4.0, 0.0, 2.8)
-# Crab pot sits off pile 2's east toe, shallow enough to read inside the 8 m cone from mid-water.
-CRAB_POT_FACE = (5.2, 2.0, 5.2)
-CRAB_POT = (3.6, 1.2, 4.4)
+# Number plate on pile 2's south face (pile radius 0.65 m at north 6 m).
+PILE_2_FACE = (5.3, 0.0, 2.8)
+PILE_2 = (3.0, 0.0, 2.8)
+# Crab pot on the bed off pile 2's east toe; the station sits half a metre above its lid.
+CRAB_POT_BASE = (5.0, 1.9, SEABED)
+CRAB_POT_FACE = (5.0, 1.9, 5.5)
+CRAB_POT = (2.9, 1.1, 5.1)
 SHACKLE_FACE = (7.0, -2.8, 2.8)
-SHACKLE = (5.4, -1.6, 2.8)
+SHACKLE = (5.0, -1.9, 2.8)
 FISH = (
     {"home": (4.0, -1.8, 2.8), "count": 48},
     {"home": (5.5, 1.6, 2.6), "count": 56},
@@ -73,7 +78,7 @@ def _pontoon_and_chain(sea: float) -> list:
         Cylinder("Pontoon marker", (7.8, -2.8, 0.4), (7.8, -2.8, 1.2), 0.22, "debris_pipe"),
         Cylinder("Pontoon chain upper", (7.0, -2.8, 0.4), (7.0, -2.8, 2.5), 0.045, "debris_pipe"),
         Cylinder("Pontoon chain lower", (7.0, -2.8, 3.1), (7.0, -2.8, sea - 0.15), 0.045, "debris_pipe"),
-        Box("Pontoon shackle", SHACKLE_FACE, (0.28, 0.2, 0.22), 35, "debris_block"),
+        Box("Pontoon shackle", SHACKLE_FACE, (0.12, 0.1, 0.3), 35, "debris_block"),
         Box("Pontoon anchor block", (7.0, -2.8, sea - 0.25), (0.55, 0.45, 0.25), 10, "debris_block"),
     ]
     dressing.snaggable(obs[-2:], dressing.SNAG_HOLD_DEBRIS)
@@ -81,7 +86,8 @@ def _pontoon_and_chain(sea: float) -> list:
 
 
 def _bed_props(sea: float) -> list:
-    crab = Box("Harbor crab pot", CRAB_POT_FACE, (0.95, 0.75, 0.55), -20, "debris_block")
+    north, east, bed = CRAB_POT_BASE
+    crab = Box("Harbor crab pot", (north, east, bed - 0.33), (0.38, 0.38, 0.33), -20, "debris_block")
     tyre = Box("Harbor tyre", (3.5, -2.2, sea - 0.13), (0.45, 0.45, 0.13), 40, "tyre")
     cable = Cylinder("Harbor cut cable", (3.0, 1.2, sea - 0.08), (5.2, 0.3, sea - 0.08), 0.06, "debris_pipe")
     rubble = SnagFeature("Harbor rubble", (8.5, 1.2, sea), 0.35, 0.4, item="rock")
@@ -93,7 +99,7 @@ def harbor_obstacles_shallows(sea: float) -> list:
     """Piles, pontoon gear, bed props and a plain backdrop wall (not kind=quay)."""
     # Plain wall: poolWall mesh, no 20 m quay back-face. Faces the start so it reads as a quay line.
     # Reuse dress_quay / quay_debris for fenders, bollards, toe rock and bed clutter without the quay mesh.
-    backdrop = Wall("Harbor backdrop", (14.0, 0.0, 0.0), 180, 24, -0.5, "wall")
+    backdrop = Wall("Harbor backdrop", (14.0, 0.0, 0.0), 180, 60, -2.0, "wall")
     obs = [backdrop] + _piles(sea)
     obs += dressing.dress_quay(backdrop, sea, keep_clear=(0.0,))
     obs += dressing.quay_debris(backdrop, sea)
