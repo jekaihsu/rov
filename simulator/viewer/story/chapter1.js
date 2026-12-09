@@ -613,7 +613,7 @@ export function installChapter1({
       element('div', 'chapter1-desk', STRINGS.paper.window));
     paper.dataset.shot = '0';
     paperEl = paper;
-    stage.root.append(paper);
+    stage.root.insertBefore(paper, stage.radio);
     requestAnimationFrame(function reveal() {
       paper.classList.add('visible');
     });

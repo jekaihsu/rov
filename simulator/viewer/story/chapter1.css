@@ -56,8 +56,8 @@ body.chapter1 .sonar-panel { right: 6vw; bottom: 30vh; }
   transition: opacity .6s ease-out; }
 .chapter1-paper.visible { opacity: 1; }
 .chapter1-sheets { position: relative; width: min(520px, 56vw); aspect-ratio: 4 / 3; }
-/* The carbon copies sit above the subtitle line: the radio stays readable over the paper beats. */
-.cold-open-layer:has(.chapter1-paper.visible) .cold-open-radio { z-index: 3; }
+/* The carbon copies sit above the subtitle line and under it in the layer order (chapter1.js), so the radio stays
+   readable over the paper beats. */
 .chapter1-sheet { position: absolute; inset: 0; padding: 26px 28px; background: #ece6d6; color: #2a3a52;
   font: 15px/1.7 "Noto Serif TC", serif; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); transition: transform 1.4s ease; }
 .chapter1-sheet + .chapter1-sheet { background: #d8dbe7; color: #2b3f7a;
