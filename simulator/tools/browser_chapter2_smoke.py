@@ -405,10 +405,10 @@ def open_contract(page, contract_id, vehicle):
 LAP_RADIUS = 20.2
 LEE_RADIUS = 21.8
 LEE_ARC = (25, 155)
-# The billow picture: off the peak of the belly (clock 3, due east of the pen centre), about 4 m from the net.
+# The billow picture: at the first lap waypoint near the peak of the belly (clock 3, due east of the pen centre),
+# on the wide line (about 3 m off the net). The pilot only stops and turns there: standing further out lays the
+# tether toward the east mooring line.
 FRAME_ARC = (80, 100)
-FRAME_BEARING = 90
-FRAME_RADIUS = 23.0
 
 
 def lap_leg(run, angles, depth=9.0):
@@ -433,13 +433,13 @@ def lap_leg(run, angles, depth=9.0):
         previous = angle
         if run.extra.get('lee') and 'lee-shot' not in run.extra and FRAME_ARC[0] <= angle % 360 <= FRAME_ARC[1]:
             run.extra['lee-shot'] = True
-            frame_billow(run, depth)
+            frame_billow(run, angle, depth)
 
 
-def frame_billow(run, depth):
-    """The C2-1 twist picture: stand off the top of the lee belly, turn square to the net and put the lamps on it so
+def frame_billow(run, angle, depth):
+    """The C2-1 twist picture: stop off the top of the lee belly, turn square to the net and put the lamps on it so
     the bulge reads (bright, close middle; darker, curving edges), then lamps off and on round."""
-    spot = pilot.ring_point(FRAME_BEARING, FRAME_RADIUS, depth)
+    spot = pilot.ring_point(angle, LEE_RADIUS, depth)
     face = pilot.bearing(spot, pilot.PEN_CENTER)
     goal = {'point': spot, 'heading': face, 'tol': 0.6, 'speed': 0.3}
     try:
