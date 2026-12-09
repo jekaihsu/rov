@@ -14,7 +14,9 @@ Layout (NED metres, origin at the launch lane):
 * a crab pot (about 0.75 m across, 0.66 m tall) on the bed beside pile 2, a tyre, cut cable and rubble;
 * fish schools parked between the piles (a jetty is an artificial reef);
 * the spool sits south of the start so the tether rises aft of the camera when the pilot faces the piles;
-* a light northward current (0.18 kn) drifts an unlocked vehicle toward pile 2 when the sticks are released.
+* a light northward set at mid-water (0.18 kn) drifts an unlocked vehicle toward pile 2 when the sticks are
+  released at working depth. The surface layer is near still (0.03 kn) in the lee of the jetty, so the vehicle
+  waits by the transom while the crew talk it into the water (provisional values, not a survey).
 
 No full quay Wall (kind=quay): the viewer's 20 m quay back-face only matches harbour_inspection's wide cope.
 A plain backdrop wall, 2 m above the water like a working quay, keeps a depth cue without that mesh/collision
@@ -43,6 +45,8 @@ START_HEADING = 0.0
 SPOOL = (-9.0, 0.0, 0.0)
 TETHER_LENGTH = 22.0
 CURRENT_KN = 0.18
+SURFACE_KN = 0.03
+BOTTOM_KN = 0.08
 CURRENT_DIR = 0.0
 # Number plate on pile 2's south face (pile radius 0.65 m at north 6 m).
 PILE_2_FACE = (5.3, 0.0, 2.8)
@@ -118,9 +122,9 @@ def harbor_shallows() -> Scenario:
         bnl_height_m=1.0, bnl_mg_l=1.2,
         obstacles=harbor_obstacles_shallows(sea),
         current=CurrentProfile(
+            SURFACE_KN, CURRENT_DIR,
             CURRENT_KN, CURRENT_DIR,
-            CURRENT_KN * 0.7, CURRENT_DIR,
-            CURRENT_KN * 0.4, CURRENT_DIR,
+            BOTTOM_KN, CURRENT_DIR,
             TI_SHELTERED,
         ),
         start_pos=START, start_heading_deg=START_HEADING, spool_pos=SPOOL,

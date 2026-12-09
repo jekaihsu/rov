@@ -42,14 +42,33 @@ class HarborShallowsSiteTests(unittest.TestCase):
         self.assertGreater(site.TETHER_LENGTH, run + 5.0)
 
 
+# The coast and hold beats run at working depth, after the vehicle has dived from the transom.
+COAST_DEPTH = 2.8
+
+
+def at_coast_depth(sim):
+    """Place the locked vehicle at working depth and let the depth sensor settle before the beat starts."""
+    sim.vehicle.s.pos[2] = COAST_DEPTH
+    for _ in range(int(0.5 / sim.dt)):
+        sim.step()
+    return sim
+
+
 class HarborShallowsDriftTests(unittest.TestCase):
+    def test_vehicle_waits_by_the_transom_while_the_crew_talk_it_in(self):
+        """Locked at the surface through the opening shots, the near-still surface layer keeps it short of the piles."""
+        sim = Simulator('harbor_shallows', seed=42)
+        for _ in range(int(20.0 / sim.dt)):
+            sim.step()
+        self.assertLess(sim.vehicle.s.pos[0], site.START[0] + 1.5)
+
     def test_slack_current_drifts_unlocked_vehicle_toward_pile_2(self):
         """Hands-off with thrusters unlocked: the northward set carries the vehicle toward pile 2 within 18 s.
 
         This is the prologue's reliable small incident (coast / hold): learn depth hold and trim against a real
         force built only from scenario current data — no vehicle or tether model changes.
         """
-        sim = Simulator('harbor_shallows', seed=42)
+        sim = at_coast_depth(Simulator('harbor_shallows', seed=42))
         rc = sim.rc_physical
         rc.rc_lock = 0
         rc.keep_depth = 0
@@ -66,10 +85,10 @@ class HarborShallowsDriftTests(unittest.TestCase):
                 break
         self.assertTrue(drifted, 'vehicle should close on pile 2 under the slack-water set with sticks released')
         # Depth also changes without the hold (buoyancy / residual heave), matching the coast beat's drift cue.
-        self.assertNotAlmostEqual(sim.depth, site.START[2], places=2)
+        self.assertNotAlmostEqual(sim.depth, COAST_DEPTH, places=2)
 
     def test_depth_hold_limits_vertical_wander_while_current_still_sets(self):
-        sim = Simulator('harbor_shallows', seed=42)
+        sim = at_coast_depth(Simulator('harbor_shallows', seed=42))
         rc = sim.rc_physical
         rc.rc_lock = 0
         rc.keep_depth = 1
