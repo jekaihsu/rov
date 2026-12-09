@@ -48,6 +48,9 @@ def flight_keys(page):
       return pairs;
     }""")
 
+FLIGHT_BEATS = ('descend', 'approach', 'coast', 'hold', 'trim', 'A', 'B', 'C')
+# Depth hold is taught in the hold beat. From then on the pilot keeps it on.
+HOLD_BEATS = ('hold', 'trim', 'A', 'B', 'C')
 # Photo stations sit this far short of each landmark, facing it (qysim/harbor_shallows.py), so the landmark is
 # centred. The shutter only counts from at least 2 m short along the launch-lane bearing (campaign/beats.py).
 STATION_M = 2.6
@@ -88,6 +91,7 @@ def play_prologue(page, shots=None, keys=None):
     seen = []
     held = set()
     last_press = 0
+    last_report = 0
     deadline = time.monotonic() + timeout(420000) / 1000
     while time.monotonic() < deadline:
         state = page.evaluate(STATE)
@@ -113,17 +117,22 @@ def play_prologue(page, shots=None, keys=None):
                 frames.append((path, beat))
             if beat == 'report':
                 assert '3/3' in page.locator('#prologue .cold-open-words').inner_text()
-        if beat == 'unlock' or beat in ('descend', 'approach', 'hold', 'A', 'B', 'C') and state['locked']:
+        if time.monotonic() - last_report > 5:
+            last_report = time.monotonic()
+            print('  ', beat, [round(v, 2) for v in state['p']], 'locked' if state['locked'] else 'armed',
+                  'hold' if state['hold'] else '', flush=True)
+        # A captured or stalled page can outlast the RC worker's hold, and the failsafe locks the motors. Re-arm.
+        if beat == 'unlock' or beat in FLIGHT_BEATS and state['locked']:
             if state['locked']:
                 tap = 'lock'
+        elif beat in HOLD_BEATS and not state['hold']:
+            tap = 'depth'
         elif beat == 'descend':
             want.add(keys['heave'][1])
         elif beat == 'approach':
             want.add(keys['surge'][0])
             if state['p'][2] < 3.3:
                 want.add(keys['heave'][1])
-        elif beat == 'hold' and not state['hold']:
-            tap = 'depth'
         elif state['target']:
             want, tap = station_keys(state, keys)
         for key in held - want:

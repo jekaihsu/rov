@@ -17,8 +17,6 @@ import {chapterCardData} from '../brand/chapters.js';
 // Pile 2 (NED metres) carries the number plate the first photo station frames. The crab pot and the shackle are
 // photographed as they are: they need no label.
 const PILE_PLATE = Object.freeze({north: 6.0, east: 0.0, radius: .65, depth: 2.8, label: '2'});
-// Frames advance the presented clock by at most this much, so a stalled or captured page cannot skip a shot.
-const FRAME_STEP_MAX_S = .5;
 // Long-lens shot from the work-boat deck out past the breakwater head (three.js metres, see harbor_shallows_scene).
 const AIS_SHOT = Object.freeze({eye: [.6, 2.3, -6.2], from: [22, 4.5, -130], to: [40, 6, -172], fov: [28, 20]});
 
@@ -119,8 +117,6 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   let lastCount = 0;
   let stampedUntil = 0;
   let shotStart = 0;
-  let presentedClock = 0;
-  let lastFrameAt = null;
   let retryAt = 0;
   let nextLineAt = null;
   let family = 'keyboard';
@@ -150,7 +146,7 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     beat = node;
     entered = s.campaign.beat_since;
     lastInput = s.t;
-    shotStart = presentedClock;
+    shotStart = performance.now() / 1000;
     reminded = false;
     retryAt = 0;
 
@@ -235,7 +231,7 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     }
     if (beat?.id !== c.node.id || s.t < entered) enter(c.node, s);
     if (beat.storyboard && !filmEnded) return;
-    const presented = presentedClock - shotStart;
+    const presented = performance.now() / 1000 - shotStart;
     const age = beat.cinematic || beat.card ? Math.min(presented, s.t - entered) : s.t - entered;
     if (nextLineAt !== null && s.t >= nextLineAt) {
       say(beat.radio, s.t, c.accepted);
@@ -291,15 +287,12 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   }
 
   function frame() {
-    const now = performance.now() / 1000;
-    presentedClock += lastFrameAt === null ? 0 : Math.min(FRAME_STEP_MAX_S, Math.max(0, now - lastFrameAt));
-    lastFrameAt = now;
     if (!stage) return;
     // The crew's radio and the plates say where to look. Objective spheres and the guide line stay off.
     for (const object of hidden) object.visible = false;
     plain();
     if (!beat?.location && !beat?.shot) return;
-    const progress = Math.min(1, (presentedClock - shotStart) / beat.limit);
+    const progress = Math.min(1, (performance.now() / 1000 - shotStart) / beat.limit);
     if (beat.shot === 'ais') aisShot(camera, progress);
     else if (beat.id === 'establish') sternLaunchShot(camera, rovG, spool, progress);
     else establishingShot(camera, rovG, progress);
