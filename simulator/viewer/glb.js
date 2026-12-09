@@ -23,6 +23,13 @@ export function glbLoadLog() {
 
 if (typeof globalThis !== 'undefined') globalThis.__rovGlbLoads = glbLoads;
 
+// Optional async wrapper around the synchronous parse, so a caller can pause the sim clock first.
+let aroundParse = null;
+
+export function setAroundGlbParse(fn) {
+  aroundParse = fn;
+}
+
 export async function fetchGlb(url) {
   try {
     const r = await fetch(url);
@@ -44,7 +51,9 @@ export async function loadGLTF(...urls) {
     try {
       const buf = await fetchGlb(url);
       const fetched = performance.now();
-      const parsed = await loader.parseAsync(buf, '');
+      const resourceBase = new URL('.', new URL(url, document.baseURI)).href;
+      const parse = () => loader.parseAsync(buf, resourceBase);
+      const parsed = aroundParse ? await aroundParse(parse) : await parse();
       noteGlbLoad(url, buf.byteLength, fetched - started, performance.now() - fetched);
       return parsed;
     } catch (e) { err = e; }

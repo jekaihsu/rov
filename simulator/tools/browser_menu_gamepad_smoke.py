@@ -73,6 +73,16 @@ def press_until(page, button, target, limit=16):
     assert focused(page) == target, f'focus stopped at {focused(page)!r}, wanted {target!r}'
 
 
+def press_tab_until(page, tab_id, limit=8):
+    """Press RB until the settings-panel tab with this id is selected; the tab list order may grow."""
+    selected = 'id => document.getElementById(id)?.getAttribute("aria-selected") === "true"'
+    for _ in range(limit):
+        if page.evaluate(selected, tab_id):
+            return
+        press(page, RB)
+    assert page.evaluate(selected, tab_id), f'RB never selected {tab_id!r}'
+
+
 with sync_playwright() as playwright:
     browser = launch(playwright)
     page = browser.new_page(viewport={'width': 1600, 'height': 900})
@@ -104,8 +114,8 @@ with sync_playwright() as playwright:
     press_until(page, DOWN, 'entry-training')
     press(page, A)
     screen(page, 'training')
-    press(page, RB)
-    press(page, RB)
+    # Training opens on the drills tab; RB walks right to the internal-tools tab (past collection, S6).
+    press_tab_until(page, 'training-tab-internal')
     press_until(page, DOWN, 'openInternal')
     press(page, A)
     screen(page, 'internal')

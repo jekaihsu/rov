@@ -237,6 +237,11 @@ def collect_audio(report: Report) -> None:
 def collect_models(report: Report) -> None:
     assets = [
         ('worker.glb', 'CC0 1.0', 'https://quaternius.com/packs/animatedmen.html'),
+        ('crew/*.glb (derived from worker.glb)', 'CC0 1.0',
+         'https://quaternius.com/packs/animatedmen.html'),
+        ('crew anatomical heads (CC0 neutral base excerpt)', 'CC0 1.0 Universal',
+         'https://github.com/makehumancommunity/makehuman/blob/'
+         'a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md#c-the-license-for-the-bundled-assets'),
         ('waternormals.webp', 'MIT',
          'https://github.com/mrdoob/three.js/tree/r160/examples/textures'),
         ('Fish Kit models (models/fish/)', 'CC0 1.0',

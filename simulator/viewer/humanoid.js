@@ -6,11 +6,12 @@
 //
 //   const lib = await Humanoid.load('models/worker.glb');
 //   const h = new Humanoid(lib, { shirt: 0xf26b1d, helmet: 0xffffff });
+// Named characters (crew/stage.js) use the same bones. Pass showVest / showHelmet when the GLB
+// already carries its own colors; omit them and pass vest / helmet colors for the shared worker.
 //   scene.add(h.root); h.play('Idle');
 //   each frame: h.update(dt, { pelvis:[0,-.3,0], bend:.6, handL:v3, handR:v3, head:[yaw,pitch] })
 import * as THREE from 'three';
 import { loadGLTF } from './glb.js';
-import { CREW_LOD_DISTANCES, watchLodQuality } from './model_lod.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const MODEL_HEIGHT = 4.84;          // rest height of the source rig (model units)
@@ -60,6 +61,17 @@ function roll(bone, ref, want) {
   setWorldQuat(bone, q.multiply(_q2));
 }
 
+/** Flex a finger toward a palm-local direction without aiming its tip back into its own joint. */
+function flexFinger(bone, direction, radians) {
+  const origin = worldPos(bone, new THREE.Vector3());
+  const forward = tip(bone, new THREE.Vector3()).sub(origin).normalize();
+  const axis = forward.clone().cross(direction).normalize();
+  if (axis.lengthSq() < 1e-8) return;
+  const rotation = new THREE.Quaternion().setFromAxisAngle(axis, radians);
+  const world = bone.getWorldQuaternion(new THREE.Quaternion());
+  setWorldQuat(bone, rotation.multiply(world));
+}
+
 /** Analytic two-bone IK: upper->lower->tip reaches ``target``; the middle joint bends towards ``pole``. */
 function twoBone(upper, lower, target, pole) {
   const S = worldPos(upper, new THREE.Vector3());
@@ -106,51 +118,35 @@ function dressModel(model, tint, wanted) {
 }
 
 export class Humanoid {
-  static async load(url, lodUrls = []) {
+  static async load(url) {
     const g = await loadGLTF(url);
-    const lods = [];
-    for (const lodUrl of lodUrls) {
-      try {
-        lods.push((await loadGLTF(lodUrl)).scene);
-      } catch (error) {
-        console.warn(`crew LOD unavailable (${lodUrl})`, error);
-        break;
-      }
-    }
-    return { scene: g.scene, animations: g.animations, lods };
+    return { scene: g.scene, animations: g.animations };
   }
 
-  constructor(lib, { height = 1.75, shirt = null, pants = null, skin = null, helmet = null, vest = null } = {}) {
+  constructor(lib, {
+    height = 1.75, shirt = null, pants = null, skin = null, helmet = null, vest = null,
+    hair = null, gloves = null, eyes = null, tape = null, vestTape = null,
+    showVest = null, showHelmet = null, animations = null,
+  } = {}) {
+    this.height = height;
     this.root = new THREE.Group();
     this.model = SkeletonUtils.clone(lib.scene);
     this.model.scale.setScalar(height / MODEL_HEIGHT);
-    const tint = { Shirt: shirt, Pants: pants, Skin: skin, Vest: vest, Helmet: helmet };
-    const wanted = { vest: vest != null, helmet: helmet != null };
-    const ppe = dressModel(this.model, tint, wanted);
-    if (lib.lods && lib.lods.length) {
-      const lod = new THREE.LOD();
-      lod.name = 'CrewLOD';
-      this.model.name = 'LOD0';
-      lod.addLevel(this.model, 0);
-      lib.lods.forEach(function addCrewLod(scene, index) {
-        const clone = scene.clone(true);
-        clone.scale.setScalar(height / MODEL_HEIGHT);
-        clone.name = 'LOD' + (index + 1);
-        dressModel(clone, tint, wanted);
-        const distance = CREW_LOD_DISTANCES[index] ?? CREW_LOD_DISTANCES[CREW_LOD_DISTANCES.length - 1];
-        lod.addLevel(clone, distance);
-      });
-      watchLodQuality(lod);
-      this.root.add(lod);
-      this.lod = lod;
-    } else {
-      this.root.add(this.model);
-    }
+    this.root.add(this.model);
+    const tint = {
+      Shirt: shirt, Pants: pants, Skin: skin, Vest: vest, Helmet: helmet,
+      Hair: hair, Gloves: gloves, Eyes: eyes, Tape: tape, VestTape: vestTape,
+    };
+    const ppe = dressModel(this.model, tint, {
+      vest: showVest != null ? showVest : vest != null,
+      helmet: showHelmet != null ? showHelmet : helmet != null,
+    });
     const b = (this.b = {});
     this.model.traverse((o) => { if (o.isBone) b[o.name] = o; });
     this.mixer = new THREE.AnimationMixer(this.model);
     this.clips = {};
-    for (const c of lib.animations) this.clips[c.name.replace(/^.*Man_/, '')] = c;
+    const clips = animations || lib.animations || [];
+    for (const c of clips) this.clips[c.name.replace(/^.*Man_/, '')] = c.clone();
     this.action = null;
     this.rest = Object.values(b).map((o) => [o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]);
     this.unit = height / MODEL_HEIGHT;          // metres per model unit
@@ -206,7 +202,18 @@ export class Humanoid {
   update(dt, pose = {}) {
     const b = this.b;
     for (const [o, p, q, sc] of this.rest) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(sc); }
-    this.mixer.update(dt);
+    // A seated operator keeps the pelvis on the fixed stool instead of inheriting standing hip sway.
+    // Set only this update's clock; returning to another pose resumes the same action normally.
+    const heldBase = Number.isFinite(pose.baseTime);
+    if (heldBase && this.action) this.action.time = pose.baseTime;
+    this.mixer.update(heldBase ? 0 : dt);
+    // PropertyMixer skips unchanged tracks. Keep the last animated base, not bind-pose transforms,
+    // so a held/static clip does not reset to a T-pose when the procedural layer is restored.
+    for (const [o, p, q, sc] of this.rest) {
+      p.copy(o.position);
+      q.copy(o.quaternion);
+      sc.copy(o.scale);
+    }
     this.root.updateMatrixWorld(true);
     // feet keep their animated placement; remember them before moving the pelvis
     const footL = worldPos(b.FootL, new THREE.Vector3()), footR = worldPos(b.FootR, new THREE.Vector3());
@@ -260,7 +267,16 @@ export class Humanoid {
         const t1 = b['Thumb1' + s], t2 = b['Thumb2' + s];
         if (g.aim) aim(palm, this._local(g.aim));
         if (g.up) roll(palm, t1, this._dir(g.up));
-        if (g.curl) { aim(mid, this._local(g.curl), 0.6); aim(fing, this._local(g.curl)); }
+        if (g.close && g.flexDirection) {
+          const direction = this._dir(g.flexDirection);
+          flexFinger(mid, direction, g.close * 0.45);
+          flexFinger(fing, direction, g.close * 0.85);
+          flexFinger(t1, direction, g.close * 0.2);
+          flexFinger(t2, direction, g.close * 0.35);
+        } else if (g.curl) {
+          aim(mid, this._local(g.curl), 0.6);
+          aim(fing, this._local(g.curl));
+        }
         if (g.thumb) { aim(t1, this._local(g.thumb)); aim(t2, this._local(g.thumb)); }
       }
     }
@@ -274,4 +290,30 @@ export class Humanoid {
 
   /** World position of a hand (palm bone). */
   hand(side, out = new THREE.Vector3()) { return worldPos(this.b['Palm' + side], out); }
+
+  /** Release instance resources; library geometry and shared finish maps remain reusable. */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.model);
+    const materials = new Set();
+    const skeletons = new Set();
+    this.model.traverse(function collectInstanceResources(node) {
+      if (node.isMesh) {
+        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+          materials.add(material);
+        }
+      }
+      if (node.isSkinnedMesh) skeletons.add(node.skeleton);
+    });
+    for (const material of materials) material.dispose();
+    for (const skeleton of skeletons) skeleton.dispose();
+    for (const fallback of [this.hat, this.vest]) {
+      fallback?.traverse(function releaseFallbackGeometry(node) {
+        if (node.isMesh) node.geometry.dispose();
+      });
+    }
+    this.root.removeFromParent();
+  }
 }

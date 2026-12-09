@@ -42,7 +42,6 @@ class AssetBudgetTest(unittest.TestCase):
         for name in (
             'falcon_lod1.glb', 'falcon_lod2.glb',
             'bluerov2_heavy_lod1.glb', 'bluerov2_heavy_lod2.glb',
-            'worker_lod2.glb',
         ):
             self.assertTrue((models / name).is_file(), name)
 

@@ -49,7 +49,9 @@ export function deviceKey(id) {
 }
 export function normalize(pad, database, custom = {}) {
   const raw = { axes: Array.from(pad.axes), buttons: Array.from(pad.buttons, (b) => b.value || +b.pressed) };
-  const mapping = custom[pad.id] || database[deviceKey(pad.id)];
+  const key = deviceKey(pad.id);
+  const windows = /Win/i.test(globalThis.navigator?.platform || "");
+  const mapping = custom[pad.id] || (windows && database["win:" + key]) || database[key];
   if (pad.mapping === "standard") return { ...raw, known: true };
   if (!custom[pad.id]) {
     const sony = normalizePlayStation(pad);
@@ -67,6 +69,8 @@ export function normalize(pad, database, custom = {}) {
 export function createDevices(database, custom) {
   let active = null;
   const previous = new Map();
+  // Unmapped raw pads use standard positions; an axis resting far off centre (a raw trigger) never drives flight.
+  const offRest = new Map();
   function poll(preferred = "auto") {
     const devices = Array.from(navigator.getGamepads?.() || []).filter((p) => p?.connected);
     for (const pad of devices) {
@@ -84,7 +88,30 @@ export function createDevices(database, custom) {
         : devices.find((p) => String(p.index) === preferred) ||
           devices.find((p) => p.index === active) ||
           (preferred === "auto" ? devices[0] : null);
-    return { devices, pad: pad || null, snapshot: pad ? normalize(pad, database, custom) : null };
+    for (const index of offRest.keys()) {
+      if (!devices.some((p) => p.index === index)) offRest.delete(index);
+    }
+    const snapshot = pad ? normalize(pad, database, custom) : null;
+    if (snapshot && !snapshot.known) maskRestingAxes(pad, snapshot, offRest);
+    return { devices, pad: pad || null, snapshot };
   }
   return { poll };
+}
+
+function maskRestingAxes(pad, snapshot, offRest) {
+  const key = pad.index;
+  if (!offRest.has(key) || offRest.get(key).id !== pad.id) {
+    const axes = new Set();
+    snapshot.axes.forEach(function offCentre(value, index) {
+      if (Math.abs(value) > 0.5) axes.add(index);
+    });
+    offRest.set(key, { id: pad.id, axes });
+  }
+  snapshot.rawAxes = [...snapshot.axes];
+  const masked = offRest.get(key).axes;
+  for (const index of [...masked]) {
+    // An axis that comes back to centre is a real stick; until then it does not drive anything.
+    if (Math.abs(snapshot.axes[index]) < 0.15) masked.delete(index);
+    else snapshot.axes[index] = 0;
+  }
 }

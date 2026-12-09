@@ -84,9 +84,3 @@ export const HEAVY_LOD = Object.freeze([
   Object.freeze({ url: 'models/bluerov2_heavy_lod1.glb', distance: 10 }),
   Object.freeze({ url: 'models/bluerov2_heavy_lod2.glb', distance: 28 }),
 ]);
-
-// Filenames relative to the models directory. The intro passes its own base URL.
-// One far level. A middle level did not reduce the skinned mesh (meshopt
-// simplify leaves it near 10k triangles) and would add another download.
-export const CREW_LOD_FILES = Object.freeze(['worker_lod2.glb']);
-export const CREW_LOD_DISTANCES = Object.freeze([18]);

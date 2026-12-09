@@ -42,7 +42,6 @@ SHOTS = (
     ('rov-far', 'models/rov.glb', 15, '', ''),
     ('falcon-far-lod', 'models/falcon_lod2.glb', 18, '', ''),
     ('heavy-far-lod', 'models/bluerov2_heavy_lod2.glb', 12, '', ''),
-    ('worker-far-lod', 'models/worker_lod2.glb', 10, '', ''),
 )
 QUALITIES = ('performance', 'medium', 'high', 'ultra')
 
@@ -186,8 +185,7 @@ def capture_timings(out):
                     context.close()
                     continue
                 # The vehicle resolves before the intro, fish and scans finish.
-                # worker_lod2 is requested only after worker.glb has parsed, so the
-                # quiet window has to outlast that parse or the byte count drops it.
+                # Wait until no new model request has started for 1.5 s.
                 page.wait_for_function(
                     """() => {
                       const names = performance.getEntriesByType('resource').map((entry) => entry.name);
@@ -198,10 +196,6 @@ def capture_timings(out):
                         window.__modelQuiet = count;
                         window.__modelQuietAt = now;
                       }
-                      const worker = models.some((name) => name.endsWith('/worker.glb'));
-                      const workerLod = models.some((name) => name.endsWith('/worker_lod2.glb'));
-                      // The far crew file is fetched only after worker.glb finishes parsing.
-                      if (worker && !workerLod) return false;
                       return now - window.__modelQuietAt > 1500;
                     }""",
                     timeout=60000,

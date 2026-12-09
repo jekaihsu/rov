@@ -1,0 +1,79 @@
+{
+  "format": "rov-trailer-1",
+  "title": "青嶼港清晨",
+  "fps": 60,
+  "width": 1920,
+  "height": 1080,
+  "shots": [
+    {
+      "id": "01-harbor-dawn",
+      "title": "青嶼港清晨",
+      "duration": 10,
+      "scenario": "harbor_inspection",
+      "seed": 7,
+      "camera": {
+        "mode": "fixed",
+        "keyframes": [
+          {
+            "t": 0,
+            "position": [
+              37,
+              6,
+              -5
+            ],
+            "lookAt": [
+              20,
+              0,
+              14
+            ],
+            "fov": 52
+          },
+          {
+            "t": 10,
+            "position": [
+              31,
+              4,
+              0
+            ],
+            "lookAt": [
+              20,
+              0,
+              14
+            ],
+            "fov": 52
+          }
+        ]
+      },
+      "drive": [
+        {
+          "t": 0,
+          "surge": 0,
+          "sway": 0,
+          "heave": 0,
+          "yaw": 0,
+          "keep_depth": true,
+          "led": 2,
+          "locked": false
+        },
+        {
+          "t": 8,
+          "surge": 0
+        }
+      ],
+      "hud": false,
+      "weather": {
+        "current_kn": 0.15,
+        "surface_dir": 90,
+        "visibility_m": 9
+      },
+      "hero_at": 5.5,
+      "cards": {
+        "zh-Hant": "霧汀邦・青嶼港｜早班出港",
+        "en": "Wuting · Qingyu Port | Morning departure",
+        "zh-Hans": "雾汀邦・青屿港｜早班出港",
+        "ja": "ウーティン邦・セイショ港｜朝の出港"
+      },
+      "notes": "Theme film 000–010s. See docs/design/theme-film/storyboard.md for available-image limits; all numbers are scenario assumptions."
+    }
+  ]
+}

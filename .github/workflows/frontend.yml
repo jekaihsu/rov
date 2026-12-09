@@ -11,6 +11,7 @@ on:
       - "simulator/tools/vendor*"
       - "simulator/tools/sync_version.py"
       - "simulator/tools/check_changed_js.py"
+      - "simulator/tools/diff_contract.py"
       - "VERSION"
       - "tools/**"
       - ".github/workflows/frontend.yml"

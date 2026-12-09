@@ -37,13 +37,70 @@
       "max_bytes": 2097152,
       "max_gpu_bytes": 72000000,
       "note": "2048 hull maps, loaded only at high and ultra."
+    },
+    "models/crew/fang_qing.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/fang_qing_lod2.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/lin_cen.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/lin_cen_lod2.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/ma_li.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/ma_li_lod2.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/weng_ci.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/weng_ci_lod2.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/yeh_li.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/yeh_li_lod2.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/zhou_kai.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
+    },
+    "models/crew/zhou_kai_lod2.glb": {
+      "inspectable": true,
+      "note": "Y7 crew: uncompressed on purpose so the meshes stay inspectable (models/CREDITS.md). PNG cloth normal is external."
     }
   },
   "totals": {
-    "max_bytes": 34800000
+    "max_bytes": 42000000,
+    "note": "main after Y7 ships 45,169,833 bytes under models/; this branch 41,773,331."
   },
   "retained_unloaded": {
     "models/aquaculture/pen.glb": "Portable preview of the pen. The runtime draws the net from net.webp. docs/design/scene-looks/README.md",
     "models/aquaculture/mission.json": "Sample mission committed for portable viewing, not fetched by the viewer. docs/design/scenes/aquaculture/README.md"
+  },
+  "dynamic_loads": {
+    "models/crew/fang_qing_lod2.glb": "crew/distance.js builds the name from the crew id",
+    "models/crew/lin_cen_lod2.glb": "crew/distance.js builds the name from the crew id",
+    "models/crew/ma_li_lod2.glb": "crew/distance.js builds the name from the crew id",
+    "models/crew/weng_ci_lod2.glb": "crew/distance.js builds the name from the crew id",
+    "models/crew/yeh_li_lod2.glb": "crew/distance.js builds the name from the crew id",
+    "models/crew/zhou_kai_lod2.glb": "crew/distance.js builds the name from the crew id"
   }
 }

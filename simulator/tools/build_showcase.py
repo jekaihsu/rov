@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import re
 import shutil
@@ -43,6 +44,9 @@ def pages() -> list[Path]:
 
 MODELS = ["rov.glb", "workboat.glb", "worker.glb", "korean_castle.glb", "waternormals.webp", "CREDITS.md"]
 MODELS += ["bluerov2_heavy.glb", "falcon.glb"]
+# Both near and distant cast assets are requested by the replay's production deck.
+MODELS += [f"crew/{path.name}" for path in sorted((VIEWER / "models/crew").glob("*.glb"))]
+MODELS += ["crew/cloth-normal.png"]
 
 
 def build(out: Path, glb_json: bool, overrides: dict | None = None) -> None:
@@ -66,13 +70,31 @@ def build(out: Path, glb_json: bool, overrides: dict | None = None) -> None:
         src = VIEWER / "models" / f
         if overrides and f in overrides:
             src = overrides[f]
+        (out / "models" / f).parent.mkdir(parents=True, exist_ok=True)
         if glb_json and f.endswith(".glb"):
             data = {"glb": base64.b64encode(src.read_bytes()).decode("ascii")}
             (out / "models" / (f + ".json")).write_text(json.dumps(data), encoding="ascii")
         else:
             shutil.copy2(src, out / "models" / f)
+    write_stamp(out)
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"wrote {out} ({size / 1e6:.1f} MB)")
+
+
+STAMP = ".build-stamp"
+
+
+def write_stamp(out: Path) -> None:
+    """Record a digest of every built file.
+
+    simulator/tools/diff_contract.py accepts a docs/showcase change only together with this stamp (or a change
+    to this generator), so a hand edit that skips the build is caught.
+    """
+    digest = hashlib.sha256()
+    for path in sorted(p for p in out.rglob("*") if p.is_file() and p.name != STAMP):
+        digest.update(path.relative_to(out).as_posix().encode("utf-8"))
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    (out / STAMP).write_text(digest.hexdigest() + "\n", encoding="ascii")
 
 
 def main() -> None:

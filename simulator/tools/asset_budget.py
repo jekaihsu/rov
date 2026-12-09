@@ -75,15 +75,26 @@ def geometry_bytes(document):
     return total
 
 
-def texture_rows(document, binary):
+def image_blob(document, binary, image, folder):
+    """Bytes and MIME type of one glTF image, embedded or an external file next to the GLB."""
+    if 'uri' in image:
+        target = folder / image['uri']
+        mime = image.get('mimeType') or {'.png': 'image/png', '.webp': 'image/webp',
+                                         '.jpg': 'image/jpeg', '.ktx2': 'image/ktx2'}.get(target.suffix, '')
+        return (target.read_bytes() if target.is_file() else b''), mime
+    view = document['bufferViews'][image['bufferView']]
+    if (view.get('extensions') or {}).get('EXT_meshopt_compression'):
+        return None, ''
+    off = view.get('byteOffset', 0)
+    return binary[off:off + view['byteLength']], image.get('mimeType') or ''
+
+
+def texture_rows(document, binary, folder=MODELS):
     rows = []
     for image in document.get('images') or []:
-        view = document['bufferViews'][image['bufferView']]
-        if (view.get('extensions') or {}).get('EXT_meshopt_compression'):
+        blob, mime = image_blob(document, binary, image, folder)
+        if blob is None:
             continue
-        off = view.get('byteOffset', 0)
-        blob = binary[off:off + view['byteLength']]
-        mime = image.get('mimeType') or ''
         try:
             with Image.open(io.BytesIO(blob)) as picture:
                 width, height = picture.size
@@ -173,7 +184,7 @@ def build_report():
         if path.suffix != '.glb':
             continue
         document, binary = read_glb(path)
-        textures = texture_rows(document, binary)
+        textures = texture_rows(document, binary, path.parent)
         required = document.get('extensionsRequired') or []
         used = document.get('extensionsUsed') or []
         files.append({
@@ -202,14 +213,18 @@ def limit_for(limits, rel, key):
 def violations(report, limits):
     found = []
     retained = limits.get('retained_unloaded') or {}
+    dynamic = limits.get('dynamic_loads') or {}
     for rel in report['unreferenced']:
-        if rel not in retained:
+        if rel not in retained and rel not in dynamic:
             found.append(f'{rel} is not loaded and is not listed as retained')
     for row in report['files']:
         rel = row['path']
-        if not row['meshopt']:
+        inspectable = limit_for(limits, rel, 'inspectable')
+        if not row['meshopt'] and not inspectable:
             found.append(f'{rel} is not meshopt-compressed')
         for texture in row['textures']:
+            if inspectable:
+                continue
             if texture['mime'] not in ('image/webp', 'image/ktx2'):
                 found.append(f'{rel} texture {texture["name"] or texture["mime"]} is {texture["mime"] or "unknown"}')
         for key, label in (('max_bytes', 'bytes'), ('max_triangles', 'triangles'), ('max_gpu_bytes', 'gpu_bytes')):

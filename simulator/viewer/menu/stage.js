@@ -10,6 +10,7 @@ import { applyVehicleSticker } from '../vehicle_stickers.js';
 import { automaticSceneDetail, configureRenderQuality, updateRenderQuality } from '../render_quality.js';
 import { createFrameGate } from '../prefs/display.js';
 import { Humanoid } from '../humanoid.js';
+import { loadCrewMember, spawnCrew } from '../crew/stage.js';
 // Camera per screen: eye offset from the vehicle (metres, three.js axes); shift moves the vehicle right of
 // the screen centre by that many metres (the menus sit on the left), lift raises the look point.
 const POSES = {
@@ -409,9 +410,11 @@ export function createStage(host, { quality = 'auto' } = {}) {
   }
   function placeCrew(position, yaw) {
     if (!crewLib) return;
-    const crew = new Humanoid(crewLib, {
-      shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13, helmet: 0xf4f4ef,
-    });
+    const crew = crewLib.character
+      ? spawnCrew(crewLib, crewLib.character)
+      : new Humanoid(crewLib, {
+        shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13, helmet: 0xf4f4ef,
+      });
     crew.root.position.copy(position);
     crew.root.rotation.y = yaw;
     crew.play('Idle', {at: 0.4});
@@ -470,8 +473,10 @@ export function createStage(host, { quality = 'auto' } = {}) {
     }
     // Humanoid loads asynchronously; refresh dressing once when the library arrives.
     if (!crewLib && deck?.center) {
-      Humanoid.load('models/worker.glb').then(function ready(lib) {
-        if (disposed || ticket !== crewTicket) return;
+      loadCrewMember('fang_qing').catch(function fallback() {
+        return Humanoid.load('models/worker.glb');
+      }).then(function ready(lib) {
+        if (disposed || ticket !== crewTicket || !lib) return;
         crewLib = lib;
         dressJournal(world);
       }).catch(function ignored() {});
@@ -567,6 +572,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
     targetLook.copy(anchor).addScaledVector(right, -shift).addScaledVector(up, lift);
   }
   const skipFrame = createFrameGate();
+  let firstModelFrame = true;
   function frame(now) {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
@@ -614,7 +620,14 @@ export function createStage(host, { quality = 'auto' } = {}) {
     }
     environment?.update(dt, camera, new THREE.Vector3(0.1, 0, 0));
     dressing.userData.crew?.update?.(dt);
-    renderer.render(scene, camera);
+    if (state.modelReady && firstModelFrame) {
+      firstModelFrame = false;
+      const start = performance.now();
+      renderer.render(scene, camera);
+      performance.measure('rov-model-first-render', { start });
+    } else {
+      renderer.render(scene, camera);
+    }
     still = holdShot && state.modelReady;
   }
   function dispose() {
@@ -660,5 +673,24 @@ export function createStage(host, { quality = 'auto' } = {}) {
     get stickerMeshes() {
       return model?.stickerGroup?.children.length || 0;
     },
+  };
+}
+
+// Keep the full menu navigable on systems where even a minimum WebGL context is unavailable.
+export function staticStage() {
+  const state = { modelReady: true, sceneReady: true, sceneKey: '' };
+  return {
+    state,
+    showcase: false,
+    setScene(entry, options = {}) {
+      state.sceneKey = entry?.key;
+      this.showcase = !!options.showcase;
+    },
+    async setModel() {},
+    setSticker() {},
+    setPose() {},
+    rotate() {},
+    configureQuality() {},
+    dispose() {},
   };
 }
