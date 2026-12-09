@@ -73,6 +73,9 @@ def mission_url(mission, intro=False):
     contract = CONTRACTS[mission]
     scenario = contract.get('launchScenario') or contract['scenario']
     tail = '' if intro else '&nointro=1'
+    # The career board launches a licence exam with exam=1 (career/dive.js); only then does the dive count for it.
+    if contract.get('exam'):
+        tail += '&exam=1'
     return (f'{http_base()}/?ws={ws_base()}&quality=performance&play=1&contract={mission}&scenario={scenario}'
             f'&mission=free_explore&model=x1&seed=42&room=c1smoke{time.time_ns()}{tail}')
 
@@ -353,6 +356,9 @@ def check(mission, s, seen):
     card = s['report']['card']
     assert card and card['photos'] >= 1 and card['medal'] in ('gold', 'silver', 'bronze'), (card, s['penalties'])
     assert s['report']['outcome']['success'], s['report']
+    if CONTRACTS[mission].get('exam'):
+        # The chapter's cinematic look and hidden aids must not void the exam: the whole dive stays real.
+        assert s['report']['outcome']['examPassed'], s['report']['outcome']
     expected = {'black', 'establish', 'handover', 'work', 'twist', 'report'}
     if mission == 'c1_signoff_exam':
         expected |= {'paper', 'chapter'}

@@ -184,7 +184,8 @@ export function installChapter1({
     if (event.detail?.contract?.id !== missionId || reportShown) return;
     event.preventDefault();
     pendingReport = event.detail;
-    report.outcome = {medal: event.detail.outcome?.medal || null, success: !!event.detail.outcome?.success};
+    const outcome = event.detail.outcome;
+    report.outcome = {medal: outcome?.medal || null, success: !!outcome?.success, examPassed: !!outcome?.examPassed};
   });
 
   function career() {
