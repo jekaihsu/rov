@@ -33,9 +33,8 @@ const THUMB_HALF_M = 1.1;             // half-width framed round a pile (0.6 m r
 const THUMB_FOV_MIN = 24;
 const PLATE_W = 800;
 const PLATE_H = 900;
-// NED: just off the A row's outer face by the first bent, looking up the row (the sign-off water shows about 5 m).
-const PLATE_EYE = [18.5, -12, 3.5];
-const PLATE_LOOK = [31, -9.5, 6];
+const PLATE_SUBJECT_X = 0.3;          // the vehicle's place across the plate
+const PLATE_SHOT_K = 0.5;              // point on the establishing arc (the report card's framing)
 // Twist thresholds (presentation reads of the server state; the physics lives in qysim/chapter1.py).
 const MURK_VIS_M = 2.2;              // C1-1: inside the near-bed layer the pile only shows up close
 const SNAG_TENSION_N = 120;          // C1-4: a hooked or hard-loaded tether starts the twist
@@ -164,6 +163,7 @@ export function installChapter1({
       sway: axisControl('sway'),
       photo: actionControl('photo'),
       lock: actionControl('lock'),
+      light: actionControl('light'),
     }),
     debug: () => ({
       beat: view?.beat || 'waiting',
@@ -447,13 +447,13 @@ export function installChapter1({
       shots.delete(item.id);
     }
   }
-  // Chapter-card plate: the A row from outside the jetty, rendered clean instead of the stock plate (which shows the
-  // objective wireframes). Portrait crop for the card's photo half.
+  // Chapter-card plate: the report card's closing framing of the vehicle and its lamps (the establishing arc), rendered
+  // clean instead of the stock plate (which shows the objective wireframes). A portrait crop keeps the vehicle in its
+  // left third.
   function chapterPlate() {
-    if (!camera) return null;
+    if (!camera || !rovG) return null;
     const eye = camera.clone();
-    eye.position.set(-PLATE_EYE[1], -PLATE_EYE[2], PLATE_EYE[0]);
-    eye.lookAt(-PLATE_LOOK[1], -PLATE_LOOK[2], PLATE_LOOK[0]);
+    establishingShot(eye, rovG, PLATE_SHOT_K);
     eye.updateMatrixWorld(true);
     const canvas = renderClean(eye);
     if (!canvas) return null;
@@ -463,8 +463,10 @@ export function installChapter1({
       plate.height = PLATE_H;
       const sw = Math.min(canvas.width, canvas.height * PLATE_W / PLATE_H);
       const sh = sw * PLATE_H / PLATE_W;
-      plate.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0,
-        PLATE_W, PLATE_H);
+      const onScreen = rovG ? rovG.getWorldPosition(rovG.position.clone()).project(eye) : null;
+      const centre = onScreen && Math.abs(onScreen.x) <= 1 ? (onScreen.x + 1) / 2 * canvas.width : canvas.width / 2;
+      const sx = Math.max(0, Math.min(canvas.width - sw, centre - sw * PLATE_SUBJECT_X));
+      plate.getContext('2d').drawImage(canvas, sx, (canvas.height - sh) / 2, sw, sh, 0, 0, PLATE_W, PLATE_H);
       return plate.toDataURL('image/jpeg', 0.85);
     } catch {
       return null;

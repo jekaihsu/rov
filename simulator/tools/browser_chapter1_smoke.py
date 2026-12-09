@@ -41,6 +41,11 @@ HOMEWARD = {'c1_hull_fouling': [[8.0, 2.0, 5.2], [8.0, 8.0, 5.4]]}
 PROP_HUB = [14.4, 0.0, 5.56]
 # qysim/chapter1.py PILE_A3_CENTER (C1-4 snag pile).
 SNAG_PILE = [31.0, -10.0]
+# Closer than this to the snag pile's axis (0.6 m radius) the vehicle is pressed against it.
+PINNED_M = 1.1
+# Pulling this hard on a line wrapped round the snag pile (after the twist) is backed off the same way.
+PINNED_N = 100
+SNAG_NAME = 'Harbor pile A3'
 TICK_MS = 120
 # A laser reading is taken this far inside the near stand-off limit.
 MEASURE_IN_M = 0.9
@@ -127,6 +132,7 @@ class Pilot:
 
     def __init__(self, page, mission):
         self.page = page
+        self.mission = mission
         self.defs = {entry['id']: entry for entry in CONTRACTS[mission]['deliverables']}
         self.keys = page.evaluate('() => window.__chapter1.controls()')
         self.held = set()
@@ -134,6 +140,7 @@ class Pilot:
         self.last_point = None
         self.shutter_at = 0.0
         self.unlock_at = 0.0
+        self.light_at = 0.0
         self.spots = {}
         self.framed = False
         self.visited = set()
@@ -244,6 +251,10 @@ class Pilot:
                 self.unlock_at = time.monotonic()
                 self.page.keyboard.press(self.keys['lock']['keys'][0], delay=80)
             return
+        if s['lamps'][0] is not None and s['lamps'][0] < 2 and time.monotonic() - self.light_at > 1.5:
+            # A deck fault can trip the lamps on the way down (qysim/procedure.py): switch them back on like a pilot.
+            self.light_at = time.monotonic()
+            self.page.keyboard.press(self.keys['light']['keys'][0], delay=80)
         if s['twist'] == 'prop':
             # Told to hold against the flow: stop where the pull was felt and watch the propeller until LOTO.
             self.twist_spot = self.twist_spot or list(s['pos'])
@@ -251,9 +262,15 @@ class Pilot:
             self.framed = abs(heading) < 10
             self.press(keys)
             return
-        if s['twist'] == 'snag':
-            # Told to back off: reverse, and slip sideways away from the pile the line is hooked on.
-            self.detour = [list(point) for point in DETOURS['snag']]
+        hooked = bool(s['tether']) and s['tether'][1] >= PINNED_N and SNAG_NAME in (s['tether'][2] or [])
+        near = math.dist(SNAG_PILE, s['pos'][:2]) < PINNED_M
+        pinned = self.mission == 'c1_signoff_exam' and (near or hooked)
+        if s['twist'] == 'snag' or pinned:
+            # Told to back off: reverse, and slip sideways away from the pile the line is hooked on. A vehicle pressed
+            # against that pile before the line loads up (pinned) backs off the same way.
+            # During the twist the way round is between A2 and A3; a later wrap only needs the open water outside A.
+            route = DETOURS['snag'] if s['twist'] == 'snag' else DETOURS['snag'][:1]
+            self.detour = [list(point) for point in route]
             n, e = SNAG_PILE[0] - s['pos'][0], SNAG_PILE[1] - s['pos'][1]
             bow = math.radians(s['heading'])
             side = -n * math.sin(bow) + e * math.cos(bow)
