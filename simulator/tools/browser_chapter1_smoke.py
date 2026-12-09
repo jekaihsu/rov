@@ -196,6 +196,16 @@ class Pilot:
             keys.add(self.key('surge', int(surge > 0)))
         return keys, dist, heading, abs(z)
 
+    def climb_spot(self, goal, s):
+        """Recovery like a pilot: stand off 2 m from the work on the side already flown, then climb straight up."""
+        if self.spots.get('climb') is None:
+            n, e = s['pos'][0] - goal['point'][0], s['pos'][1] - goal['point'][1]
+            length = math.hypot(n, e) or 1.0
+            self.spots['climb'] = [goal['point'][0] + 2 * n / length, goal['point'][1] + 2 * e / length]
+        north, east = self.spots['climb']
+        level = math.dist((north, east), s['pos'][:2]) > 0.8
+        return [north, east, s['pos'][2] if level else goal['point'][2]]
+
     def spot_for(self, goal, s):
         """Station for a standoff item: on the side the vehicle came from, at the middle of the standoff."""
         standoff = goal.get('standoff') or ([1.0, 1.0] if goal['kind'] == 'inspect' else None)
@@ -247,6 +257,9 @@ class Pilot:
         if goal['kind'] == 'hold':
             # Waiting on the crew (LOTO): keep station and watch the next job.
             self.press(self.steer(s, goal['point'], goal['look'])[0])
+            return
+        if goal['kind'] == 'surface':
+            self.press(self.steer(s, self.climb_spot(goal, s))[0])
             return
         spot, look = self.spot_for(goal, s)
         self.last_point = spot
