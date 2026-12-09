@@ -28,12 +28,13 @@ const UP = new THREE.Vector3(0, 1, 0);
 export function pileSkin(set) {
   if (typeof document === 'undefined') return set.makeMaterial('pileConcrete');
   const loader = new THREE.TextureLoader();
-  const load = suffix => loader.load(new URL('./models/harbor/pile-' + suffix + '.jpg', import.meta.url).href);
-  const map = load('color');
+  const load = url => loader.load(url.href);
+  // tools/compress_models.py keeps the 4:4:4 normal map as JPEG; WebP's chroma subsampling loses its X/Y detail.
+  const map = load(new URL('./models/harbor/pile-color.webp', import.meta.url));
   map.colorSpace = THREE.SRGBColorSpace;
-  const normalMap = load('normal');
-  const orm = load('orm');
-  const displacementMap = load('height');
+  const normalMap = load(new URL('./models/harbor/pile-normal.jpg', import.meta.url));
+  const orm = load(new URL('./models/harbor/pile-orm.webp', import.meta.url));
+  const displacementMap = load(new URL('./models/harbor/pile-height.webp', import.meta.url));
   for (const texture of [map, orm, normalMap, displacementMap]) texture.wrapS = THREE.RepeatWrapping;
   const material = new THREE.MeshStandardMaterial({map, normalMap, roughnessMap: orm,
     aoMap: orm, metalness: 0, displacementMap, displacementScale: .033});

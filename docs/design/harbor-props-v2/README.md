@@ -17,7 +17,7 @@
 
 混凝土樁共用沿深度展開的外殼。色圖、法線、高度及粗糙度取樣同一批程序殼體。水線處以藤壺為主，向下過渡至貽貝床、絲藻與海鞘，再到海床附近較稀疏的混合附著。為了在 3–6 m 的港水中仍看得出分帶，底色依分帶調整：藤壺帶偏淡、貽貝帶近黑且下緣有垂下的貽貝團、其下為橄欖色草皮與裸露的灰色混凝土。輪廓模型依「每個片段到鏡頭的距離」以抖動漸變：0–3.5 m、3.5–5.5 m、5.5–7.5 m 三層，各層邊緣在 1 m 內交錯淡入淡出，相鄰模組同時變化，不會出現成塊跳出的矩形。整根樁最遠一層合併為一次繪製；錨鏈每條吊鏈的遠層也合併為一次繪製。在能見度 7 m 的港水中，6 m 處黑色目標只剩約 3–4% 對比，樁只能看到淡淡的明暗分帶。分帶與個體尺寸是美術設定。
 
-[分帶棚拍](pile-bands.jpg) · [色圖](../../../simulator/viewer/models/harbor/pile-color.jpg) · [法線](../../../simulator/viewer/models/harbor/pile-normal.jpg) · [高度](../../../simulator/viewer/models/harbor/pile-height.jpg)
+[分帶棚拍](pile-bands.jpg) · [色圖](../../../simulator/viewer/models/harbor/pile-color.webp) · [法線](../../../simulator/viewer/models/harbor/pile-normal.jpg) · [高度](../../../simulator/viewer/models/harbor/pile-height.webp)
 
 ## 模型規格
 

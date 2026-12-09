@@ -7,6 +7,21 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const isGlb = (buf) => buf.byteLength > 12 && new TextDecoder().decode(new Uint8Array(buf, 0, 4)) === 'glTF';
+const glbLoads = [];
+
+function noteGlbLoad(url, bytes, fetchMs, parseMs) {
+  glbLoads.push({url, bytes, fetchMs, parseMs, at: Date.now()});
+  if (glbLoads.length > 200) glbLoads.shift();
+}
+
+/** Copies of {url, bytes, fetchMs, parseMs} for the latest loads. Also on globalThis.__rovGlbLoads. */
+export function glbLoadLog() {
+  return glbLoads.map(function copy(row) {
+    return {...row};
+  });
+}
+
+if (typeof globalThis !== 'undefined') globalThis.__rovGlbLoads = glbLoads;
 
 // Optional async wrapper around the synchronous parse, so a caller can pause the sim clock first.
 let aroundParse = null;
@@ -32,12 +47,15 @@ export async function fetchGlb(url) {
 export async function loadGLTF(...urls) {
   let err;
   for (const url of urls) {
+    const started = performance.now();
     try {
       const buf = await fetchGlb(url);
+      const fetched = performance.now();
       const resourceBase = new URL('.', new URL(url, document.baseURI)).href;
       const parse = () => loader.parseAsync(buf, resourceBase);
-      if (aroundParse) return await aroundParse(parse);
-      return await parse();
+      const parsed = aroundParse ? await aroundParse(parse) : await parse();
+      noteGlbLoad(url, buf.byteLength, fetched - started, performance.now() - fetched);
+      return parsed;
     } catch (e) { err = e; }
   }
   throw err;
