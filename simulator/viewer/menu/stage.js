@@ -43,6 +43,9 @@ export const SHOWCASE = {
   },
 };
 
+// Longest the first menu scene waits for its fish models before it reports ready (ms).
+const FIRST_FISH_WAIT_MS = 5000;
+
 const P = function nedToThree(p) {
   return new THREE.Vector3(-p[1], -p[2], p[0]);
 };
@@ -527,7 +530,23 @@ export function createStage(host, { quality = 'auto' } = {}) {
     placeSiteFocus(source);
     dressJournal(source);
     snapped = false;
-    state.sceneReady = true;
+    markSceneReady(ticket, environment.fishSchools?.ready);
+  }
+  // The first scene counts as ready once its fish have their kit bodies (or FIRST_FISH_WAIT_MS passed), so the
+  // first frames after `ready` do not draw the procedural stand-in schools. Later scene switches stay ready.
+  function markSceneReady(ticket, fishReady) {
+    if (state.sceneReady || !fishReady) {
+      state.sceneReady = true;
+      return;
+    }
+    const waited = new Promise(function waitFirstFish(resolve) {
+      setTimeout(resolve, FIRST_FISH_WAIT_MS);
+    });
+    Promise.race([fishReady.catch(function fishFailed() {
+      return false;
+    }), waited]).then(function fishSettled() {
+      if (ticket === sceneTicket && !disposed) state.sceneReady = true;
+    });
   }
   // Backdrop detail follows the quality setting: the low scene wherever the dive uses it (performance, or automatic
   // quality on software / integrated / entry-level GPUs), medium for medium. Otherwise the title scene keeps its high
