@@ -56,11 +56,20 @@ export function createCareerRadio({voice = null} = {}) {
     speaker.textContent = line.speaker ? `${line.speaker}${STRINGS.sep}` : '';
     text.textContent = line.text || '';
     root.hidden = !line.text;
+    const started = performance.now();
     Promise.resolve(radioVoice.playLine({
       speaker: line.speaker,
       text: line.text,
       language: 'zh-TW',
-    })).catch(function ignoreVoiceErrors() {});
+    })).then(function synced(result) {
+      if (root.hidden || text.textContent !== line.text || !result?.duration) return;
+      const hold = Math.max(LINE_MS, result.duration * 1000);
+      const remaining = hold - (performance.now() - started);
+      if (remaining <= 0) return;
+      clearTimeout(timer);
+      busyUntil = performance.now() + remaining;
+      timer = setTimeout(drain, remaining + GAP_MS);
+    }).catch(function ignoreVoiceErrors() {});
   }
 
   function drain() {

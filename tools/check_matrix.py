@@ -32,6 +32,7 @@ DEFAULT_CHECKS = (
     'browser_pilot_guide_smoke',
     'browser_collection_storage',
     'browser_audio_smoke',
+    'browser_voice_smoke',
     'browser_audio_review_smoke',
     'browser_music_smoke',
     'browser_debrief_smoke',
