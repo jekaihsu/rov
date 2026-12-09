@@ -172,7 +172,7 @@ their lettering, border and scale bars on a canvas in `story/prologue.js`.
 
 ## V2 港口近景
 
-`harbor/*.glb`、各 GLB 內的 base color／ORM／normal 與 `harbor/pile-*.jpg` 皆由本專案
+`harbor/*.glb`、各 GLB 內的 base color／ORM／normal 與 `harbor/pile-*`（`.webp`，法線為 `.jpg`）皆由本專案
 `cad/build_harbor_props.py` 以原創幾何、剖面、雜訊與高度場產生，授權 CC0-1.0。
 未使用攝影素材、外部模型或掃描。樁圖每次水平重複對應約 0.94 m 周長，垂直範圍自水面上 2 m 到水下 18 m。
 

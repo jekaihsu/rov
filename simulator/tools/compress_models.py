@@ -12,6 +12,13 @@ bytes are copied through unchanged.
 
 waternormals.jpg becomes WebP only when the WebP is smaller. The viewer already
 decodes WebP. No Basis transcoder is added.
+
+Harbour props (cad/build_harbor_props.py writes JPEG-textured float GLBs and
+pile-*.jpg) take the lossless meshopt encoder and the same WebP repack. A loose
+pile map becomes WebP only when it is at least 20% smaller and its mean channel
+error against the JPEG stays within HARBOR_MAX_ERROR. The pile normal map is
+saved 4:4:4 and WebP's 4:2:0 chroma loses its X/Y detail at every lossy
+quality, so it stays JPEG. harbor.js names the extension of each pile map.
 """
 import io
 import json
@@ -29,6 +36,8 @@ PACKAGES = ROOT / 'output' / 'gltf-tools'
 # Normals and roughness stay noisy at quality 95, and that WebP is larger than
 # the JPEG. 80 is the lowest step that still beat every remaining JPEG.
 WEBP_QUALITY = {'normal': 80, 'orm': 82, 'rough': 80, 'metal': 82}
+# Mean absolute 8-bit error per channel, measured on the decoded maps.
+HARBOR_MAX_ERROR = 5.0
 JSON_CHUNK = 0x4E4F534A
 BIN_CHUNK = 0x004E4942
 
@@ -197,11 +206,35 @@ def convert_waternormals():
     print(f'waternormals.jpg -> waternormals.webp ({dest.stat().st_size} bytes)')
 
 
+def mean_error(first, second):
+    """Mean absolute per-channel difference between two encoded images of the same size."""
+    with Image.open(io.BytesIO(first)) as a, Image.open(io.BytesIO(second)) as b:
+        mode = 'L' if a.mode == 'L' else 'RGB'
+        left = a.convert(mode).tobytes()
+        right = b.convert(mode).tobytes()
+    return sum(abs(x - y) for x, y in zip(left, right)) / max(1, len(left))
+
+
+def convert_harbor_maps():
+    for source in sorted((MODELS / 'harbor').glob('pile-*.jpg')):
+        original = source.read_bytes()
+        blob = to_webp(original, quality_for(source.stem))
+        error = mean_error(original, blob)
+        if len(blob) >= len(original) * 0.8 or error > HARBOR_MAX_ERROR:
+            print(f'keep {source.name} (webp {len(blob)} bytes, mean error {error:.1f})')
+            continue
+        dest = source.with_suffix('.webp')
+        dest.write_bytes(blob)
+        source.unlink()
+        print(f'{source.name} -> {dest.name} ({len(original)} -> {len(blob)} bytes, mean error {error:.1f})')
+
+
 def main():
     run_geometry()
     for path in sorted(MODELS.rglob('*.glb')):
         repack_webp(path)
     convert_waternormals()
+    convert_harbor_maps()
 
 
 if __name__ == '__main__':

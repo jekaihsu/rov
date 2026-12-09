@@ -255,7 +255,7 @@ async function main() {
   await MeshoptDecoder.ready;
   await MeshoptSimplifier.ready;
   const only = process.argv[2] || 'all';
-  const known = ['all', 'vehicles', 'lossless', 'scans'];
+  const known = ['all', 'vehicles', 'lossless', 'harbor', 'scans'];
   if (!known.includes(only)) throw new Error(`unknown step ${only}`);
   if (only === 'all' || only === 'vehicles') {
   await compressVehicle({
@@ -280,6 +280,10 @@ async function main() {
       if (file.endsWith('.glb')) await losslessMeshopt(file);
     }
     await losslessMeshopt(path.join(MODELS, 'scan', 'rocks.glb'));
+  }
+  // harbor_props.js bends and merges the decoded float attributes, so the harbour props take the lossless encoder.
+  if (only === 'all' || only === 'harbor') {
+    for (const file of await walkGlbs(path.join(MODELS, 'harbor'))) await losslessMeshopt(file);
   }
   if (only === 'all' || only === 'scans') await packHalfScans();
 }

@@ -15,8 +15,10 @@ what the loader uploads) plus RGBA8 textures with mipmaps (width * height * 4
 project does not ship a Basis transcoder, so textures are WebP.
 
 A file counts as loaded when viewer or qysim source names it, when fish_kit.js
-builds it from a KIT_SPECIES id, when a scan id in the viewer names it, or when
-scene_models.js builds it as the _lod1/_lod2 sibling of a loaded GLB.
+builds it from a KIT_SPECIES id, when a scan id in the viewer names it, when
+harbor.js names a harbour prop that harbor_props.js loads from models/harbor, or
+when scene_models.js builds it as the _lod1/_lod2 sibling of a loaded GLB.
+Other names built at run time are listed under dynamic_loads in the budget.
 """
 import io
 import json
@@ -150,6 +152,11 @@ def referenced_paths(text):
         ident = stem[:-2] if stem.endswith(('_c', '_n')) else stem
         if stem in quoted or ident in quoted or f'{stem}.webp' in text:
             refs.add('models/scan/' + path.name)
+    # harbor_props.js loads './models/harbor/' + name + '.glb' for each prop name harbor.js passes it.
+    harbor = set(QUOTED.findall((VIEWER / 'harbor.js').read_text(encoding='utf-8')))
+    for path in MODELS.joinpath('harbor').glob('*.glb'):
+        if path.stem in harbor:
+            refs.add('models/harbor/' + path.name)
     siblings = set()
     for ref in refs:
         if ref.endswith('.glb'):

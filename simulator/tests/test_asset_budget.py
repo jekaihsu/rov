@@ -37,6 +37,18 @@ class AssetBudgetTest(unittest.TestCase):
         self.assertTrue(any('example.glb' in line and 'bytes' in line for line in found))
         self.assertTrue(any('orphan.glb' in line for line in found))
 
+    def test_harbor_props_are_seen_as_loaded(self):
+        refs = asset_budget.referenced_paths(asset_budget.source_text())
+        for name in ('crab-pot.glb', 'discarded-tyre.glb', 'shackle-chain.glb', 'chain-links.glb',
+                     'parted-hawser.glb', 'filaments-ascidians.glb', 'pile-color.webp', 'pile-normal.jpg'):
+            self.assertIn('models/harbor/' + name, refs)
+        report = asset_budget.build_report()
+        harbor = [row for row in report['files'] if row['path'].startswith('models/harbor/')]
+        self.assertTrue(harbor)
+        for row in harbor:
+            self.assertTrue(row['meshopt'], row['path'])
+            self.assertTrue(all(texture['mime'] == 'image/webp' for texture in row['textures']), row['path'])
+
     def test_distance_lods_are_shipped(self):
         models = asset_budget.MODELS
         for name in (

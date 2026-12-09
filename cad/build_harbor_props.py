@@ -2,6 +2,9 @@
 
 Shell beds lie on the Blender XY plane, relief +Z. Hardware axes are documented at their builders.
 The three meshes have independent topology and share one packed surface atlas per GLB.
+The export is float geometry with JPEG maps. Afterwards run `python simulator/tools/compress_models.py`, which
+meshopt-encodes the GLBs losslessly, repacks their maps as WebP and converts pile maps that WebP keeps intact
+(tests/test_asset_budget.py fails until it has run).
 """
 
 import math
