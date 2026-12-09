@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-import {prop} from './harbor_props.js';
+import {growth, prop, strand} from './harbor_props.js';
 
 function colony(set, ob, seeded) {
   const rng = seeded(ob.name);
   const top = Math.max(-.35, ob.p0[2] + .18);
   const phase = rng() * Math.PI * 2;
+  const modules = [];
   for (let depth = top; depth < ob.p1[2] - .2; depth += (.5 + rng()) * (depth > 7 ? 1.8 : .75)) {
     const angle = phase + depth * 2.4 + rng() * 1.8;
     const size = [30, 60, 100][Math.floor(rng() * 3)];
@@ -16,9 +17,10 @@ function colony(set, ob, seeded) {
     const name = species === 'filaments' ? 'filaments-ascidians' : species + '-' + size;
     const at = new THREE.Vector3(-ob.p0[1] + ob.radius * Math.sin(angle), -depth,
       ob.p0[0] + ob.radius * Math.cos(angle));
-    prop(set, name, at, {radius: ob.radius, obstacles: [ob],
-      rotation: new THREE.Quaternion().setFromAxisAngle(UP, angle)});
+    const turn = new THREE.Quaternion().setFromAxisAngle(UP, angle);
+    modules.push({name, matrix: new THREE.Matrix4().compose(at, turn, new THREE.Vector3(1, 1, 1))});
   }
+  if (modules.length) growth(set, ob, modules);
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -238,6 +240,7 @@ export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
   }
 }
 
+// Lay ``repeats`` copies of a module of ``length`` metres along a collider. Chains keep one strand per loop.
 function along(set, name, ob, length, repeats, reverse = false) {
   const [a, b] = reverse ? [ob.p1, ob.p0] : [ob.p0, ob.p1];
   const start = new THREE.Vector3(-a[1], -a[2], a[0]);
@@ -245,10 +248,34 @@ function along(set, name, ob, length, repeats, reverse = false) {
   const direction = end.clone().sub(start);
   const scale = new THREE.Vector3(1, direction.length() / (length * repeats), 1);
   const rotation = new THREE.Quaternion().setFromUnitVectors(UP, direction.normalize());
-  for (let i = 0; i < repeats; i++) {
-    const asset = name === 'chain-links' && !i && ob.name.endsWith('2') ? 'shackle-chain' : name;
-    prop(set, asset, start.clone().lerp(end, i / repeats), {rotation, scale, obstacles: [ob]});
+  if (name !== 'chain-links') {
+    prop(set, name, start, {rotation, scale, obstacles: [ob]});
+    return;
   }
+  const rng = seededTurn(ob.name);
+  const parts = [];
+  for (let i = 0; i < repeats; i++) {
+    const asset = !i && ob.name.endsWith('2') ? 'shackle-chain' : name;
+    // The quarter turn puts the shackle bow in the chain's hanging plane, facing a pilot beside the loop.
+    // Alternate runs add half a turn, keeping the link planes interlocked, so stains never repeat.
+    const turn = Math.PI / 2 + (i % 2) * Math.PI + (rng() - .5) * .12;
+    const roll = new THREE.Quaternion().setFromAxisAngle(UP, turn);
+    const at = start.clone().lerp(end, i / repeats);
+    const matrix = new THREE.Matrix4().compose(at, rotation.clone().multiply(roll), scale);
+    parts.push({name: asset, matrix});
+  }
+  strand(set, ob.name.replace(/\d+$/, ''), parts, [ob]);
+}
+
+// A small deterministic sequence per collider, independent of the structure-set seeding.
+function seededTurn(text) {
+  let state = 2166136261;
+  for (const char of text) state = Math.imul(state ^ char.charCodeAt(0), 16777619) >>> 0;
+  return function nextTurn() {
+    state = Math.imul(state ^ (state >>> 15), 2246822519) >>> 0;
+    state = (state + 0x6d2b79f5) >>> 0;
+    return state / 4294967296;
+  };
 }
 
 export function chainSegment(set, ob) {

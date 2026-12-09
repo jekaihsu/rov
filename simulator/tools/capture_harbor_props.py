@@ -29,6 +29,10 @@ def main():
             down = (math.sin(tilt)*math.cos(yaw), math.sin(tilt)*math.sin(yaw), math.cos(tilt))
             body = [c - .39*f + .03*d for c, f, d in zip(lens, forward, down)]
             replay, _ = build_replay(name, 'harbor_inspection', 'pile', 1, (body, heading, pitch))
+            # The vehicle is placed, not flown: the teleported tether must not count turns around a pile,
+            # or the wrap highlight tints the inspected pile red.
+            for frame in replay['clips'][0]['frames']:
+                frame['tether'] = dict(frame['tether'], wraps={})
             page = browser.new_page(viewport={'width': 1600, 'height': 900}, device_scale_factor=1)
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))

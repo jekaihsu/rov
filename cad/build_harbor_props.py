@@ -47,7 +47,7 @@ def write_maps(folder, prefix, color, height, rough, metal):
         im = Image.fromarray(np.uint8(np.clip(values, 0, 255)))
         # Roughness, corrosion and sediment masks vary on a coarser scale than shell ridges.
         if prefix == 'hardware':
-            im = im.resize((128, 128), Image.Resampling.LANCZOS)
+            im = im.resize((256, 256), Image.Resampling.LANCZOS)
         elif suffix == 'orm':
             im = im.resize((im.width // 4, im.height // 4), Image.Resampling.LANCZOS)
         elif suffix == 'normal' or prefix == 'surface':
@@ -111,13 +111,35 @@ def textures(folder):
     grit = noise(np.random.default_rng(45), w, h, 187, 170)
     rubber_tone = 7*grit + 4*patina + 7*silt
     hardware_color[rubber] = np.array([33, 35, 33]) + rubber_tone[rubber, None]
+    # Years in harbour water: dark hydrated scale, orange-brown blooms where it flaked,
+    # a grey-olive silt film in the hollows and a thin green-brown biofilm. No bare metal.
     iron = slots == IRON
-    bloom = oxide*patina
-    hardware_color[iron] = np.array([40, 26, 20]) + bloom[iron, None]*[49, 22, 8] + 8*grit[iron, None]
+    bloom = np.clip((noise(np.random.default_rng(46), w, h, 41, 37) - .52) * 4, 0, 1) * (.4 + .6 * grit)
+    scale = noise(np.random.default_rng(47), w, h, 97, 88)
+    film = np.clip((noise(np.random.default_rng(48), w, h, 23, 19) + .35 * grit - .66) * 3.2, 0, 1)
+    rust = np.array([16, 12, 9]) + 9 * scale[..., None] * [1, .7, .5] + bloom[..., None] * [44, 18, 5]
+    rust += film[..., None] * (np.array([46, 44, 32]) - rust) * .5
+    hardware_color[iron] = rust[iron]
+    # Pot netting: sun-faded cord gone olive with silt and algal fuzz.
+    cord = slots == CORD
+    fuzz = np.clip((patina - .35) * 2, 0, 1)
+    netting = np.array([44, 46, 33]) + 12 * grit[..., None] + fuzz[..., None] * [-6, 2, -8]
+    hardware_color[cord] = netting[cord]
+    # Pot float: faded orange plastic under a patchy brown film and silt.
+    float_ = slots == SQUIRT
+    faded = np.array([58, 42, 27]) + 10 * grit[..., None] * [1, .8, .5]
+    crust_film = np.clip((patina + .45 * cloud - .62) * 2.6, 0, 1)
+    faded += crust_film[..., None] * (np.array([38, 38, 26]) - faded) * .9
+    hardware_color[float_] = faded[float_]
+    # Silt banked in and around the pot matches the harbour mud, not the paler studio sand.
+    mud = slots == MUD
+    hardware_color[mud] = (np.array([58, 55, 40]) + 18 * patina[..., None] + 8 * grit[..., None])[mud]
     crust = height.copy()
     crust[rubber] = .46*grit[rubber] + .23*silt[rubber]
-    crust[iron] = 1.7*bloom[iron] + grit[iron]
-    write_maps(folder, 'hardware', hardware_color, crust, np.maximum(rough, .79), iron*(.19-.15*oxide))
+    crust[iron] = 1.1*scale[iron] + 1.4*bloom[iron] + .8*film[iron]
+    crust[cord] = .6*grit[cord] + .5*fuzz[cord]
+    crust[float_] = .5*grit[float_] + 1.2*crust_film[float_]
+    write_maps(folder, 'hardware', hardware_color, crust, np.maximum(rough, .82), iron*(.08-.07*film))
 
     # The unwrap covers 0.942 m by 20 m. Evaluate every animal in metres so valves
     # retain their proportions on different diameter piles and across the UV seam.
@@ -126,14 +148,28 @@ def textures(folder):
     fine = noise(rng, w, h, 190, 1100)
     mat = noise(rng, w, h, 15, 105)
     height = (.3 * fine + .7 * mat).astype('f')
+    # Bands must read through 3-6 m of harbour water, so the macro tone follows the zonation:
+    # pale barnacle crust, a near-black mussel band with clumps hanging off its lower edge,
+    # then olive turf broken by bare grey concrete. Shells are painted over this ground.
+    clump = noise(rng, w, h, 7, 44)
+    rows = np.arange(h)[:, None] * 20 / h - 2
+    cols = np.arange(w)[None, :]
+    zones = rows + .22 * np.sin(TAU * cols / w) + .45 * (mat - .5)
+    lower = 4.6 + 1.3 * (clump - .5)
     color = np.array([51, 54, 41]) + (32 * mat + 13 * fine)[..., None]
-    for _ in range(18000):
+    crust = (zones > -.5) & (zones < 1.45)
+    band = (zones >= 1.45) & (zones < lower)
+    bare = (zones >= lower) & (clump > .62)
+    color[crust] = (np.array([108, 104, 90]) + (30 * mat + 16 * fine)[..., None])[crust]
+    color[band] = (np.array([20, 23, 24]) + (14 * mat + 10 * fine)[..., None])[band]
+    color[bare] += (np.array([96, 96, 88]) - color[bare]) * .55
+    for _ in range(26000):
         x, y = rng.integers(w), rng.integers(h)
         depth = y * 20 / h - 2
         zone = depth + .22 * math.sin(TAU * x / w) + .45 * (mat[y, x] - .5)
         if zone < -.5 or (zone > 7 and rng.random() > .16 + .38 * mat[y, x]):
             continue
-        kind = SHELL if zone < 1.45 else MUSSEL if zone < 4.6 else WEED
+        kind = SHELL if zone < 1.45 else MUSSEL if zone < lower[y, x] else WEED
         if rng.random() < (.8 if zone > 7 else .045):
             kind = rng.choice([SHELL, MUSSEL, WEED, SQUIRT])
         if kind == WEED and rng.random() < .18:
@@ -158,14 +194,14 @@ def textures(folder):
             plate = np.maximum(0, np.cos(6*theta))**10
             relief = np.clip((1-r)*1.8, 0, 1) - .63*np.clip((.47-r)*7, 0, 1) - .12*plate
             shade = .64 + .47*relief - .13*plate - .25*((r < .4) & (abs(b) < .09))
-            tint = [161, 152, 129]
+            tint = [176, 167, 142]
         elif kind == MUSSEL:
             r = np.hypot(a, (b + .14*a*a) / np.clip(.85 + .27*a, .35, 1.2))
             relief = np.sqrt(np.maximum(0, 1-r*r)) * (.77 + .23*a)
             lip = np.exp(-(b/.07)**2) * np.clip(a+.4, 0, 1)
             nacre = np.exp(-((b+.33+.15*a*a)/.17)**2) * np.maximum(0, 1-a*a)
-            shade = .43 + .85*relief + .17*np.cos(32*r + 3*a) - .54*lip + .91*nacre
-            tint = [33, 41, 52]
+            shade = .40 + .78*relief + .15*np.cos(32*r + 3*a) - .54*lip + .55*nacre
+            tint = [27, 33, 43]
         else:
             b = b - (.85*np.sin(3*a+angle) if kind == WEED else .18*a*a)
             r = np.hypot(a, b)
@@ -192,38 +228,65 @@ class Surface:
         self.uvs = []
         self.weights = []
 
-    def rings(self, rings, slot, weighted=False):
-        """Loft ordered cross sections. UV seams use face corners, so vertex normals stay continuous."""
+    def rings(self, rings, slot, weighted=False, closed=False, phase=0.0, along=0.0):
+        """Loft ordered cross sections. UV seams use face corners, so vertex normals stay continuous.
+
+        A closed loft joins the last section back to the first, so a welded link has no shading seam.
+        With ``along`` > 0 the length runs along U (``along`` repeats from ``phase``) and the girth across the
+        slot, which keeps forged stock close to square texels; otherwise the girth runs along U.
+        """
         base = len(self.verts)
         n = len(rings[0])
+        count = len(rings)
+        spans = count if closed else count - 1
         for j, ring in enumerate(rings):
             self.verts.extend(ring)
-            self.weights.extend([j / (len(rings) - 1) if weighted else 0] * n)
-            if not j:
-                continue
+            self.weights.extend([j / (count - 1) if weighted else 0] * n)
+        for j in range(1, spans + 1):
+            a, b = j - 1, j % count
             for i in range(n):
                 k = (i + 1) % n
-                self.faces.append(tuple(base + a * n + b for a, b in [(j - 1, i), (j - 1, k), (j, k), (j, i)]))
-                self.uvs.extend(
-                    [
-                        (u, 1 - (slot + 0.04 + 0.92 * v / (len(rings) - 1)) / 8)
-                        for u, v in [(i / n, j - 1), ((i + 1) / n, j - 1), ((i + 1) / n, j), (i / n, j)]
-                    ]
-                )
+                self.faces.append(tuple(base + r * n + c for r, c in [(a, i), (a, k), (b, k), (b, i)]))
+                for u, v in [(i / n, j - 1), ((i + 1) / n, j - 1), ((i + 1) / n, j), (i / n, j)]:
+                    if along:
+                        u, v = phase + along * v / spans, u
+                    else:
+                        v = v / spans
+                    self.uvs.append((u, 1 - (slot + 0.04 + 0.92 * v) / 8))
 
-    def tube(self, path, radius, sides, slot, weighted=False):
+    def cap(self, ring, slot):
+        """Close an open tube end with one polygon so no hollow stock faces the camera."""
+        base = len(self.verts)
+        self.verts.extend(ring)
+        self.weights.extend([0] * len(ring))
+        self.faces.append(tuple(base + i for i in range(len(ring))))
+        v = 1 - (slot + 0.5) / 8
+        self.uvs.extend([(0.5 + 0.03 * math.cos(a), v + 0.004 * math.sin(a)) for a in angles(len(ring))])
+
+    def tube(self, path, radius, sides, slot, weighted=False, closed=False, caps=False, phase=0.0, along=0.0):
+        """Sweep a round section along ``path``. ``along`` is metres of stock per texture repeat (0: girth on U)."""
         path = list(map(Vector, path))
         rings = []
         ref = None
+        count = len(path)
         for j, p in enumerate(path):
-            tangent = (path[min(j + 1, len(path) - 1)] - path[max(0, j - 1)]).normalized()
+            if closed:
+                tangent = (path[(j + 1) % count] - path[(j - 1) % count]).normalized()
+            else:
+                tangent = (path[min(j + 1, count - 1)] - path[max(0, j - 1)]).normalized()
             if ref is None:
                 ref = tangent.orthogonal()
             ref = (ref - tangent * ref.dot(tangent)).normalized()
             side = tangent.cross(ref)
             r = radius[j] if isinstance(radius, list) else radius
             rings.append([p + r * (ref * math.cos(a) + side * math.sin(a)) for a in angles(sides)])
-        self.rings(rings, slot, weighted)
+        if along:
+            length = sum((path[(j + 1) % count] - path[j]).length for j in range(count if closed else count - 1))
+            along = max(1.0, round(length / along))
+        self.rings(rings, slot, weighted, closed, phase, along)
+        if caps and not closed:
+            self.cap(rings[0][::-1], slot)
+            self.cap(rings[-1], slot)
 
     def object(self, name, material, weighted):
         mesh = bpy.data.meshes.new(name)
@@ -349,29 +412,86 @@ def growth(m, lod, rng):
         m.rings(rings, SQUIRT, True)
 
 
+def stadium(half_length, half_width, n):
+    """Centre line of a stud-less link: two semicircular bends joined by straight flanks, in the XZ plane."""
+    straight = half_length - half_width
+    perimeter = 4 * straight + TAU * half_width
+    points = []
+    for j in range(n):
+        d = perimeter * j / n
+        for flank, sign in ((0, 1), (1, -1)):
+            if d < 2 * straight:
+                points.append((sign * half_width, sign * (d - straight)))
+                break
+            d -= 2 * straight
+            if d < math.pi * half_width:
+                a = d / half_width
+                points.append((sign * half_width * math.cos(a), sign * (straight + half_width * math.sin(a))))
+                break
+            d -= math.pi * half_width
+    return points
+
+
+def link(m, centre, quarter, lod, rng):
+    """One welded link along Z. Odd links turn a quarter so neighbours interlock."""
+    n, sides = [(28, 8), (14, 6), (8, 4)][lod]
+    twist = rng.uniform(-0.07, 0.07)
+    lay = (math.pi / 2 if quarter else 0) + twist
+    stock = 0.014 * rng.uniform(0.96, 1.03)
+    path = []
+    gauges = []
+    for j, (x, z) in enumerate(stadium(0.104 * rng.uniform(.985, 1.015), 0.058, n)):
+        path.append((x * math.cos(lay), x * math.sin(lay), centre + z))
+        a = TAU * j / n
+        # Pitting and scale make the section uneven, so neighbouring links never share one outline.
+        gauges.append(stock * (1 + .05 * math.sin(3 * a + 7 * twist) + .04 * math.cos(5 * a - centre * 9)))
+    m.tube(path, gauges, sides, IRON, closed=True, phase=rng.random(), along=.45)
+
+
+def shackle(m, lod, rng):
+    """Bow shackle in the XZ plane; the pin crosses X at z=.012 and the bow crown passes through link 1."""
+    sides = [10, 6, 4][lod]
+    pin_z = 0.012
+    ear = 0.046
+    bow = [(-ear, 0, 0.026), (-ear, 0, 0.05)]
+    steps = [22, 11, 6][lod]
+    shoulder = math.acos(ear / 0.08)
+    start, end = math.pi + shoulder, -shoulder
+    for j in range(steps + 1):
+        a = start + (end - start) * j / steps
+        bow.append((0.08 * math.cos(a), 0, 0.125 + 0.088 * math.sin(a)))
+    bow += [(ear, 0, 0.05), (ear, 0, 0.026)]
+    m.tube(bow, 0.0165, sides, IRON, caps=True, phase=rng.random(), along=.45)
+    for sign in (-1, 1):
+        # Forged eyes carry the pin at both ends of the bow.
+        m.tube([(sign * 0.033, 0, pin_z), (sign * 0.058, 0, pin_z)], 0.024, sides, IRON, caps=True, along=.45)
+    # Screw pin: domed head on one side, threaded end and a square nut on the other.
+    m.tube([(-0.072, 0, pin_z), (0.072, 0, pin_z)], 0.0135, sides, IRON, caps=True, phase=.3, along=.45)
+    m.tube([(-0.084, 0, pin_z), (-0.077, 0, pin_z), (-0.068, 0, pin_z)], [0.017, 0.026, 0.026], sides, IRON,
+           caps=True, phase=.6, along=.45)
+    m.tube([(0.061, 0, pin_z), (0.078, 0, pin_z)], 0.022, 4, IRON, caps=True, phase=.8, along=.45)
+
+
 def chain(m, lod, rng, terminal=True):
-    # Four interlocking oval links along Z; the shackle replaces the first link.
-    n, sides = [(24, 8), (16, 5), (9, 3)][lod]
+    # Four interlocking links along Z, 0.15 m pitch; the bow shackle replaces the first link.
     for i in range(4):
-        path = []
-        sweep = [TAU * j / n for j in range(n + 1)] if i or not terminal else [math.pi * (-0.30 + 1.60 * j / n) for j in range(n + 1)]
-        for a in sweep:
-            x = 0.058 * math.cos(a)
-            z = i * 0.15 + 0.09 + 0.104 * math.sin(a)
-            path.append((x if i % 2 == 0 else 0, x if i % 2 else 0, z))
-        stock = .014 if i or not terminal else .018
-        gauges = [stock*(1+.048*math.sin(3*a+i)+.039*math.cos(7*a-i)) for a in sweep]
-        m.tube(path, gauges, sides, IRON)
-        if not i and terminal:
-            z = path[0][2]
-            for sign in (-1, 1):
-                # Forged bosses carry the transverse pin at both ends of the bow.
-                m.tube([(sign*d, 0, z) for d in (.042,.053,.066)], [.019,.025,.023], sides, IRON)
-            m.tube(
-                [(-0.076, 0, z), (0.059, 0, z), (0.065, 0, z), (0.077, 0, z)], [0.015, 0.015, 0.023, 0.023], sides, IRON
-            )
-    for i in range([5, 2, 1][lod]):
-        shell(m, 0.049, 0.002, 0.08 + 0.012 * i, 0.009, 5, i)
+        if i == 0 and terminal:
+            shackle(m, lod, rng)
+        else:
+            link(m, i * 0.15 + 0.09, i % 2, lod, rng)
+    # Sparse young barnacles and a short silted tuft; the chain moves too much for a thick crust.
+    for i in range([6, 3, 0][lod]):
+        k = rng.randrange(1 if terminal else 0, 4)
+        a = rng.uniform(0, TAU)
+        z = k * 0.15 + 0.09 + rng.uniform(-0.05, 0.05)
+        q = k % 2
+        x, y = (0.058 * math.cos(a), 0.0) if not q else (0.0, 0.058 * math.cos(a))
+        shell(m, x * 1.18, y * 1.18, z, rng.uniform(0.006, 0.011), [6, 5, 4][lod], a)
+    if lod < 2:
+        for i in range([3, 1][lod]):
+            z = rng.uniform(0.25, 0.5)
+            path = [(0.06 + 0.04 * t * t, 0.01 * math.sin(4 * t), z + 0.05 * t) for t in [0, .33, .66, 1]]
+            m.tube(path, [.0018, .0015, .001, .0006], 3, WEED)
 
 
 def tyre(m, lod, rng):
@@ -445,7 +565,8 @@ def rope(m, lod, rng):
 def trap(m, lod, rng):
     n = [22, 16, 8][lod]
     for z, r in [(0, 0.37), (0.29, 0.32)]:
-        m.tube([(r * math.cos(a), r * math.sin(a), z) for a in angles(n) + [0]], 0.009, 4, IRON)
+        m.tube([(r * math.cos(a), r * math.sin(a), z) for a in angles(n)], 0.009, 4, IRON, closed=True,
+               phase=rng.random(), along=.5)
     count = [22, 12, 4][lod]
     for i in range(count):
         a = TAU * i / count
@@ -469,6 +590,9 @@ def trap(m, lod, rng):
                 0.008,
                 4,
                 IRON,
+                caps=True,
+                phase=rng.random(),
+                along=.5,
             )
     m.tube([(0.105 * math.cos(a), 0.105 * math.sin(a), 0.17) for a in angles(n) + [0]], 0.005, 3, CORD)
     for j in range(1, [12, 7, 3][lod]):
@@ -478,11 +602,35 @@ def trap(m, lod, rng):
         m.tube([(off, -extent, 0.006), (off, extent, 0.006)], 0.003, 3, CORD)
     m.tube([(-0.32, 0, 0.29), (-0.04, 0.01, 0.48), (0.32, 0, 0.29)], 0.007, 4, CORD)
     m.tube([(-0.04, 0.01, 0.48), (-0.07, 0.04, 0.66), (-0.05, 0.08, 0.89)], 0.006, 4, CORD)
+    # A small, lumpy trawl float on a short bridle; it has lost most of its buoyancy to fouling.
     m.tube(
-        [(-0.05, 0.08, z) for z in [0.88, 0.89, 0.93, 0.97, 0.98]], [0.009, 0.032, 0.041, 0.026, 0.008], n // 2, SQUIRT
+        [(-0.05, 0.08, z) for z in [0.86, 0.87, 0.91, 0.96, 1.0, 1.01]], [0.008, 0.036, 0.05, 0.047, 0.03, 0.008],
+        [16, 12, 8][lod], SQUIRT
     )
-    for i in range([8, 4, 1][lod]):
-        shell(m, 0.32 * math.cos(i * 0.17), 0.32 * math.sin(i * 0.17), 0.29, 0.014, 5, i)
+    # Hydroid and algal tufts on the float, trailing down-current.
+    for i in range([10, 4, 0][lod]):
+        a = TAU * i / 10 + rng.uniform(-.2, .2)
+        z = rng.uniform(.9, .99)
+        base = (-0.05 + 0.047 * math.cos(a), 0.08 + 0.047 * math.sin(a), z)
+        length = rng.uniform(.03, .07)
+        path = [(base[0] + .6 * length * t * math.cos(a), base[1] + .6 * length * t * math.sin(a),
+                 z - length * t * t) for t in [0, .4, .75, 1]]
+        m.tube(path, [.003, .0022, .0014, .0006], 3, WEED)
+    # Barnacles settle along the top ring and stays; short silted tufts hang off the frame.
+    for i in range([16, 8, 3][lod]):
+        a = rng.uniform(0, TAU)
+        top = rng.random() < .7
+        r = 0.32 if top else 0.37
+        shell(m, r * math.cos(a), r * math.sin(a), 0.29 + 0.006 if top else 0.006, rng.uniform(.008, .017),
+              [6, 5, 4][lod], a)
+    if lod < 2:
+        for i in range([12, 5][lod]):
+            a = rng.uniform(0, TAU)
+            length = rng.uniform(.03, .08)
+            base = (0.32 * math.cos(a), 0.32 * math.sin(a), 0.29)
+            path = [(base[0] * (1 + .25 * t * length), base[1] * (1 + .25 * t * length),
+                     base[2] + length * (.6 * t - .9 * t * t)) for t in [0, .4, .75, 1]]
+            m.tube(path, [.0024, .0018, .0012, .0006], 3, WEED)
 
 
 def atlas(folder, prefix='surface'):
@@ -603,7 +751,7 @@ def build():
                 continue
             bpy.ops.wm.read_factory_settings(use_empty=True)
             bpy.context.scene.world = bpy.data.worlds.new('Studio')
-            stock = name in ('shackle-chain', 'chain-links', 'discarded-tyre')
+            stock = name in ('shackle-chain', 'chain-links', 'discarded-tyre', 'crab-pot')
             mat = atlas(folder, 'hardware' if stock else 'surface')
             levels = []
             for lod, limit in enumerate([3000, 1000, 300]):
@@ -612,7 +760,9 @@ def build():
                 if builder == growth:
                     m.verts = [(x, y, z * 0.70) for x, y, z in m.verts]
                 obj = m.object(f'LOD{lod}', mat, builder == growth)
-                count = 2 * len(m.faces)
+                obj.data.calc_loop_triangles()
+                count = len(obj.data.loop_triangles)
+                print(f'{name} LOD{lod}: {count} triangles, budget {limit}')
                 if count > limit:
                     modifier = obj.modifiers.new('Triangle budget', 'DECIMATE')
                     modifier.ratio = (limit - 2) / count
@@ -622,12 +772,13 @@ def build():
                 if len(obj.data.loop_triangles) > limit:
                     raise ValueError(f'{name} LOD{lod} exceeds {limit} triangles')
                 levels.append(obj)
-            bpy.ops.export_scene.gltf(
-                filepath=str(OUT / f'{name}.glb'),
-                export_image_format='JPEG',
-                export_vertex_color='ACTIVE',
-                export_all_vertex_colors=True,
-            )
+            options = {'filepath': str(OUT / f'{name}.glb'), 'export_image_format': 'JPEG'}
+            # Blender 4.2 renamed the vertex color export options; 4.0 exports the active attribute as COLOR_0.
+            if bpy.app.version >= (4, 2, 0):
+                options.update(export_vertex_color='ACTIVE', export_all_vertex_colors=True)
+            else:
+                options['export_colors'] = True
+            bpy.ops.export_scene.gltf(**options)
             for obj in levels[1:]:
                 obj.hide_render = True
             if (OUT / f'{name}.glb').stat().st_size > 1_000_000:
