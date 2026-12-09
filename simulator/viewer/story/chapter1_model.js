@@ -1,6 +1,7 @@
-// Chapter 1 beat directors (docs/story/chapters/chapter1.md): pure timing and radio queue, no DOM.
-// Shared skeleton per mission: black → establish → handover → work → [turn] → report → card → done.
-// Every player beat has a hard limit and an idle nudge; beatDecision drives routine cuts.
+// Chapter 1 directed dives (docs/story/chapters/chapter1.md; R0 opening standard): a pure beat director, no DOM.
+// Every mission: waiting → black → establish → handover → work ⇄ twist → report (→ paper → chapter for C1-4) → done.
+// The presentation (story/chapter1.js) feeds telemetry flags; the director answers with what to show and say.
+// Work is never blocked: a 20 s idle nudge, and after 120 s without progress the crew hands the dive in.
 import {beatDecision, idleReminder} from './beat_director.js';
 
 export const CHAPTER1_MISSIONS = Object.freeze([
@@ -9,274 +10,262 @@ export const CHAPTER1_MISSIONS = Object.freeze([
   'c1_dropped_object',
   'c1_signoff_exam',
 ]);
+// The chapter's last dive: it closes with the K1 paper beats and the chapter card.
+export const CHAPTER1_FINALE = 'c1_signoff_exam';
 
 export const TIMING = Object.freeze({
-  black: 4.5,
-  establish: 7.5,
-  fadeIn: 2.2,
-  handover: 1.6,
-  workNudge: 20,
-  workLimit: 120,
-  turnHold: 4.5,
-  report: 5.5,
-  fade: 1.8,
+  black: 3.2,
+  establish: 8,
+  fadeIn: 1.6,
+  handover: 1.4,
+  nudge: 20,
+  limit: 120,
+  report: 11,
+  paper: 4.6,
+  papers: 3,
+  chapter: 5.5,
   stickInput: 0.15,
-  nearRange: 3.5,
-  tensionWarn: 40,
 });
 
-const PREFIX = Object.freeze({
-  c1_pier_level2: 'pier',
-  c1_hull_fouling: 'hull',
-  c1_dropped_object: 'drop',
-  c1_signoff_exam: 'sign',
+// Per mission: radio by beat (line ids from docs/story/lines.csv), the twist, and lines on finished deliverables.
+// Twist trigger and end are telemetry flags the presentation computes from the server state.
+const MISSIONS = Object.freeze({
+  c1_pier_level2: {
+    open: ['C11-001'],
+    establish: ['C11-002'],
+    handover: ['C11-003'],
+    reveal: ['depth', 'heading'],
+    nudge: 'C11-101',
+    limit: 'C11-102',
+    contact: 'C11-008',
+    tension: 'C11-009',
+    progress: {a3_upper: 'C11-105', a3_lower: 'C11-005', a1_lower: 'C11-005', a1_upper: 'C11-006',
+      b2_upper: 'C11-005', b2_lower: 'C11-007'},
+    twist: {id: 'murk', start: 'murk', end: 'murkDone', lines: ['C11-004'], hint: 'slow', reveal: ['laser'],
+      limit: 45},
+    end: ['C11-014'],
+    medals: {gold: 'C11-015', silver: 'C11-016', bronze: 'C11-017', none: 'C11-018'},
+  },
+  c1_hull_fouling: {
+    open: ['C12-003'],
+    establish: ['C12-004'],
+    handover: ['C12-005'],
+    reveal: ['depth', 'heading'],
+    nudge: 'C12-101',
+    limit: 'C12-102',
+    contact: 'C12-010',
+    tension: 'C12-011',
+    progress: {keel_starboard: 'C12-006', keel_port: 'C12-007', propeller: 'C12-006', rudder: 'C12-009'},
+    twist: {id: 'prop', start: 'atProp', end: 'lotoDone', lines: ['C12-008', 'C12-001', 'C12-105', 'R2-H01'],
+      hint: 'hold', reveal: ['drift'], limit: 40, actions: [{at: 12, act: 'loto', line: 'C12-002'}]},
+    end: ['C12-015'],
+    medals: {gold: 'C12-017', silver: 'C12-018', bronze: 'C12-019', none: 'C12-020'},
+  },
+  c1_dropped_object: {
+    open: ['C13-001'],
+    establish: ['C13-003'],
+    handover: ['C13-002'],
+    reveal: ['depth', 'heading'],
+    nudge: 'C13-101',
+    limit: 'C13-102',
+    contact: 'C13-009',
+    tension: 'C13-010',
+    progress: {contact: 'C13-006', confirm_photo: 'C13-007', recover: 'C13-008'},
+    twist: {id: 'echoes', start: 'sonarUp', end: 'atContact', lines: ['C13-004', 'C13-005', 'C13-013'],
+      hint: 'sonar', reveal: ['sonar'], limit: 60},
+    end: ['C13-015'],
+    medals: {gold: 'C13-016', silver: 'C13-017', bronze: 'C13-018', none: 'C13-019'},
+  },
+  c1_signoff_exam: {
+    open: ['C14-001', 'C14-002'],
+    establish: ['C14-004', 'C14-005'],
+    handover: ['C14-006'],
+    reveal: ['depth', 'heading'],
+    nudge: 'C14-101',
+    limit: 'C14-102',
+    contact: 'C14-029',
+    tension: 'C14-030',
+    progress: {a2_crack: 'C14-009', lane_north: 'C14-010', b3_spall: 'C14-012', quay_chip: 'C14-016'},
+    twist: {id: 'snag', start: 'hooked', end: 'freed', lines: ['C14-105'], hint: 'reverse', reveal: ['tether'],
+      limit: 60, after: ['R2-S01']},
+    end: ['C14-017', 'C14-018'],
+    medals: {gold: 'C14-034', silver: 'C14-035', bronze: 'C14-036', none: 'C14-037'},
+    paper: ['K1-H01'],
+  },
 });
 
-const TURN_FLAGS = Object.freeze({
-  c1_pier_level2: [
-    {flag: 'nearPile', beat: 'turnNear', line: 'near'},
-    {flag: 'measured', beat: 'turnMeasured', line: 'measured'},
-    {flag: 'contact', beat: 'turnContact', line: 'contact'},
-    {flag: 'murky', beat: 'turnMurky', line: 'murky'},
-  ],
-  c1_hull_fouling: [
-    {flag: 'lotoDone', beat: 'turnLoto', line: 'loto'},
-    {flag: 'nearProp', beat: 'turnProp', line: 'nearProp'},
-    {flag: 'suction', beat: 'turnSuction', line: 'suction'},
-    {flag: 'rated', beat: 'turnRated', line: 'rated'},
-  ],
-  c1_dropped_object: [
-    {flag: 'echoesSeen', beat: 'turnEchoes', line: 'echoes'},
-    {flag: 'atDecoy', beat: 'turnDecoy', line: 'decoy'},
-    {flag: 'atTarget', beat: 'turnTarget', line: 'target'},
-    {flag: 'photographed', beat: 'turnPhoto', line: 'photo'},
-  ],
-  c1_signoff_exam: [
-    {flag: 'photosDone', beat: 'turnPhotos', line: 'photos'},
-    {flag: 'snagged', beat: 'turnSnag', line: 'snag'},
-    {flag: 'tension', beat: 'turnTension', line: 'tension'},
-    {flag: 'aborted', beat: 'turnAbort', line: 'abort'},
-  ],
-});
-
-function lineKey(prefix, suffix) {
-  return `${prefix}_${suffix}`;
+export function missionScript(missionId) {
+  const script = MISSIONS[missionId];
+  if (!script) throw new Error(`unknown chapter-1 mission: ${missionId}`);
+  return script;
 }
 
-function sharedBeats(prefix) {
-  return {
-    black: {limit: TIMING.black, next: 'establish', cinematic: true, radio: lineKey(prefix, 'open')},
-    establish: {limit: TIMING.establish, next: 'handover', cinematic: true, radio: lineKey(prefix, 'establish')},
-    handover: {limit: TIMING.handover, next: 'work', hud: ['depth', 'heading'], radio: lineKey(prefix, 'task')},
-    work: {hint: 'move'},
-    report: {limit: TIMING.report, next: 'fade', hud: ['photo']},
-    fade: {limit: TIMING.fade, next: 'card', cinematic: true},
-    card: {},
-    done: {},
-  };
+/** Medal comment line for an outcome: gold / silver / bronze, or the abort line. */
+export function medalLine(missionId, outcome) {
+  const medals = missionScript(missionId).medals;
+  if (!outcome || outcome.success === false) return medals.none;
+  return medals[outcome.medal] || medals.bronze;
 }
 
-function turnBeats(missionId, prefix) {
-  const turns = {};
-  for (const entry of TURN_FLAGS[missionId] || []) {
-    const abortTurn = entry.flag === 'aborted';
-    turns[entry.beat] = {
-      limit: TIMING.turnHold,
-      next: abortTurn ? 'report' : 'work',
-      radio: lineKey(prefix, entry.line),
-      hud: entry.flag === 'snagged' || entry.flag === 'tension' ? ['tether'] : undefined,
-      hint: entry.flag === 'snagged' || entry.flag === 'tension' ? 'reverse' : null,
-    };
-  }
-  return turns;
-}
-
-function distance2(a, b) {
-  if (!a || !b) return Infinity;
-  return Math.hypot(a[0] - b[0], a[1] - b[1]);
-}
-
-function nearestRange(pos, points) {
-  if (!pos || !points?.length) return Infinity;
-  return Math.min(...points.map(function range(point) {
-    return distance2(pos, point);
-  }));
-}
-
-/** Enrich boolean telemetry from spots when callers only pass position. */
-export function enrichTelemetry(missionId, telemetry = {}, spots = {}) {
-  const t = {...telemetry};
-  const pos = t.pos;
-  if (missionId === 'c1_pier_level2') {
-    if (t.nearPile == null) t.nearPile = nearestRange(pos, spots.piles) < TIMING.nearRange;
-  }
-  if (missionId === 'c1_hull_fouling') {
-    if (t.nearProp == null) t.nearProp = distance2(pos, spots.prop) < TIMING.nearRange;
-    if (t.suction == null) t.suction = !!t.flow || (Number(t.current) || 0) > 0.35;
-  }
-  if (missionId === 'c1_dropped_object') {
-    if (t.atDecoy == null) t.atDecoy = distance2(pos, spots.decoy) < TIMING.nearRange;
-    if (t.atTarget == null) t.atTarget = distance2(pos, spots.target) < TIMING.nearRange;
-  }
-  if (missionId === 'c1_signoff_exam') {
-    if (t.tension == null) t.tension = (Number(t.tensionN) || 0) >= TIMING.tensionWarn;
-  }
-  return t;
-}
-
-function medalFor(outcome) {
-  if (outcome.aborted || outcome.partial) return 'abort';
-  if (outcome.complete && outcome.clean) return 'gold';
-  if (outcome.complete) return 'silver';
-  return 'bronze';
+function lines(ids) {
+  return (ids || []).map(function entry(id) {
+    return {id};
+  });
 }
 
 /**
- * spots: mission landmarks (piles, prop, decoy, target, …). Returns
- * {step(now, telemetry), skip(now), finish(now), get beat, get clock}.
+ * createChapter1Director(missionId) → {step(time, telemetry), skip(time)}.
+ * telemetry: {live, input, done: [ids], contact, tension, settled, plus the mission's twist flags}.
  */
-export function createChapter1Director(missionId, spots = {}) {
-  if (!CHAPTER1_MISSIONS.includes(missionId)) {
-    throw new Error(`unknown chapter1 mission: ${missionId}`);
-  }
-  const prefix = PREFIX[missionId];
-  const beats = {...sharedBeats(prefix), ...turnBeats(missionId, prefix)};
-  const turns = TURN_FLAGS[missionId];
-  let beat = 'black';
-  let since = null;
-  let clock = 0;
-  let lastMoved = 0;
-  let nudged = new Set();
-  let seenTurns = new Set();
-  let said = [];
-  let reveal = new Set();
-  let outcome = {complete: false, clean: true, partial: false, aborted: false, skipped: false, medal: 'bronze'};
+export function createChapter1Director(missionId) {
+  const script = missionScript(missionId);
+  const finale = missionId === CHAPTER1_FINALE;
+  const acts = script.twist.actions || [];
+  const beats = {
+    black: {limit: TIMING.black, next: 'establish'},
+    establish: {limit: TIMING.establish, next: 'handover'},
+    handover: {limit: TIMING.handover, next: 'work'},
+    report: {limit: TIMING.report, next: finale ? 'paper' : 'done'},
+    paper: {limit: TIMING.paper * TIMING.papers, next: 'chapter'},
+    chapter: {limit: TIMING.chapter, next: 'done'},
+  };
+  let beat = 'waiting';
+  let since = 0;
+  let twistDone = false;
+  let twistActs = 0;
+  let stepSince = 0;
+  let lastInput = 0;
+  let nudged = false;
+  let handedIn = false;
+  let reveal = [];
+  let lastDone = new Set();
+  let lastContact = false;
+  let lastTension = false;
 
-  function say(id, params) {
-    if (!id) return;
-    said.push(params ? {id, params} : {id});
-  }
-  function enter(next, now) {
+  function enter(next, time, said) {
     beat = next;
-    since = now;
-    nudged = new Set();
-    const data = beats[next] || {};
-    if (data.radio) say(data.radio);
-    for (const instrument of data.hud || []) reveal.add(instrument);
-    if (next === 'work') lastMoved = now;
-    if (next === 'report') {
-      outcome.medal = medalFor(outcome);
-      say(lineKey(prefix, `settle_${outcome.medal}`));
-      say(lineKey(prefix, 'report'));
+    since = time;
+    if (next === 'black') said.push(...lines(script.open));
+    if (next === 'establish') said.push(...lines(script.establish));
+    if (next === 'handover') {
+      said.push(...lines(script.handover));
+      reveal = [...new Set([...reveal, ...script.reveal])];
+    }
+    if (next === 'work') {
+      stepSince = time;
+      lastInput = time;
+    }
+    if (next === 'twist') {
+      said.push(...lines(script.twist.lines));
+      reveal = [...new Set([...reveal, ...script.twist.reveal])];
+      twistActs = 0;
+    }
+    if (next === 'report') said.push(...lines(script.end));
+    if (next === 'paper') said.push(...lines(script.paper));
+  }
+  function progress(t, time, said) {
+    const done = new Set(t.done || []);
+    for (const id of done) {
+      if (lastDone.has(id)) continue;
+      if (script.progress[id]) said.push({id: script.progress[id]});
+      stepSince = time;
+      nudged = false;
+    }
+    lastDone = done;
+    if (t.contact && !lastContact) said.push({id: script.contact});
+    if (t.tension && !lastTension && beat !== 'twist') said.push({id: script.tension});
+    lastContact = !!t.contact;
+    lastTension = !!t.tension;
+  }
+  function work(t, time, said, actions) {
+    if ((t.input || 0) > TIMING.stickInput) {
+      lastInput = time;
+      nudged = false;
+    }
+    const idle = time - Math.max(lastInput, stepSince);
+    const reminder = idleReminder(script.nudge, TIMING.nudge, idle, nudged);
+    if (reminder) {
+      said.push({id: reminder});
+      nudged = true;
+    }
+    if (!handedIn && time - stepSince >= TIMING.limit) {
+      handedIn = true;
+      said.push({id: script.limit});
+      actions.push('handIn');
     }
   }
-  function elapsed(now) {
-    return now - since;
-  }
-  function nudge(now) {
-    const id = lineKey(prefix, 'nudge');
-    if (!idleReminder(id, TIMING.workNudge, now - lastMoved, nudged.has(id))) return;
-    nudged.add(id);
-    say(id);
-  }
-  function pickTurn(t) {
-    for (const entry of turns) {
-      if (seenTurns.has(entry.beat)) continue;
-      if (t[entry.flag]) return entry;
+  function twist(t, time, said, actions) {
+    const elapsed = time - since;
+    while (twistActs < acts.length && elapsed >= acts[twistActs].at) {
+      said.push({id: acts[twistActs].line});
+      actions.push(acts[twistActs].act);
+      twistActs += 1;
     }
-    return null;
-  }
-  function work(now, t) {
-    const turn = pickTurn(t);
-    if (turn) {
-      seenTurns.add(turn.beat);
-      if (turn.flag === 'contact' || turn.flag === 'murky' || turn.flag === 'suction') outcome.clean = false;
-      if (turn.flag === 'aborted') {
-        outcome.aborted = true;
-        outcome.partial = true;
-      }
-      enter(turn.beat, now);
-      return;
-    }
-    if (t.missionDone || t.complete) {
-      outcome.complete = true;
-      if (t.rework) outcome.clean = false;
-      enter('report', now);
-      return;
-    }
-    nudge(now);
-    if (elapsed(now) > TIMING.workLimit) {
-      outcome.partial = true;
-      say(lineKey(prefix, 'timeout'));
-      enter('report', now);
+    if (t[script.twist.end] || elapsed >= script.twist.limit) {
+      twistDone = true;
+      said.push(...lines(script.twist.after));
+      enter('work', time, said);
     }
   }
-  function hint(now, t) {
-    const data = beats[beat] || {};
-    if (data.hint) return data.hint;
-    if (beat !== 'work') return null;
-    if (missionId === 'c1_pier_level2' && t.nearPile) return 'measure';
-    if (missionId === 'c1_hull_fouling' && !t.lotoDone) return 'loto';
-    if (missionId === 'c1_hull_fouling' && t.nearProp) return 'rate';
-    if (missionId === 'c1_dropped_object' && (t.atTarget || t.atDecoy)) return 'photo';
-    if (missionId === 'c1_signoff_exam') return 'photo';
-    return 'move';
-  }
-  function view(now, t) {
-    const time = elapsed(now);
+  function view(time, said, actions) {
+    const elapsed = time - since;
+    const cinematic = ['waiting', 'black', 'establish', 'report', 'paper', 'chapter'].includes(beat);
     let black = 0;
-    if (beat === 'black' || beat === 'card' || beat === 'done') black = 1;
-    else if (beat === 'establish') black = Math.max(0, 1 - time / TIMING.fadeIn);
-    else if (beat === 'fade') black = Math.min(1, time / TIMING.fade);
-    const data = beats[beat] || {};
+    if (beat === 'waiting' || beat === 'black' || beat === 'paper' || beat === 'chapter') black = 1;
+    if (beat === 'establish') black = Math.max(0, 1 - elapsed / TIMING.fadeIn);
+    let hint = null;
+    if (beat === 'work' || beat === 'handover') hint = 'move';
+    if (beat === 'twist') hint = script.twist.hint;
     return {
       beat,
-      hint: hint(now, t),
-      reveal: [...reveal],
+      elapsed,
       black,
-      letterbox: !!data.cinematic,
-      cinematic: !!data.cinematic,
+      letterbox: beat === 'establish' || beat === 'report',
+      cinematic,
+      location: beat === 'establish' && elapsed > 0.8,
+      reveal: reveal.slice(),
+      hint,
+      hideAids: beat !== 'work',
+      twist: beat === 'twist' ? script.twist.id : null,
+      paper: beat === 'paper' ? Math.min(TIMING.papers - 1, Math.floor(elapsed / TIMING.paper)) : null,
       said,
-      ended: beat === 'card' || beat === 'done',
-      stamp: !!(t.measured || t.photographed || t.rated || t.photosDone),
-      outcome: {...outcome},
+      actions,
+      ended: beat === 'done',
     };
   }
-  function step(now, telemetry = {}) {
-    said = [];
-    clock = now;
-    if (since === null) enter('black', now);
-    const t = enrichTelemetry(missionId, telemetry, spots);
-    if ((Number(t.input) || 0) > TIMING.stickInput) lastMoved = now;
-    const time = elapsed(now);
-    const cut = beatDecision(beats[beat], time, t);
-    if (cut) enter(cut, now);
-    else if (beat === 'work') work(now, t);
-    return view(now, t);
+  function step(time, t = {}) {
+    const said = [];
+    const actions = [];
+    if (beat === 'waiting') {
+      if (t.live) enter('black', time, said);
+      return view(time, said, actions);
+    }
+    if (beat === 'done') return view(time, said, actions);
+    const playing = beat === 'work' || beat === 'twist' || beat === 'handover';
+    if (playing && t.settled) {
+      enter('report', time, said);
+      return view(time, said, actions);
+    }
+    if (beat === 'work' || beat === 'twist') progress(t, time, said);
+    if (beat === 'work') {
+      if (!twistDone && t[script.twist.start]) enter('twist', time, said);
+      else work(t, time, said, actions);
+      return view(time, said, actions);
+    }
+    if (beat === 'twist') {
+      twist(t, time, said, actions);
+      return view(time, said, actions);
+    }
+    const next = beatDecision(beats[beat], time - since, t);
+    if (next) enter(next, time, said);
+    return view(time, said, actions);
   }
-  function skip(now) {
-    outcome.skipped = true;
-    outcome.partial = true;
-    said = [];
-    enter('card', now);
-    return view(now, {});
+  /** Skip a scripted stretch: the opening to the handover, the closing to its end. */
+  function skip(time) {
+    const said = [];
+    if (beat === 'black' || beat === 'establish') enter('handover', time, said);
+    else if (beat === 'report' || beat === 'paper' || beat === 'chapter') enter('done', time, said);
+    return view(time, said, []);
   }
-  function finish(now) {
-    enter('done', now);
-  }
-  return {
-    step,
-    skip,
-    finish,
-    get beat() {
-      return beat;
-    },
-    get clock() {
-      return clock;
-    },
-  };
+  return {step, skip};
 }
-
-export const CHAPTER1_BEATS = Object.freeze([
-  'black', 'establish', 'handover', 'work', 'report', 'fade', 'card', 'done',
-]);

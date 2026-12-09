@@ -1,13 +1,11 @@
-// Chapter-1 career tooling: laser scale math, fouling rating vs truth, LOTO unlock gate, radio bus dedupe,
-// same-angle photo compare, and measure setMeasureResult on the deliverable tracker.
+// Chapter-1 career tooling: laser scale math, fouling rating vs truth, same-angle photo compare, and measure
+// setMeasureResult on the deliverable tracker.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTracker } from '../viewer/career/deliverables.js';
 import { foulingRatingDelta, foulingRatingOk } from '../viewer/career/fouling_rating.js';
 import { thicknessCmFromSeparation, LASER_BASELINE_M } from '../viewer/career/laser_scaler.js';
-import { createLotoGate, lotoConfirmIds } from '../viewer/career/loto_gate.js';
 import { comparePose } from '../viewer/career/photo_compare.js';
-import { createRadioBus } from '../viewer/career/radio_bus.js';
 
 function state(pos, heading = 0, extra = {}) {
   return {
@@ -35,56 +33,6 @@ test('fouling rating helpers compare pick against truth', () => {
   assert.equal(foulingRatingOk(2, 3), false);
   assert.equal(foulingRatingDelta(1, 4), 3);
   assert.equal(foulingRatingDelta('x', 2), null);
-});
-
-test('loto gate blocks unlock until unlock confirms are done', () => {
-  const contract = {
-    lotoBeforeUnlock: true,
-    deliverables: [
-      { id: 'loto', kind: 'confirm', label: 'LOTO', gate: 'unlock' },
-      { id: 'prop', kind: 'photo', label: 'prop', point: [0, 0, 5], standoff: [1, 4] },
-    ],
-  };
-  assert.deepEqual(lotoConfirmIds(contract), ['loto']);
-  const gate = createLotoGate(contract);
-  assert.equal(gate.confirmAllowed, true);
-  assert.equal(gate.blocksUnlock({ items: [{ id: 'loto', done: false }] }), true);
-  assert.equal(gate.blocksUnlock({ items: [{ id: 'loto', done: true }] }), false);
-  assert.match(gate.pendingLabels({ items: [{ id: 'loto', done: false }] })[0], /LOTO/);
-});
-
-test('radio bus fires each trigger id once', () => {
-  const heard = [];
-  const bus = createRadioBus({
-    radio: {
-      triggers: [
-        { id: 'near_a', when: 'near:pile', speaker: '林岑', text: '近了' },
-        { id: 'done_a', when: 'done:pile', speaker: '周楷', text: '齊了' },
-        { id: 'rush', when: 'rush', speaker: '葉理', text: '催' },
-      ],
-    },
-  }, {
-    say(speaker, text) {
-      heard.push(`${speaker}:${text}`);
-    },
-  });
-  const snap = {
-    items: [{ id: 'pile', done: false, point: [10, 0, 5] }],
-    penalties: [],
-    requiredDone: 0,
-    requiredTotal: 1,
-    complete: false,
-  };
-  bus.observe(state([10.5, 0, 5]), snap, 0.1);
-  bus.observe(state([10.2, 0, 5]), snap, 0.1);
-  assert.deepEqual(heard, ['林岑:近了']);
-  snap.items[0].done = true;
-  bus.observe(state([10.2, 0, 5]), snap, 0.1);
-  bus.observe(state([10.2, 0, 5]), snap, 0.1);
-  assert.deepEqual(heard, ['林岑:近了', '周楷:齊了']);
-  bus.observe(state([0, 0, 3], 0, { t: 500 }), snap, 0.1);
-  bus.observe(state([0, 0, 3], 0, { t: 600 }), snap, 0.1);
-  assert.deepEqual(heard, ['林岑:近了', '周楷:齊了', '葉理:催']);
 });
 
 test('photo compare yaw tolerance uses reference heading', () => {

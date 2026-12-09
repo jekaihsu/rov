@@ -3,7 +3,7 @@
 // contact probes (CP / UT), objects lifted with the arm and manual confirmations (LOTO) — plus the contacts,
 // tether overloads, tether wraps and safety violations the score deducts. Pure (no DOM): the dive module feeds
 // it states and photo events. Optional Chapter-1 fields (truth_cm, growth, rating, compare, gate) are stored on
-// the item for overlays and scoring; LOTO unlock gating lives in loto_gate.js.
+// the item for overlays and scoring.
 
 import { comparePose } from './photo_compare.js';
 

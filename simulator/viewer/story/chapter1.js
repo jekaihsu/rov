@@ -1,10 +1,12 @@
-// Chapter 1 presentation: documentary beats over the four career contracts (docs/story/chapters/chapter1.md).
-// The director (chapter1_model.js) owns timing and radio; this module draws the stage like cold_open —
-// establishing shot, location super, one hint, HUD reveal, photo/measure stamp, closing chapter cards.
-// Presentation only: never writes fidelity or localStorage. Scripted beats may hold the cutscene look.
+// Chapter 1 presentation: the four directed career dives (docs/story/chapters/chapter1.md) staged like the cold
+// open. The director (chapter1_model.js) owns beats and radio; this module reads the server state and the career
+// tracker into telemetry, then draws: black, the establishing shot with the location super, the mid-job handover
+// (lamps, depth hold, unlock), one hint at a time, the twist with aids hidden, the report card (photos, readings,
+// medal, the crew's word), and for C1-4 the K1 paper beats and the chapter card before the results screen.
+// Presentation only: never writes fidelity or localStorage; scripted beats may hold the cutscene look.
 import {createBeatStage, element, establishingShot, presentStage} from './beat_stage.js';
-import {CHAPTER1_MISSIONS, TIMING, createChapter1Director} from './chapter1_model.js';
-import {STRINGS, SPEAKER_OF} from './chapter1_copy.js';
+import {CHAPTER1_MISSIONS, TIMING, createChapter1Director, medalLine} from './chapter1_model.js';
+import {SPEAKER_OF, STRINGS} from './chapter1_copy.js';
 import {CINEMATIC_MUSIC, createCinematicLook, isScriptedBeat} from './cutscene_look.js';
 import {lineSeconds} from './cold_open.js';
 import {FLAG as COLD_OPEN_FLAG} from './cold_open_flow.js';
@@ -18,28 +20,22 @@ import {careerChapterCardData} from '../brand/chapters.js';
 import {installVoice} from '../audio/voice.js';
 import {getLanguage} from '../i18n/index.js';
 
-const CARD_MS = 4200;
+const MISSION_SET = new Set(CHAPTER1_MISSIONS);
 const CLOCK_STEP_MAX_S = 1.0;
 const CUT_SETTLE_S = 0.6;
-const TENSION_HOLD_S = 3;
-const MISSION_SET = new Set(CHAPTER1_MISSIONS);
-
-function easeInOut(x) {
-  const k = Math.max(0, Math.min(1, x));
-  return k * k * (3 - 2 * k);
-}
-
-function wantedMission(params, getContractId) {
-  if (params.get(COLD_OPEN_FLAG)) return '';
-  const id = getContractId?.() || params.get('contract') || '';
-  return MISSION_SET.has(id) ? id : '';
-}
-
-function lineText(id, params = {}) {
-  let text = STRINGS.lines[id] || '';
-  for (const [key, value] of Object.entries(params)) text = text.replace(`{${key}}`, String(value));
-  return text;
-}
+const STAMP_S = 2.6;
+const THUMB_W = 320;
+const THUMB_H = 180;
+// Twist thresholds (presentation reads of the server state; the physics lives in qysim/chapter1.py).
+const MURK_VIS_M = 2.2;              // C1-1: inside the near-bed layer the pile only shows up close
+const SNAG_TENSION_N = 120;          // C1-4: a hooked or hard-loaded tether starts the twist
+const FREE_TENSION_N = 60;
+const TENSION_WARN_N = 80;
+const PROP_HUB = [14.4, 0];          // C1-2: qysim/chapter1.py PROP_HUB
+const DRIFT_SMOOTH = 0.15;
+const SONAR_RANGE_M = '20';
+const CLOSING_BEATS = ['report', 'paper', 'chapter'];
+const BLOCKING_BEATS = ['black', 'establish', ...CLOSING_BEATS];
 
 let activeChapter1 = null;
 
@@ -48,18 +44,39 @@ export function chapter1ControlsBlocked() {
   return !!activeChapter1?.controlsBlocked?.();
 }
 
-/**
- * Options: input, setCam, camera, rovG, music, getContractId (optional; defaults to ?contract=),
- * getWorld, readOnly, params, navigate.
- */
-export function installChapter1({
-  input, setCam, camera, rovG, music = null, getContractId = null, getWorld = null,
-  readOnly = false,
-  params = new URLSearchParams(globalThis.location?.search || ''),
-  navigate = null,
-} = {}) {
-  const missionId = readOnly ? '' : wantedMission(params, getContractId);
-  const inert = {
+function easeInOut(x) {
+  const k = Math.max(0, Math.min(1, x));
+  return k * k * (3 - 2 * k);
+}
+
+function wantedMission(params) {
+  if (params.get(COLD_OPEN_FLAG)) return '';
+  const id = params.get('contract') || '';
+  return MISSION_SET.has(id) ? id : '';
+}
+
+function lineText(id) {
+  return STRINGS.lines[id] || '';
+}
+
+function speakerName(id) {
+  return STRINGS.speakers[SPEAKER_OF[id]] || '';
+}
+
+function horizontal(a, b) {
+  if (!a || !b) return Infinity;
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
+function hooked(s) {
+  const snags = Array.isArray(s?.tether?.snags) ? s.tether.snags : [];
+  return snags.some(function held(entry) {
+    return entry?.held;
+  });
+}
+
+function inertApi() {
+  return {
     update() {},
     frame() {},
     controlsBlocked() {
@@ -69,34 +86,59 @@ export function installChapter1({
       return false;
     },
   };
-  if (!missionId) {
-    activeChapter1 = inert;
-    return inert;
-  }
+}
 
+/**
+ * Options: input, setCam, camera, rovG, music, getWorld, readOnly, params, hidden (aids hidden in cutscenes and
+ * twists), plain (clears structure highlights), snapshot (renders and returns the canvas for report thumbnails).
+ */
+export function installChapter1({
+  input, setCam, camera, rovG, music = null, getWorld = null, readOnly = false,
+  params = new URLSearchParams(globalThis.location?.search || ''),
+  hidden = [], plain = null, snapshot = null,
+} = {}) {
+  const missionId = readOnly ? '' : wantedMission(params);
+  if (!missionId) {
+    activeChapter1 = inertApi();
+    return activeChapter1;
+  }
   const voice = installVoice();
-  const location = STRINGS.locations[missionId] || STRINGS.locations.c1_pier_level2;
-  const stage = createBeatStage('chapter1', location, STRINGS.stamp.photo);
-  const {body, black, radio, speaker, words, hint, stamp, tension} = stage;
+  const look = createCinematicLook();
+  const director = createChapter1Director(missionId);
+  const style = document.createElement('link');
+  style.rel = 'stylesheet';
+  style.href = new URL('./chapter1.css', import.meta.url).href;
+  document.head.append(style);
+  let stage = null;
   let world = null;
   let state = null;
-  let director = null;
   let view = null;
   let family = 'keyboard';
   let clock = 0;
   let lastFrameAt = null;
   let queue = [];
   let speaking = null;
-  let ended = false;
   let cineMode = false;
   let cutAt = -Infinity;
   let hintSignature = '';
   let lastCue = '';
   let stampedUntil = -Infinity;
-  let cardsPending = false;
-  const look = createCinematicLook();
+  let lampsSet = false;
+  let handedOver = false;
+  let pendingReport = null;
+  let reportShown = false;
+  let lotoConfirmed = false;
+  let sonarPinned = false;
+  let lastContacts = 0;
+  let drift = {distance: null, speed: 0, at: 0};
+  let cardEl = null;
+  let paperEl = null;
+  let chapterCard = null;
+  const shots = new Map();
+  const seenDone = new Set();
   const log = [];
-  const report = {beats: [], lines: log, hints: [], outcome: null, missionId};
+  const report = {beats: [], lines: log, hints: [], twist: [], missionId, outcome: null, card: null};
+
   window.__chapter1 = {
     controls: () => ({
       surge: axisControl('surge'),
@@ -109,7 +151,9 @@ export function installChapter1({
       beat: view?.beat || 'waiting',
       reveal: view?.reveal || [],
       hint: view?.hint || null,
-      outcome: view?.outcome || null,
+      twist: view?.twist || null,
+      hideAids: !!view?.hideAids,
+      paper: view?.paper ?? null,
       missionId,
       lines: log.map(function id(entry) {
         return entry.id;
@@ -118,8 +162,7 @@ export function installChapter1({
     }),
     report,
     skip: () => {
-      if (!director || ended) return;
-      applyView(director.skip(now()));
+      if (view) apply(director.skip(clock));
     },
   };
 
@@ -130,9 +173,19 @@ export function installChapter1({
     family = event.detail && event.detail !== 'touch' ? deviceFamily(event.detail) : 'keyboard';
     hintSignature = '';
   });
+  // The career tracker settled the dive: hold its results screen until the report card (and C1-4's close) ran.
+  document.addEventListener('career-report', function holdResults(event) {
+    if (event.detail?.contract?.id !== missionId || reportShown) return;
+    event.preventDefault();
+    pendingReport = event.detail;
+    report.outcome = {medal: event.detail.outcome?.medal || null, success: !!event.detail.outcome?.success};
+  });
 
-  function now() {
-    return clock;
+  function career() {
+    return globalThis.__career || null;
+  }
+  function careerSnapshot() {
+    return career()?.snapshot?.() || null;
   }
   function controls() {
     const hud = input?.hudState?.() || {};
@@ -166,174 +219,209 @@ export function installChapter1({
     });
     return {keys: row?.keys || [], pad: keys.bindings?.[action] ?? bindingRow(action)?.pad ?? null};
   }
-  function spots() {
-    // Landmarks match qysim/chapter1.py (provisional site data); fall back to scenario objectives.
-    const objectives = world?.objectives || world?.scenario?.objectives || [];
-    const piles = objectives.filter(function pile(item) {
-      return /pile|pier|柱|樁/i.test(item.id || item.label || '');
-    }).map(function point(item) {
-      return (item.point || []).slice(0, 2);
-    });
-    const prop = objectives.find(function item(entry) {
-      return /prop|螺槳/i.test(entry.id || entry.label || '');
-    })?.point;
-    const decoy = objectives.find(function item(entry) {
-      return /decoy|rock|石|礁/i.test(entry.id || entry.label || '');
-    })?.point;
-    const target = objectives.find(function item(entry) {
-      return /instrument|target|儀|測量/i.test(entry.id || entry.label || '');
-    })?.point;
-    return {
-      piles: piles.length ? piles : [[21, -10], [27, -10], [33, -10]],
-      prop: prop ? prop.slice(0, 2) : [14.4, 0],
-      decoy: decoy ? decoy.slice(0, 2) : [14, 5],
-      target: target ? target.slice(0, 2) : [18, 5],
-    };
+
+  // ── telemetry ─────────────────────────────────────────────────────────
+  function live(s) {
+    if (!s || !world?.scenario || !career()?.active) return false;
+    if (document.getElementById('vp')?.classList.contains('intro')) return false;
+    const procedure = s.procedure;
+    return !procedure?.active || procedure.phase === 'diving';
   }
-  function careerFlags() {
-    const snap = globalThis.__career?.snapshot?.() || null;
-    if (!snap) return {};
-    const items = snap.items || [];
-    const done = new Set(items.filter(function finished(item) {
+  function trackDrift(s) {
+    const distance = horizontal(s?.pos, PROP_HUB);
+    if (!Number.isFinite(distance)) return;
+    if (drift.distance !== null && clock > drift.at) {
+      const rate = (drift.distance - distance) / (clock - drift.at);
+      drift.speed += (rate - drift.speed) * DRIFT_SMOOTH;
+    }
+    drift = {distance, speed: drift.speed, at: clock};
+  }
+  function telemetry(s) {
+    const snap = careerSnapshot();
+    const items = snap?.items || [];
+    const done = items.filter(function finished(item) {
       return item.done;
     }).map(function id(item) {
       return item.id;
-    }));
-    const measured = items.some(function laser(item) {
-      return item.kind === 'measure' && item.done;
     });
-    const rated = items.some(function fouling(item) {
-      return item.rating != null && item.done;
-    });
-    const photographed = items.some(function photo(item) {
-      return item.kind === 'photo' && item.done;
-    });
-    const photosDone = items.filter(function photo(item) {
-      return item.kind === 'photo' && item.done;
-    }).length >= 2;
-    const lotoDone = !globalThis.__career?.blocksUnlock?.();
-    return {
-      measured,
-      rated,
-      photographed,
-      photosDone,
-      lotoDone,
-      complete: !!snap.complete,
-      missionDone: !!snap.complete,
-      aborted: !!globalThis.__career?.settled && !snap.complete,
-      nearPile: items.some(function near(item) {
-        return item.kind === 'measure' && item.near;
-      }),
-      nearProp: done.has('propeller') || items.some(function near(item) {
-        return item.id === 'propeller' && item.near;
-      }),
-      atTarget: done.has('contact') || done.has('confirm_photo'),
-      atDecoy: false,
-      echoesSeen: done.has('contact') || photographed,
-    };
-  }
-  function telemetry(s) {
-    const tether = s?.tether || {};
-    const snags = Array.isArray(tether.snags) ? tether.snags.length : (tether.snagged_on || []).length;
     const sticks = Object.values(input?.out || {}).reduce(function largest(most, value) {
       return Math.max(most, Math.abs(Number(value) || 0));
     }, 0);
-    const silt = Number(s?.turbidity?.silt || s?.silt || 0);
+    const tension = Number(s?.tether?.tension_rov) || 0;
     const vis = Number(s?.turbidity?.visibility_m);
-    const flow = Math.hypot(s?.current_here?.[0] || 0, s?.current_here?.[1] || 0);
-    const career = {...(s?.career || {}), ...careerFlags()};
+    const contacts = (snap?.penalties || []).filter(function contact(entry) {
+      return entry.kind === 'contact';
+    }).length;
+    const touched = contacts > lastContacts;
+    lastContacts = contacts;
+    const isHooked = hooked(s);
     return {
+      live: live(s),
       input: sticks,
-      pos: s?.pos,
-      photos: s?.photos || 0,
-      nearPile: career.nearPile,
-      measured: career.measured || career.laserLogged,
-      contact: !!s?.collision || !!career.contact,
-      murky: silt > 0.35 || (Number.isFinite(vis) && vis < 1.2),
-      lotoDone: !!career.lotoDone || !!s?.loto?.complete,
-      nearProp: career.nearProp,
-      suction: flow > 0.35,
-      flow: flow > 0.35,
-      current: flow,
-      rated: career.rated,
-      echoesSeen: career.echoesSeen || (s?.sonar?.contacts || 0) > 0,
-      atDecoy: career.atDecoy,
-      atTarget: career.atTarget,
-      photographed: career.photographed,
-      photosDone: career.photosDone,
-      snagged: snags > 0,
-      tensionN: tether.tension_rov || 0,
-      tension: (tether.tension_rov || 0) >= TIMING.tensionWarn,
-      aborted: !!career.aborted,
-      missionDone: !!career.missionDone || !!career.complete,
-      complete: !!career.complete,
-      rework: !!career.rework,
+      done,
+      contact: touched,
+      tension: tension >= TENSION_WARN_N,
+      settled: !!pendingReport,
+      murk: Number.isFinite(vis) && vis < MURK_VIS_M,
+      murkDone: done.includes('a3_lower'),
+      atProp: done.includes('prop_gate'),
+      lotoDone: done.includes('loto'),
+      sonarUp: true,
+      atContact: done.includes('contact'),
+      hooked: isHooked || tension >= SNAG_TENSION_N,
+      freed: !isHooked && tension < FREE_TENSION_N,
     };
   }
+
+  // ── radio, hint, stamp, meter ─────────────────────────────────────────
   function enqueue(entries) {
     for (const entry of entries) {
-      const text = lineText(entry.id, entry.params);
-      const who = SPEAKER_OF[entry.id];
-      queue.push({id: entry.id, speaker: STRINGS.speakers[who] || '', text});
+      queue.push({id: entry.id, speaker: speakerName(entry.id), text: lineText(entry.id)});
     }
   }
-  function updateRadio(time) {
-    if (speaking && time >= speaking.until) {
+  function updateRadio() {
+    if (speaking && clock >= speaking.until) {
       speaking = null;
-      radio.classList.remove('speaking');
+      stage.radio.classList.remove('speaking');
     }
     if (speaking || !queue.length) return;
     const next = queue.shift();
     const language = getLanguage();
     const scale = getFidelity().get('radioDuration') ?? 1;
-    speaking = {...next, until: time + lineSeconds(next.text, language) * scale};
-    speaker.textContent = next.speaker;
-    words.textContent = next.text;
-    radio.classList.add('speaking');
-    log.push({id: next.id, at: Math.round(time * 10) / 10, text: next.text});
+    speaking = {...next, until: clock + lineSeconds(next.text, language) * scale};
+    stage.speaker.textContent = next.speaker;
+    stage.words.textContent = next.text;
+    stage.radio.classList.add('speaking');
+    log.push({id: next.id, at: Math.round(clock * 10) / 10, text: next.text});
     Promise.resolve(voice.playLine?.({speaker: next.speaker, text: next.text, language}))
       .catch(function quiet() {});
   }
-  function hintLines(id) {
+  // The work hint names the next deliverable, so the one hint on screen also says where to go.
+  function nextLabel() {
+    const items = careerSnapshot()?.items || [];
+    const next = items.find(function pending(item) {
+      return item.required && !item.done && item.kind !== 'confirm';
+    });
+    return next?.label || '';
+  }
+  function hintLine(id) {
     const keys = controls();
-    if (id === 'move') return [[axisCaps('surge', family, keys), STRINGS.hints.move]];
-    if (id === 'photo') return [[actionCaps('photo', family, keys), STRINGS.hints.photo]];
-    if (id === 'measure') return [[actionCaps('photo', family, keys), STRINGS.hints.measure]];
-    if (id === 'rate') return [[actionCaps('photo', family, keys), STRINGS.hints.rate]];
-    if (id === 'reverse') return [[axisCaps('surge', family, keys), STRINGS.hints.reverse]];
-    if (id === 'release') return [['', STRINGS.hints.release]];
-    if (id === 'unlock') return [[actionCaps('lock', family, keys), STRINGS.hints.unlock]];
-    if (id === 'loto') return [['', STRINGS.hints.loto]];
-    return [];
+    if (id === 'move') {
+      const label = nextLabel();
+      return [axisCaps('surge', family, keys), label ? `${STRINGS.hints.move} · ${label}` : STRINGS.hints.move];
+    }
+    if (id === 'slow') return [axisCaps('surge', family, keys), STRINGS.hints.slow];
+    if (id === 'hold') return [axisCaps('sway', family, keys), STRINGS.hints.hold];
+    if (id === 'reverse') return [axisCaps('surge', family, keys), STRINGS.hints.reverse];
+    if (id === 'sonar') return ['', STRINGS.hints.sonar];
+    if (id === 'photo') return [actionCaps('photo', family, keys), STRINGS.stamp.photo];
+    return null;
   }
   function renderHint(id) {
-    const signature = `${id}|${family}`;
+    const line = id ? hintLine(id) : null;
+    const signature = `${id}|${family}|${line?.[1] || ''}`;
     if (signature === hintSignature) return;
     hintSignature = signature;
-    hint.dataset.hint = id || '';
-    body.dataset.coldHint = id || '';
-    hint.classList.toggle('visible', !!id);
-    if (!id) return;
+    stage.hint.dataset.hint = id || '';
+    stage.body.dataset.coldHint = id || '';
+    stage.hint.classList.toggle('visible', !!line);
+    if (!line) return;
     report.hints.push(id);
-    hint.replaceChildren(...hintLines(id).map(function line([caps, label]) {
-      const row = element('div', 'cold-open-hint-line');
-      const capsNode = element('span', 'ob-caps');
-      capsNode.innerHTML = caps;
-      row.append(capsNode, element('span', 'cold-open-hint-label', label));
-      return row;
-    }));
+    const row = element('div', 'cold-open-hint-line');
+    const caps = element('span', 'ob-caps');
+    caps.innerHTML = line[0];
+    row.append(caps, element('span', 'cold-open-hint-label', line[1]));
+    stage.hint.replaceChildren(row);
   }
-  const peaks = [];
-  function renderTension(s) {
-    const time = now();
-    peaks.push([time, s?.tether?.tension_rov || 0]);
-    while (peaks.length && time - peaks[0][0] > TENSION_HOLD_S) peaks.shift();
-    const value = Math.round(peaks.reduce(function highest(most, [, next]) {
-      return Math.max(most, next);
-    }, 0));
-    const text = `${STRINGS.tension} ${value} N`;
-    if (tension.textContent !== text) tension.textContent = text;
-    tension.dataset.tone = value >= TIMING.tensionWarn ? 'warn' : '';
+  function stampFor(snap) {
+    for (const item of snap?.items || []) {
+      if (!item.done || seenDone.has(item.id)) continue;
+      seenDone.add(item.id);
+      if (item.kind !== 'photo' && item.kind !== 'measure') continue;
+      capture(item);
+      stage.stamp.textContent = item.kind === 'measure' ? STRINGS.stamp.measure : STRINGS.stamp.photo;
+      stampedUntil = clock + STAMP_S;
+    }
+    stage.stamp.classList.toggle('visible', clock < stampedUntil && !CLOSING_BEATS.includes(view?.beat));
+  }
+  // Report thumbnails: the frame the deliverable was accepted on, scaled down at once (the buffer is not kept).
+  function capture(item) {
+    const canvas = snapshot?.();
+    if (!canvas) return;
+    try {
+      const thumb = document.createElement('canvas');
+      thumb.width = THUMB_W;
+      thumb.height = THUMB_H;
+      thumb.getContext('2d').drawImage(canvas, 0, 0, THUMB_W, THUMB_H);
+      shots.set(item.id, thumb.toDataURL('image/jpeg', 0.8));
+    } catch {
+      shots.delete(item.id);
+    }
+  }
+  function renderMeter() {
+    const reveal = view.reveal;
+    let text = '';
+    let warn = false;
+    if (reveal.includes('tether')) {
+      const tension = Math.round(Number(state?.tether?.tension_rov) || 0);
+      text = `${STRINGS.tension} ${tension} N`;
+      warn = tension >= TENSION_WARN_N || hooked(state);
+    } else if (reveal.includes('drift') && view.beat === 'twist' && drift.distance !== null) {
+      text = `${STRINGS.drift} ${drift.speed.toFixed(2)} m/s · ${drift.distance.toFixed(1)} m`;
+      warn = drift.speed > 0.05;
+    }
+    stage.tension.classList.toggle('visible', !!text && ['work', 'twist'].includes(view.beat));
+    if (stage.tension.textContent !== text) stage.tension.textContent = text;
+    stage.tension.dataset.tone = warn ? 'warn' : '';
+  }
+
+  // ── stage, handover, actions ──────────────────────────────────────────
+  function ensureStage() {
+    if (stage) return;
+    stage = createBeatStage('chapter1', STRINGS.locations[missionId], STRINGS.stamp.photo);
+    stage.body.classList.add('chapter1');
+  }
+  function midJob(s) {
+    const rc = input?.rc;
+    if (!rc || !s) return;
+    if (!lampsSet) {
+      if ((s.rc?.right_switch || 0) >= 2) lampsSet = true;
+      else rc.right_switch = 2;
+    }
+    const cutscene = ['black', 'establish', 'handover'].includes(view?.beat);
+    if (handedOver) return;
+    if (!s.locked && s.keep_depth) {
+      handedOver = !cutscene;
+      return;
+    }
+    rc.keep_depth = 1;
+    // After a scenario load the server latches the controls until it has seen a locked packet (server.py).
+    rc.rc_lock = s.input_latched ? 1 : 0;
+  }
+  function pinSonar(on) {
+    const panel = document.querySelector('.sonar-panel');
+    if (!panel || on === sonarPinned) return;
+    sonarPinned = on;
+    if (on && panel.hidden) {
+      const range = panel.querySelector('select');
+      if (range) range.value = SONAR_RANGE_M;
+      document.getElementById('sonarToggle')?.click();
+    } else if (!on && !panel.hidden) {
+      document.getElementById('sonarToggle')?.click();
+    }
+  }
+  function act(actions) {
+    for (const name of actions) {
+      report.twist.push({act: name, at: Math.round(clock * 10) / 10});
+      if (name === 'loto' && !lotoConfirmed) {
+        lotoConfirmed = true;
+        career()?.confirm?.('loto');
+      }
+      if (name === 'handIn') {
+        career()?.submit?.();
+        career()?.submit?.();
+      }
+    }
   }
   function cue(name) {
     if (name === lastCue) return;
@@ -341,126 +429,212 @@ export function installChapter1({
     music?.cue?.(name);
   }
   function cutDip() {
-    const since = now() - cutAt;
+    const since = clock - cutAt;
     if (since < 0 || since > CUT_SETTLE_S) return 0;
     return since < CUT_SETTLE_S / 2 ? 1 : 2 - 2 * since / CUT_SETTLE_S;
   }
-  function stampKind(next, t) {
-    if (t?.measured) return STRINGS.stamp.measure;
-    if (t?.rated) return STRINGS.stamp.rate;
-    if (t?.photographed || t?.photosDone) return STRINGS.stamp.photo;
-    if (next.stamp) return STRINGS.stamp.photo;
-    return '';
-  }
-  function applyView(next, t = {}) {
+  function apply(next) {
     const before = view?.beat;
     view = next;
+    if (next.beat === 'waiting') return;
+    ensureStage();
     if (next.beat !== before) {
-      report.beats.push({beat: next.beat, at: Math.round(now() * 10) / 10});
-      body.dataset.coldBeat = next.beat;
+      report.beats.push({beat: next.beat, at: Math.round(clock * 10) / 10});
+      stage.body.dataset.coldBeat = next.beat;
     }
     enqueue(next.said);
-    if (next.cinematic && !cineMode) {
+    act(next.actions);
+    const camShot = ['black', 'establish', 'report'].includes(next.beat);
+    if (camShot && !cineMode) {
       cineMode = true;
       setCam?.('cine');
-    } else if (!next.cinematic && cineMode) {
+    } else if (!camShot && cineMode) {
       cineMode = false;
-      cutAt = now();
+      cutAt = clock;
       setCam?.('onboard');
     }
     const dip = cutDip();
-    black.style.transition = dip > 0 ? 'none' : '';
+    stage.black.style.transition = dip > 0 ? 'none' : '';
     presentStage(stage, {
       black: Math.max(next.black, dip),
       letterbox: next.letterbox,
-      cinematic: next.cinematic || cineMode || now() - cutAt < CUT_SETTLE_S,
-      location: next.beat === 'establish' && now() > TIMING.black + 1.0,
+      cinematic: next.cinematic || clock - cutAt < CUT_SETTLE_S,
+      location: next.location,
       reveal: next.reveal,
     });
-    const label = stampKind(next, t);
-    if (label && (next.beat === 'report' || next.stamp || t.measured || t.photographed || t.rated)) {
-      stamp.textContent = label;
-      stampedUntil = now() + 2.6;
-    }
-    stamp.classList.toggle('visible', now() < stampedUntil);
-    tension.classList.toggle('visible', next.reveal.includes('tether') && !next.ended);
     renderHint(next.ended ? null : next.hint);
-    look.set(isScriptedBeat(next));
-    if (isScriptedBeat(next)) cue(CINEMATIC_MUSIC.scripted);
-    else if (next.ended) cue(CINEMATIC_MUSIC.closing);
+    pinSonar(next.reveal.includes('sonar') && !next.ended && !CLOSING_BEATS.includes(next.beat));
+    look.set(isScriptedBeat(next) && next.beat !== 'paper' && next.beat !== 'chapter');
+    if (['black', 'establish'].includes(next.beat) || next.twist) cue(CINEMATIC_MUSIC.scripted);
+    else if (CLOSING_BEATS.includes(next.beat)) cue(CINEMATIC_MUSIC.closing);
     else cue(null);
-    if (next.ended && !ended) end();
+    if (next.beat !== before) enterBeat(next.beat);
   }
-  function finishDirector() {
-    director.finish(now());
-    report.done = true;
-    cardsPending = false;
+  function enterBeat(beat) {
+    if (beat === 'report') showReport();
+    if (beat === 'paper') {
+      cardEl?.classList.remove('visible');
+      showPaper();
+    }
+    if (beat === 'chapter') {
+      paperEl?.classList.remove('visible');
+      const data = careerChapterCardData('ch1', {title: STRINGS.cards.ch1End});
+      chapterCard = showTitleCard(data, {duration: TIMING.chapter * 1000});
+    }
+    if (beat === 'done') finish();
   }
-  function showClosingCards() {
-    cardsPending = true;
-    const ch1 = careerChapterCardData('ch1', {title: STRINGS.cards.ch1End});
-    showTitleCard(ch1, {duration: CARD_MS}).done.then(function nextCard() {
-      const ch2 = careerChapterCardData('ch2', {title: STRINGS.cards.ch2Bridge});
-      showTitleCard(ch2, {duration: CARD_MS}).done.then(function leave() {
-        finishDirector();
-        if (navigate) navigate(globalThis.location?.href || '');
-      });
+
+  // ── closing: report card, K1 paper, chapter card ──────────────────────
+  function readingRow(item) {
+    const row = element('li');
+    row.dataset.missing = String(!item.done);
+    const value = item.done ? item.reading : STRINGS.report.missing;
+    row.append(element('span', '', item.label), element('span', '', value));
+    return row;
+  }
+  function photoFigure(item) {
+    const figure = element('figure');
+    const src = shots.get(item.id);
+    if (src) {
+      const img = element('img');
+      img.src = src;
+      img.alt = item.label;
+      figure.append(img);
+    } else {
+      figure.append(element('i'));
+    }
+    figure.append(element('figcaption', '', item.label));
+    return figure;
+  }
+  function section(title, body) {
+    const block = element('div');
+    block.append(element('h3', '', title), body);
+    return block;
+  }
+  function showReport() {
+    const items = careerSnapshot()?.items || [];
+    const outcome = pendingReport?.outcome || null;
+    const card = element('section', 'chapter1-report');
+    card.setAttribute('role', 'dialog');
+    const header = element('header');
+    const place = `${pendingReport?.contract?.title || ''} · ${STRINGS.locations[missionId][0]}`;
+    header.append(element('h2', '', STRINGS.report.title), element('small', '', place));
+    const photos = element('div', 'chapter1-photos');
+    const readings = element('ul', 'chapter1-readings');
+    for (const item of items) {
+      const pictured = item.kind === 'photo' || item.kind === 'measure';
+      if (pictured && (item.done || item.required)) photos.append(photoFigure(item));
+      if (item.reading || (item.kind === 'measure' && item.required)) readings.append(readingRow(item));
+    }
+    const medal = outcome?.success === false ? 'none' : outcome?.medal || 'bronze';
+    const badge = element('div', 'chapter1-medal', STRINGS.medals[medal]);
+    badge.dataset.medal = medal;
+    const comment = medalLine(missionId, outcome);
+    const quote = element('blockquote');
+    quote.append(document.createTextNode(lineText(comment)), element('cite', '', speakerName(comment)));
+    const verdict = element('div', 'chapter1-verdict');
+    verdict.append(badge, quote);
+    card.append(header, section(STRINGS.report.photos, photos));
+    if (readings.children.length) card.append(section(STRINGS.report.readings, readings));
+    card.append(verdict, element('footer', '', STRINGS.report.continue));
+    cardEl = card;
+    stage.root.append(card);
+    requestAnimationFrame(function reveal() {
+      card.classList.add('visible');
+    });
+    report.card = {photos: photos.children.length, thumbs: shots.size, readings: readings.children.length, medal,
+      comment};
+    globalThis.setTimeout(function armSkip() {
+      globalThis.addEventListener('keydown', skipClosing, {once: true});
+    }, 1500);
+  }
+  function skipClosing() {
+    if (view && CLOSING_BEATS.includes(view.beat)) apply(director.skip(clock));
+  }
+  function sheet(title, time) {
+    const node = element('div', 'chapter1-sheet');
+    node.append(element('b', '', title), element('p', '', pendingReport?.contract?.title || ''),
+      element('p', '', STRINGS.locations[missionId][0]), element('p', '', time));
+    return node;
+  }
+  function showPaper() {
+    const paper = element('div', 'chapter1-paper');
+    const sheets = element('div', 'chapter1-sheets');
+    const time = new Date().toTimeString().slice(0, 5);
+    const copy = sheet(STRINGS.paper.copy, time);
+    copy.append(element('div', 'chapter1-ink', STRINGS.paper.stamp));
+    sheets.append(sheet(STRINGS.paper.receipt, time), copy);
+    paper.append(sheets, element('div', 'chapter1-link', STRINGS.paper.line),
+      element('div', 'chapter1-desk', STRINGS.paper.window));
+    paper.dataset.shot = '0';
+    paperEl = paper;
+    stage.root.append(paper);
+    requestAnimationFrame(function reveal() {
+      paper.classList.add('visible');
     });
   }
-  function end() {
-    ended = true;
+  function finish() {
     look.release();
-    report.outcome = view.outcome;
-    radio.classList.remove('speaking');
+    cue(null);
     queue = [];
     voice.stop?.();
-    if (missionId === 'c1_signoff_exam') showClosingCards();
-    else finishDirector();
+    stage?.radio.classList.remove('speaking');
+    cardEl?.remove();
+    paperEl?.remove();
+    chapterCard?.dismiss?.();
+    pinSonar(false);
+    stage?.body.classList.remove('cold-open', 'cold-open-cinematic', 'chapter1');
+    if (stage) stage.root.hidden = true;
+    reportShown = true;
+    report.done = true;
+    if (cineMode) setCam?.('onboard');
+    cineMode = false;
+    pendingReport?.show?.();
   }
-  function begin(s) {
-    clock = 0;
-    lastFrameAt = null;
-    director = createChapter1Director(missionId, spots());
-    applyView(director.step(0, telemetry(s)), telemetry(s));
-  }
+
+  // ── loop ──────────────────────────────────────────────────────────────
   function update(s, w) {
     if (w) world = w;
     else if (getWorld) world = getWorld() || world;
     state = s;
-    if (ended) return;
-    if (!director) begin(s);
+    if (view && !view.ended && view.beat !== 'waiting') midJob(s);
   }
   function shot() {
-    if (!camera || !rovG || view?.beat !== 'establish') return;
-    const time = Math.max(0, now() - TIMING.black);
-    establishingShot(camera, rovG, easeInOut(time / TIMING.establish));
+    if (!camera || !rovG) return;
+    if (view.beat === 'establish') establishingShot(camera, rovG, easeInOut(view.elapsed / TIMING.establish));
+    if (view.beat === 'report') establishingShot(camera, rovG, 0.2 + 0.3 * easeInOut(view.elapsed / TIMING.report));
   }
   function frame(dt = 0) {
-    if (!director || ended) return;
+    if (view?.ended) return;
     const wall = performance.now() / 1000;
     const since = lastFrameAt === null ? dt : wall - lastFrameAt;
     lastFrameAt = wall;
     clock += Math.max(0, Math.min(CLOCK_STEP_MAX_S, since));
-    const t = telemetry(state);
-    applyView(director.step(now(), t), t);
-    if (ended) return;
-    updateRadio(now());
-    if (view?.reveal?.includes('tether')) renderTension(state);
+    if (missionId === 'c1_hull_fouling') trackDrift(state);
+    apply(director.step(clock, telemetry(state)));
+    if (!stage || view.beat === 'waiting' || view.ended) return;
+    if (view.hideAids) {
+      for (const object of hidden) {
+        if (object) object.visible = false;
+      }
+      plain?.();
+    }
+    if (paperEl && view.paper !== null) paperEl.dataset.shot = String(view.paper);
+    stampFor(careerSnapshot());
+    updateRadio();
+    renderMeter();
     shot();
   }
   function controlsBlocked() {
-    if (ended || cardsPending) return true;
-    if (!view) return true;
-    return !!view.cinematic || view.beat === 'report' || view.beat === 'fade';
+    return !!view && BLOCKING_BEATS.includes(view.beat);
   }
-  const api = {
+  activeChapter1 = {
     update,
     frame,
     controlsBlocked,
     get active() {
-      return !ended || cardsPending;
+      return !view?.ended;
     },
   };
-  activeChapter1 = api;
-  return api;
+  return activeChapter1;
 }

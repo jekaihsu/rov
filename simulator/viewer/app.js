@@ -736,8 +736,6 @@ function rcMessage() {
   Object.assign(m, assistFields(S, rc));
   m.photo = 0; m.record = collectionOpen?0:hold.record.size ? 1 : 0;
   if(collectionOpen){CH.forEach(c=>m[c]=1500);m.rc_lock=1;}
-  // Hull LOTO: presentation gate — keep thrusters locked until the radio confirm is done.
-  if(careerDive.blocksUnlock?.()) m.rc_lock = 1;
   return m;
 }
 function inputTick() {
@@ -1287,7 +1285,7 @@ const surveyView = {hidden: [objG, guide, curArrow, wrapG, contactMesh],
 const watches = installDirectedWatches({input, send, camera, scene, rovG, setCam, music, ...surveyView});
 const coldOpen = installColdOpen({input, setCam, camera, rovG, music, readOnly: !!REPLAY, ...surveyView});
 const chapter1 = installChapter1({input, setCam, camera, rovG, music, getWorld: () => W, readOnly: !!REPLAY,
-  ...surveyView});
+  ...surveyView, snapshot: () => { renderer.render(scene, camera); return renderer.domElement; }});
 const freeDive = installFreeDive({params, rc, camera, rovG, setCam, radio: procedurePanel.radio, readOnly: !!REPLAY});
 const flightFeedback = installFlightFeedback({canvas: renderer.domElement, radio: procedurePanel.radio,
   onboard: () => camMode === 'onboard'});
