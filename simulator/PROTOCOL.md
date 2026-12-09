@@ -104,6 +104,10 @@ tether, controller, camera, navigation and damage remain independent. Intervehic
 hull contacts currently use a simplified collision proxy; crossed tethers do not
 simulate intervehicle knotting.
 
+In `harbor_inspection`, the existing habitat entity list can include `kind: "harbor_tool"`.
+Its existing `pos`, `yaw`, `scale`, and `variant` fields describe a lost tool on the seabed.
+An accepted onboard observation uses the same category and entity ID in the photo record.
+
 For LAN hosting use `--host 0.0.0.0`; the HTTP and viewer WebSocket listeners use
 that interface, while SDK RPC remains on `127.0.0.1`. Internet deployments need
 an HTTPS/WSS reverse proxy; room codes are grouping identifiers, not passwords.
@@ -358,11 +362,15 @@ current {surface_kn, surface_dir, mid_kn, mid_dir, bottom_kn, bottom_dir, turbul
                       has one; see "Ocean current model" below)
 scenario {key, name, brief, seed, visibility_m, time_limit_s, tether_length,
           biome, seabed_type, bnl_height_m, bnl_mg_l,       (the last three optional, see §4a)
-          water_type}       (optional: oceanic | coastal | shelf | harbour | fresh_clear; the optical water
+          water_type,       (optional: oceanic | coastal | shelf | harbour | fresh_clear; the optical water
                             type the viewer colours the water with, loosely after Jerlov's classes; default
                             from the biome: reef oceanic, seagrass coastal, harbor harbour, fresh water
                             fresh_clear, otherwise shelf. Presentation only: physics and visibility_m are
                             unchanged; clients that do not know it use their generic water.)
+          start_depth_hold} (optional bool. When true, the viewer turns depth hold on after the lock latch
+                            so the vehicle stays at start_pos depth and the spawn attitude until the pilot
+                            moves heave, pitch or yaw. Absent means the motors stay locked as before.
+                            Presentation of the launch only; the depth loop and SDK fields are unchanged.)
 spool [n,e,d]         tether spool / deployment point on the surface
 start_pos [n,e,d]     ROV start position (the viewer's deployment intro ends here)
 catalogue [{key, name, brief}]  scenarios for a picker (includes "random")
@@ -534,6 +542,12 @@ cold open, `cold_open`) likewise starts only through an explicit `campaign_start
 and does not unlock or require any story chapter. Clients that do not know the category can ignore it.
 The default is idle; existing mission modes and SDK semantics are unchanged.
 
+Internal instructor-authored courses use IDs prefixed with `custom_`. For these courses
+`state.campaign.instructor` carries the title, weighted percentage score, threshold verdict
+(`passed`), and reached/total objective counts (`done`, `total`). During a beat it includes
+`target` (kind, NED point, radius in metres, points) and `lines` by language in radio/hint/reminder order.
+The host checks position, shutter evidence and simulation time. Each beat advances on success or expiry.
+
 Host-only operation actions (reply: `operation_result` with `ok` and `action`):
 
 * `campaign_start`: optional `chapter` (default `prologue`), `course` (default false), `resume` (default false; starts at the saved checkpoint in a freshly loaded scene).
@@ -566,13 +580,16 @@ fleet state without reserving a player or vehicle. No additional state fields ar
 required. Credentials are not echoed. A pilot connection cannot become an instructor.
 An authenticated instructor connection accepts only `type:"instructor"` messages:
 
-* `action:"inject"`, `kind:"thruster"|"battery"|"current"|"visibility"|"freeze"`,
+* `action:"inject"`, `kind:"thruster"|"battery"|"current"|"visibility"|"freeze"|"tether_snag"`,
   or a sensor fault `kind:"compass"|"depth_sensor"|"dvl"|"altimeter"` (realistic sensor layer only;
   rejected with `ValueError` when the host runs ideal sensors). Sensor faults change only what the
   vehicle measures: `compass` adds up to 60 deg of deviation (strength x 60) treated as a strong
   anomaly, `depth_sensor` drifts the reading by strength x 0.02 m/s and snaps back on expiry, `dvl`
   forces loss of bottom lock, `altimeter` makes each ping a false short echo or a dropout with
   probability = strength.
+  Optional `tether_snag` lays the cable around the nearest wrapable cylinder with the existing
+  scenario `_prewrap` helix (turns ≈ 0.75 + strength). It is not a new force model; on expiry the
+  wrap is left for the student to clear (or a scene reset). Rejected when no suitable pile is nearby.
   optional `vehicle_id:"v1"`, `strength:0..1` (default 1), `duration` (0 < seconds <= 3600,
   default 10), `index` (thruster index, default 0).
   Thruster strength reduces existing health; battery strength reduces existing charge.
@@ -661,6 +678,15 @@ optional metadata. Clients that ignore the new fields keep today's behaviour.
 * Printable debrief HTML (browser print-to-PDF) includes score, event list, optional screenshots
   and instructor notes. Visible strings stay in the debrief `STRINGS` tables. Instructor codes are
   never written into reports or recordings.
+
+The internal viewer can store a local post-dive report in the optional `clip.dive` field.
+Its `samples` carry simulation time `t` (seconds), NED `pos` (m), depth (m), heading (degrees),
+speed (m/s), tension (N) and deployed length (m). Missing channels are omitted or null.
+`events` are ordered `{kind, t, detail}` observations on the same clock. Report rows seek to the event time.
+`metrics` contains the observed pile-approach peak speed, longest continuous snag overload in seconds,
+correct recoveries and collision count. `cable` contains the last observed tether nodes in NED metres.
+A completed S6 session may add `clip.trainee` with the local name, lesson and ISO start date.
+Replays without these fields derive available evidence from their frames.
 
 This draft does **not** yet implement lighting faults, course scheduling/aggregate grades,
 SDK measurement fault adapters or permanent report storage. It is not ready for formal
@@ -810,6 +836,34 @@ Recovery rate and wave modulation are provisional training approximations, not m
   the water; `guard_cracked` sets it to 0 after 15 s of running; `oring_debris` raises the existing leak alarm
   (`leak.detected`) at 3 m; `connector_unlocked` degrades the link (severity 0.6: video lag, freeze episodes,
   lower telemetry rate) 8 s into the dive below 1 m. All timings and thresholds are training assumptions.
+
+### Optional trim and ballast (Y1)
+
+`begin` may include `trim:true`, and only together with `flow:"deck"`. The hands-on order becomes
+`walkaround, trim, power, thrusters, lights, camera`. Without `trim`, that order, the crew `trim` report and
+the buoyancy model are unchanged.
+
+Optional `water_density` (kg/m³, 900–1100) and `equipment` (a list of `gripper`, `camera`, `lamp`) may be sent
+on that `begin`, or authored on the scenario (`water_density`, `equipment`). Absent: density follows
+`scenario.water` (`fresh` → 997, otherwise 1025) and no extra tool is fitted. The published camera and lamps
+stay inside the baseline mass; `camera` and `lamp` here mean tools added on top of it.
+
+`ballast` with `plan` `"keel"` or `"block"` fits one of the two kits. During `checks` it completes the `trim`
+step. During `trim_adjust` it refits and stays on deck. The offer's matching plan is not sent to the client.
+`keel` at 1025 kg/m³ with no extra tool leaves the load unset, so the rigid-body step is the same path as before.
+
+After `water_check`, `trim_test` holds the vehicle level at about 2.5 m with thrust locked for 4 s, then appends
+one `crew` event: `trim_ok`, `trim_sink`, `trim_rise`, `trim_list` or `trim_heavy`. `return_deck` (from
+`water_check` or `trim_test`) goes to `trim_adjust` on the cradle. `lower` from `trim_adjust` puts the vehicle
+back in the water. `water_confirm` is also accepted during `trim_test`. `checks:"crew"` with `trim:true` fits
+the plan that matches the water and the tools, and still plants no defect.
+
+`state.procedure.trim` is present only when `trim` was begun: `density`, `water` (`fresh`, `salt` or `custom`),
+`gear` (`id`, `state`, optional `kg`), `choices` (`id`, `foam_l`, `lead_kg`), `selected`, `verdict`, `watching`.
+
+`state.trim` is present only after a kit that is not the published residual was applied: `density`, `plan`,
+`mass`, `net_buoyancy`, `cg`, `cb`, `level:"estimated"`. Masses, stations and the 4 s thresholds are
+provisional, not measurements of a specific vehicle.
 
 ## Optional start point (assisted presentation)
 
@@ -1012,3 +1066,7 @@ neutral sticks), `framedPhoto` (this beat has a usable shutter pose) and
 `accepted` (accepted plates this run). Result entries for plate surveys add
 optional `photos_accepted` and `photos_required` counts. The host rechecks
 the condition or deadline before advancing and retains the count across reconnects.
+
+季末 directed campaign 的節點可附 `onBreak`（主機確認斷纜後優先跳往的節點），
+`outcome`（signed 或 aborted）與 `reward`（完成該節點才獲得）。
+結算的 `campaign.results[].outcome` 為選填；aborted 仍完成敘事，保留實際照片數與斷纜狀態。

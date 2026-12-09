@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .link_loss import LINK_LOSS_S
 from .qirc import QircControls, QircReader
 from .rc import RCState
 
@@ -62,7 +63,7 @@ class ControllerBridge:
 
     async def watchdog(self):
         while True:
-            if self.connected and time.monotonic() - self.last_sample >= .6:
+            if self.connected and time.monotonic() - self.last_sample >= LINK_LOSS_S:
                 await self.status("USB 輸入逾時，已鎖定")
             await asyncio.sleep(.1)
 

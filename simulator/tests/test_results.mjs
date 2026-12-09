@@ -105,6 +105,17 @@ test("a chapter outcome shows the rewards and unlocks it earned and the next cha
   assert.equal(drill.kind, "drill");
   assert.equal(drill.next, null, "drills do not chain into the story");
   assert.equal(drill.score, 50);
+  const course = chapterOutcome({
+    campaign: {
+      ...campaign,
+      chapter: "course_b01",
+      next_story: "prologue",
+      results: [{ chapter: "course_b01", elapsed: 40, collisions: 0, tether_broken: false }],
+      chapters: [{ id: "course_b01", title: "B01", category: "course" }],
+    },
+  });
+  assert.equal(course.kind, "chapter");
+  assert.equal(course.next, null, "company courses do not chain into the story");
 });
 
 test("a contract outcome grades by contacts", () => {
@@ -180,4 +191,17 @@ test("the best score is kept per run and only replaced by a better successful ru
   assert.deepEqual(recordResult(run(91), storage), { best: 91, previous: 70, isBest: true });
   assert.equal(recordFor("scenario:open_water", storage).medal, "gold");
   assert.equal(recordFor("scenario:other", storage), null);
+});
+
+test("a short local course settles once even when its active frame was missed", () => {
+  const watcher = createOutcomeWatcher();
+  const campaign = {
+    chapter: "custom_pool", status: "completed", chapters: [], results: [{chapter:"custom_pool"}],
+    instructor: {passed:false, score:25},
+  };
+  const world = {scenario: {key:"tutorial_pool", seed:42}};
+  const outcome = watcher.observe({campaign}, world);
+  assert.equal(outcome.success, false);
+  assert.equal(outcome.score, 25);
+  assert.equal(watcher.observe({campaign}, world), null);
 });

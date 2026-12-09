@@ -1,0 +1,39 @@
+{
+  "kicker": "Pre-dive",
+  "title": "Trim",
+  "adjustTitle": "Back on deck",
+  "watchTitle": "Trim test",
+  "rule": "Salt water, camera and lights only: keep the keel ballast. Fresh water, or a gripper, camera or light added: use the other set.",
+  "adjustNote": "Change the set, then lower again.",
+  "watchNote": "Sticks free. Watch whether it rises, sinks, or leans.",
+  "water": {
+    "fresh": "Fresh water {density} kg/m³",
+    "salt": "Salt water {density} kg/m³",
+    "custom": "Water density {density} kg/m³"
+  },
+  "gear": {
+    "camera": "Camera",
+    "lamps": "Lights",
+    "gripper": "Gripper",
+    "lamp": "Light"
+  },
+  "baseline": "{name}: already in the baseline mass",
+  "off": "{name}: not fitted ({kg} kg)",
+  "extra": "{name}: added {kg} kg",
+  "keel": "Keep the keel ballast",
+  "both": "Foam {foam} L, lead {lead} kg",
+  "foam": "Foam {foam} L",
+  "lead": "Lead {lead} kg",
+  "test": "Trim test",
+  "back": "Back to the deck",
+  "start": "Start the job",
+  "anyway": "Start anyway",
+  "again": "Lower again",
+  "verdicts": {
+    "ok": "This set will do",
+    "sink": "Sinking",
+    "rise": "Rising too fast",
+    "list": "Hull leaning",
+    "heavy": "Sinking and leaning"
+  }
+}

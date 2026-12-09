@@ -11,6 +11,6 @@
 3. **雲端存檔**：同步 S3 定義的存檔資料夾（若 S3 未合併，先寫路徑常數與文件，留 TODO 指向 S3）。寫 Steam Auto-Cloud 的
    設定建議（路徑、檔名樣式、配額）到 `docs/store/steam/cloud.md`。
 4. **Rich Presence**：顯示目前章節與關卡（四語）。
-5. **Steam 版建置**：`ROV_BUILD_EDITION=steam` 時打包進 Steam 版設定；不要在 `pull_request` 觸發 Windows／macOS runner（AGENTS.md）。
+5. **Steam 版建置**：`ROV_BUILD_EDITION=steam` 時打包進 Steam 版設定；不要在 `pull_request` 觸發 Windows／macOS runner（`tools/repo_contract.py` 會擋下）。
 
 跑：`node simulator/desktop/test_steam.cjs` 與新增的測試、`browser_smoke`。

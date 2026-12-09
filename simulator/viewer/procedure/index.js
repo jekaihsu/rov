@@ -18,9 +18,13 @@ import {PROCEDURE_ITEM} from './fidelity_item.js';
 import {createSurfaceWatch, recoveryReadiness} from './recovery.js';
 import {beginFields, createEventWatch} from './deck_flow.js';
 import {deckSignature, renderDeckChecks, renderDeckLaunch} from './deck_steps.js';
+import {renderTrimPhase, trimWaterLink} from './trim_step.js';
 import {createDeckStage} from './deck_stage.js';
 import {callFor, createCrewRadio, faultText} from './crew_radio.js';
+import { checklistNavigable } from './navigable.js';
 import { localize } from '../i18n/index.js';
+
+export { checklistNavigable } from './navigable.js';
 
 const STRINGS = localize('procedure.index', {
   title: '潛前檢查與回收',
@@ -117,14 +121,22 @@ function progress(done, total) {
 function createPilotLog(limit = 2000) {
   const rows = [];
   const seen = new Set();
+  function rowKey(row) {
+    return `${row.t}|${row.kind}|${row.text}`;
+  }
   function collect(log) {
     for (const row of log || []) {
-      const key = `${row.t}|${row.kind}|${row.text}`;
+      const key = rowKey(row);
       if (seen.has(key)) continue;
       seen.add(key);
       rows.push(row);
     }
-    if (rows.length > limit) rows.splice(0, rows.length - limit);
+    if (rows.length > limit) {
+      rows.splice(0, rows.length - limit);
+      // Evicted rows must leave `seen`, or the Set grows without bound across a long dive.
+      seen.clear();
+      for (const row of rows) seen.add(rowKey(row));
+    }
   }
   function clear() {
     rows.length = 0;
@@ -210,6 +222,14 @@ export function installProcedure({send, readOnly = false, deck = null}) {
     node.id = 'procedurePrimary';
     return node;
   }
+  function choice(text, plan, selected) {
+    const node = actionButton('pp-choice', text, `plan-${plan}`, function pick() {
+      command('ballast', {plan});
+    });
+    node.dataset.plan = plan;
+    if (selected) node.dataset.selected = 'true';
+    return node;
+  }
   function link(text, key, run) {
     return actionButton('pp-link', text, key, run);
   }
@@ -258,6 +278,7 @@ export function installProcedure({send, readOnly = false, deck = null}) {
     header,
     note,
     primary,
+    choice,
     link,
     command,
     warnings,
@@ -341,9 +362,12 @@ export function installProcedure({send, readOnly = false, deck = null}) {
     if (p.phase === 'launch') return renderLaunch(p);
     if (p.phase === 'water_check') {
       const count = progress(LAUNCH_STEPS, LAUNCH_STEPS);
-      return [...header(STRINGS.kickers.launch, count, STRINGS.waterTitle), note(STRINGS.water), ...warnings(p),
-        primary(STRINGS.waterAction, 'water_confirm')];
+      const parts = [...header(STRINGS.kickers.launch, count, STRINGS.waterTitle), note(STRINGS.water),
+        ...warnings(p), primary(STRINGS.waterAction, 'water_confirm')];
+      if (p.trim) parts.push(trimWaterLink(deckUi));
+      return parts;
     }
+    if (p.phase === 'trim_test' || p.phase === 'trim_adjust') return renderTrimPhase(p, deckUi);
     if (p.phase === 'recovering') {
       return [...header(STRINGS.kickers.recovering, '', STRINGS.recoveringTitle), note(STRINGS.recovering),
         ...warnings(p)];
@@ -442,7 +466,11 @@ export function installProcedure({send, readOnly = false, deck = null}) {
     render(p);
   }
   function navigable() {
-    return !panel.hidden && !!latest && latest.phase !== 'diving' && focusables().length > 0;
+    return checklistNavigable({
+      hidden: panel.hidden,
+      phase: latest?.phase,
+      focusableCount: focusables().length,
+    });
   }
   function moveFocus(step) {
     const items = focusables();
@@ -508,5 +536,5 @@ export function installProcedure({send, readOnly = false, deck = null}) {
     return {stage: stage?.debug() || null, radio: crewRadio.debug()};
   }
   globalThis.__procedure = debug;
-  return {update, startIntro, bindInput, pauseActions, debug};
+  return {update, startIntro, bindInput, pauseActions, canNavigate: navigable, debug, radio: crewRadio};
 }

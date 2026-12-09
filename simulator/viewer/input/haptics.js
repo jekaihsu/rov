@@ -13,6 +13,7 @@ const MOTION_COMFORT_ITEM = 'motionComfort';
 const PATTERNS = {
   unlock: [100, 0.3, 0.1],
   lock: [60, 0.12, 0.05],
+  failsafe: [300, 0.58, 0.16],
   photo: [45, 0.1, 0.3],
   touch: [80, 0.2, 0.2],
   hard: [250, 0.8, 0.7],
@@ -33,12 +34,22 @@ export function hapticMagnitude(settings, fidelity, prefs = getDisplayPrefs()) {
 export function createHaptics(getPad, settings, fidelity) {
   function pulse(name) {
     if (!padHapticsEnabled(fidelity)) return;
-    const actuator = getPad()?.vibrationActuator;
-    if (!actuator?.playEffect) return;
+    const pad = getPad();
+    const actuator = pad?.vibrationActuator;
     const [duration, strong, weak] = PATTERNS[name] || PATTERNS.touch;
     const strength = hapticMagnitude(settings, fidelity);
     if (strength <= 0) return;
-    const effect = actuator.effects?.includes('trigger-rumble') ? 'trigger-rumble' : 'dual-rumble';
+    if (!actuator?.playEffect) {
+      const motors = actuator?.pulse ? [actuator] : pad?.hapticActuators || [];
+      for (const motor of motors) {
+        try {
+          Promise.resolve(motor.pulse(Math.max(strong, weak) * strength, duration)).catch(function ignore() {});
+        } catch {}
+      }
+      return;
+    }
+    const effect = actuator.effects?.includes('trigger-rumble') && !actuator.effects.includes('dual-rumble')
+      ? 'trigger-rumble' : 'dual-rumble';
     try {
       Promise.resolve(
         actuator.playEffect(effect, {

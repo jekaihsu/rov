@@ -3,14 +3,15 @@ import {drawDetections} from './vision/overlay.js';
 // the grips) at the operator station of pilot_station.js, holding a gamepad whose sticks, triggers,
 // bumpers and face buttons follow the live RC input, in front of a monitor that mirrors the main
 // 3D view (flight-simulator style).
-// The camera alternates between an over-the-shoulder shot (gamepad + monitor) and a front
-// three-quarter shot (face + hands).
+// The camera alternates between an over-the-shoulder shot (gamepad + monitor) and a medium
+// three-quarter of the hands and console. Faces stay far enough that the picture is not a close-up.
 //
 //   const pip = new PilotPiP(containerElement, { mirror: mainRenderer.domElement, human });
 //   each frame: pip.update(dt, state.rc)
 import * as THREE from 'three';
 import { makeGamepad, makePerson, POSES, applyPose } from './figures.js';
 import { Humanoid } from './humanoid.js';
+import { guardCrewCamera } from './crew/stage.js';
 import { buildPilotStation } from './pilot_station.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -49,9 +50,13 @@ export class PilotPiP {
     this.screenTex.colorSpace = THREE.SRGBColorSpace;
     this.station = buildPilotStation(scene, { pilotZ: PILOT_Z, screenTexture: this.screenTex });
 
-    // pilot
+    // pilot: a named character already carries colors; the shared worker is tinted
     if (human) {
-      this.pilot = new Humanoid(human, { shirt: 0x1f3b57, pants: 0x2a2f36 });
+      const named = human.character || null;
+      const options = named
+        ? { height: named.height, showVest: false, showHelmet: false, animations: human.animations }
+        : { shirt: 0x1f3b57, pants: 0x2a2f36 };
+      this.pilot = new Humanoid(human, options);
       this.pilot.root.position.set(0, 0, PILOT_Z);
       this.pilot.play('Idle');
       scene.add(this.pilot.root);
@@ -132,16 +137,17 @@ export class PilotPiP {
     this.screenLight.intensity = 0.7 + Math.sin(this.t * 13) * 0.05;
     this.station.update(this.t, rc);
 
-    // camera: over-the-shoulder (pad + monitor) <-> front three-quarter (face + hands), 9 s each
+    // camera: over-the-shoulder (pad + monitor) <-> medium three-quarter (hands + console), 9 s each
     const phase = (this.t % 18) < 9 ? 0 : 1;
     const drift = Math.sin(this.t * 0.25) * 0.05;
     const want = phase === 0
       ? [V(0.78 + drift, 1.72, PILOT_Z - 0.3), V(-0.08, 0.9, PILOT_Z + 0.55)]
-      : [V(-0.8 + drift, 1.32, PILOT_Z + 0.98), V(0.02, 1.02, PILOT_Z + 0.12)];
+      : [V(-1.55 + drift, 1.55, PILOT_Z + 1.85), V(0, 1.05, PILOT_Z + 0.15)];
     if (!this._cp || this._phase !== phase) { this._cp = want[0].clone(); this._cl = want[1].clone(); this._phase = phase; }
     this._cp.lerp(want[0], 0.1); this._cl.lerp(want[1], 0.1);
     this.camera.position.copy(this._cp);
     this.camera.lookAt(this._cl);
+    if (this.pilot) guardCrewCamera(this.camera, this._cl, [{human: this.pilot}]);
     this.renderer.render(this.scene, this.camera);
   }
 

@@ -1,0 +1,628 @@
+{
+  "menu:medium": {
+    "fps": 2.68,
+    "frame_ms": 373.4,
+    "script_ms": 3.04,
+    "layout_ms": 0.0,
+    "style_ms": 0.28,
+    "task_ms": 378.89,
+    "frames": 12,
+    "renderedFrames": 12,
+    "draws": 51,
+    "instancedDraws": 13,
+    "instances": 286,
+    "triangles": 98146,
+    "points": 0,
+    "passes": 1,
+    "passList": [
+      {
+        "target": 0,
+        "size": "1280x720",
+        "draws": 51,
+        "triangles": 98146
+      }
+    ],
+    "fullScreenPasses": 0,
+    "uploadsKB": 10,
+    "textureUploads": 0,
+    "programSwitches": 16,
+    "jsMsMedian": 2.7,
+    "jsMsP95": 5.2,
+    "compilesInWindow": 0,
+    "programsLinkedTotal": 18,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0,
+    "textureMB": 6.8,
+    "bufferMB": 2.7,
+    "renderbufferMB": 0,
+    "programs": 16,
+    "geometries": 70,
+    "textures": 12,
+    "pixelRatio": 1,
+    "canvas": [
+      1280,
+      720
+    ],
+    "mode": null,
+    "effectsSuppressed": null,
+    "shadows": false,
+    "heapMB": 35,
+    "errors": []
+  },
+  "dive:open_water:performance:onboard": {
+    "fps": 8.69,
+    "frame_ms": 115.1,
+    "script_ms": 8.45,
+    "layout_ms": 0.79,
+    "style_ms": 2.32,
+    "task_ms": 113.95,
+    "frames": 36,
+    "renderedFrames": 36,
+    "draws": 34,
+    "instancedDraws": 14,
+    "instances": 240,
+    "triangles": 36162,
+    "points": 900,
+    "passes": 1,
+    "passList": [
+      {
+        "target": 0,
+        "size": "960x540",
+        "draws": 34,
+        "triangles": 36162
+      }
+    ],
+    "fullScreenPasses": 0,
+    "uploadsKB": 75,
+    "textureUploads": 0,
+    "programSwitches": 16,
+    "jsMsMedian": 9.4,
+    "jsMsP95": 17.6,
+    "compilesInWindow": 0,
+    "programsLinkedTotal": 33,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0,
+    "textureMB": 13.2,
+    "bufferMB": 0.5,
+    "renderbufferMB": 0,
+    "programs": 25,
+    "geometries": 52,
+    "textures": 29,
+    "pixelRatio": 0.75,
+    "canvas": [
+      960,
+      540
+    ],
+    "mode": "performance",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 41,
+    "errors": []
+  },
+  "dive:open_water:performance:third": {
+    "fps": 4.16,
+    "frame_ms": 240.6,
+    "script_ms": 9.7,
+    "layout_ms": 0.81,
+    "style_ms": 2.36,
+    "task_ms": 239.86,
+    "frames": 18,
+    "renderedFrames": 18,
+    "draws": 76,
+    "instancedDraws": 15,
+    "instances": 281,
+    "triangles": 127501,
+    "points": 900,
+    "passes": 1,
+    "passList": [
+      {
+        "target": 0,
+        "size": "960x540",
+        "draws": 76,
+        "triangles": 127501
+      }
+    ],
+    "fullScreenPasses": 0,
+    "uploadsKB": 85,
+    "textureUploads": 4,
+    "programSwitches": 32,
+    "jsMsMedian": 11.7,
+    "jsMsP95": 17,
+    "compilesInWindow": 0,
+    "programsLinkedTotal": 39,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0,
+    "textureMB": 13.2,
+    "bufferMB": 10.4,
+    "renderbufferMB": 0,
+    "programs": 31,
+    "geometries": 124,
+    "textures": 33,
+    "pixelRatio": 0.75,
+    "canvas": [
+      960,
+      540
+    ],
+    "mode": "performance",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 44,
+    "errors": []
+  },
+  "dive:open_water:medium:onboard": {
+    "fps": 3.09,
+    "frame_ms": 323.2,
+    "script_ms": 10.34,
+    "layout_ms": 0.76,
+    "style_ms": 2.32,
+    "task_ms": 324.28,
+    "frames": 14,
+    "renderedFrames": 14,
+    "draws": 41,
+    "instancedDraws": 17,
+    "instances": 1268,
+    "triangles": 52022,
+    "points": 900,
+    "passes": 5,
+    "passList": [
+      {
+        "target": 1,
+        "size": "1280x720",
+        "draws": 37,
+        "triangles": 51266
+      },
+      {
+        "target": 2,
+        "size": "32x18",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 6,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 7,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 0,
+        "size": "1280x720",
+        "draws": 1,
+        "triangles": 1
+      }
+    ],
+    "fullScreenPasses": 4,
+    "uploadsKB": 96,
+    "textureUploads": 0,
+    "programSwitches": 23,
+    "jsMsMedian": 13.2,
+    "jsMsP95": 16.4,
+    "compilesInWindow": 0,
+    "programsLinkedTotal": 40,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0,
+    "textureMB": 30.9,
+    "bufferMB": 0.6,
+    "renderbufferMB": 0,
+    "programs": 30,
+    "geometries": 56,
+    "textures": 42,
+    "pixelRatio": 1,
+    "canvas": [
+      1280,
+      720
+    ],
+    "mode": "medium",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 41,
+    "errors": []
+  },
+  "dive:open_water:medium:third": {
+    "fps": 2.1,
+    "frame_ms": 476.0,
+    "script_ms": 12.08,
+    "layout_ms": 1.03,
+    "style_ms": 2.69,
+    "task_ms": 488.18,
+    "frames": 10,
+    "renderedFrames": 10,
+    "draws": 80,
+    "instancedDraws": 15,
+    "instances": 1309,
+    "triangles": 139249,
+    "points": 900,
+    "passes": 6,
+    "passList": [
+      {
+        "target": 5,
+        "size": "1280x720",
+        "draws": 75,
+        "triangles": 138155
+      },
+      {
+        "target": 2,
+        "size": "32x18",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 3,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 4,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 1,
+        "size": "1280x720",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 0,
+        "size": "1280x720",
+        "draws": 1,
+        "triangles": 1
+      }
+    ],
+    "fullScreenPasses": 5,
+    "uploadsKB": 103,
+    "textureUploads": 4,
+    "programSwitches": 35,
+    "jsMsMedian": 14.9,
+    "jsMsP95": 22.2,
+    "compilesInWindow": 0,
+    "programsLinkedTotal": 45,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0,
+    "textureMB": 30.9,
+    "bufferMB": 3.2,
+    "renderbufferMB": 0,
+    "programs": 35,
+    "geometries": 110,
+    "textures": 46,
+    "pixelRatio": 1,
+    "canvas": [
+      1280,
+      720
+    ],
+    "mode": "medium",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 50,
+    "errors": []
+  },
+  "dive:harbor_inspection:medium:onboard": {
+    "fps": 1.61,
+    "frame_ms": 621.0,
+    "script_ms": 12.66,
+    "layout_ms": 1.19,
+    "style_ms": 2.81,
+    "task_ms": 649.09,
+    "frames": 8,
+    "renderedFrames": 8,
+    "draws": 56,
+    "instancedDraws": 10,
+    "instances": 1139,
+    "triangles": 45508,
+    "points": 900,
+    "passes": 5,
+    "passList": [
+      {
+        "target": 1,
+        "size": "1280x720",
+        "draws": 52,
+        "triangles": 45504
+      },
+      {
+        "target": 2,
+        "size": "32x18",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 6,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 7,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 0,
+        "size": "1280x720",
+        "draws": 1,
+        "triangles": 1
+      }
+    ],
+    "fullScreenPasses": 4,
+    "uploadsKB": 94,
+    "textureUploads": 0,
+    "programSwitches": 33,
+    "jsMsMedian": 16.5,
+    "jsMsP95": 30.1,
+    "compilesInWindow": 4,
+    "programsLinkedTotal": 44,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0.75,
+    "textureMB": 37.7,
+    "bufferMB": 2.7,
+    "renderbufferMB": 0,
+    "programs": 34,
+    "geometries": 72,
+    "textures": 47,
+    "pixelRatio": 1,
+    "canvas": [
+      1280,
+      720
+    ],
+    "mode": "medium",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 50,
+    "errors": []
+  },
+  "dive:cold_open_jacket:performance:onboard": {
+    "fps": 3.79,
+    "frame_ms": 263.7,
+    "script_ms": 16.39,
+    "layout_ms": 1.37,
+    "style_ms": 3.13,
+    "task_ms": 261.2,
+    "frames": 17,
+    "renderedFrames": 17,
+    "draws": 29,
+    "instancedDraws": 15,
+    "instances": 420,
+    "triangles": 20866,
+    "points": 900,
+    "passes": 1,
+    "passList": [
+      {
+        "target": 0,
+        "size": "960x540",
+        "draws": 29,
+        "triangles": 20866
+      }
+    ],
+    "fullScreenPasses": 0,
+    "uploadsKB": 96,
+    "textureUploads": 0,
+    "programSwitches": 16,
+    "jsMsMedian": 15.7,
+    "jsMsP95": 28,
+    "compilesInWindow": 0,
+    "programsLinkedTotal": 34,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0,
+    "textureMB": 13.2,
+    "bufferMB": 1.2,
+    "renderbufferMB": 0,
+    "programs": 26,
+    "geometries": 56,
+    "textures": 30,
+    "pixelRatio": 0.75,
+    "canvas": [
+      960,
+      540
+    ],
+    "mode": "performance",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 49,
+    "errors": []
+  },
+  "dive:cold_open_jacket:performance:third": {
+    "fps": 2.21,
+    "frame_ms": 453.4,
+    "script_ms": 14.76,
+    "layout_ms": 0.65,
+    "style_ms": 2.52,
+    "task_ms": 451.26,
+    "frames": 10,
+    "renderedFrames": 10,
+    "draws": 65,
+    "instancedDraws": 15,
+    "instances": 456,
+    "triangles": 101760,
+    "points": 900,
+    "passes": 1,
+    "passList": [
+      {
+        "target": 0,
+        "size": "960x540",
+        "draws": 65,
+        "triangles": 99690
+      }
+    ],
+    "fullScreenPasses": 0,
+    "uploadsKB": 96,
+    "textureUploads": 0,
+    "programSwitches": 28,
+    "jsMsMedian": 15.7,
+    "jsMsP95": 40.1,
+    "compilesInWindow": 0,
+    "programsLinkedTotal": 38,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0,
+    "textureMB": 13.2,
+    "bufferMB": 3.3,
+    "renderbufferMB": 0,
+    "programs": 30,
+    "geometries": 106,
+    "textures": 30,
+    "pixelRatio": 0.75,
+    "canvas": [
+      960,
+      540
+    ],
+    "mode": "performance",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 44,
+    "errors": []
+  },
+  "dive:cold_open_jacket:medium:onboard": {
+    "fps": 1.42,
+    "frame_ms": 704.6,
+    "script_ms": 23.5,
+    "layout_ms": 1.31,
+    "style_ms": 3.31,
+    "task_ms": 795.89,
+    "frames": 8,
+    "renderedFrames": 8,
+    "draws": 35,
+    "instancedDraws": 16,
+    "instances": 1449,
+    "triangles": 47948,
+    "points": 900,
+    "passes": 5,
+    "passList": [
+      {
+        "target": 1,
+        "size": "1280x720",
+        "draws": 32,
+        "triangles": 48584
+      },
+      {
+        "target": 2,
+        "size": "32x18",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 3,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 4,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 0,
+        "size": "1280x720",
+        "draws": 1,
+        "triangles": 1
+      }
+    ],
+    "fullScreenPasses": 4,
+    "uploadsKB": 117,
+    "textureUploads": 0,
+    "programSwitches": 23,
+    "jsMsMedian": 19.7,
+    "jsMsP95": 89.7,
+    "compilesInWindow": 4,
+    "programsLinkedTotal": 44,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0.75,
+    "textureMB": 36.2,
+    "bufferMB": 1.5,
+    "renderbufferMB": 0,
+    "programs": 36,
+    "geometries": 61,
+    "textures": 47,
+    "pixelRatio": 1,
+    "canvas": [
+      1280,
+      720
+    ],
+    "mode": "medium",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 42,
+    "errors": []
+  },
+  "dive:cold_open_jacket:medium:third": {
+    "fps": 2.47,
+    "frame_ms": 405.4,
+    "script_ms": 10.05,
+    "layout_ms": 0.64,
+    "style_ms": 2.11,
+    "task_ms": 403.43,
+    "frames": 11,
+    "renderedFrames": 11,
+    "draws": 73,
+    "instancedDraws": 17,
+    "instances": 1486,
+    "triangles": 129410,
+    "points": 900,
+    "passes": 5,
+    "passList": [
+      {
+        "target": 5,
+        "size": "1280x720",
+        "draws": 68,
+        "triangles": 112102
+      },
+      {
+        "target": 2,
+        "size": "32x18",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 6,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 7,
+        "size": "1x1",
+        "draws": 1,
+        "triangles": 1
+      },
+      {
+        "target": 0,
+        "size": "1280x720",
+        "draws": 1,
+        "triangles": 1
+      }
+    ],
+    "fullScreenPasses": 4,
+    "uploadsKB": 120,
+    "textureUploads": 0,
+    "programSwitches": 37,
+    "jsMsMedian": 10.3,
+    "jsMsP95": 18.7,
+    "compilesInWindow": 0,
+    "programsLinkedTotal": 48,
+    "readbacksPerFrame": 0,
+    "syncQueriesPerFrame": 0,
+    "textureMB": 39.6,
+    "bufferMB": 3.7,
+    "renderbufferMB": 0,
+    "programs": 40,
+    "geometries": 113,
+    "textures": 48,
+    "pixelRatio": 1,
+    "canvas": [
+      1280,
+      720
+    ],
+    "mode": "medium",
+    "effectsSuppressed": false,
+    "shadows": false,
+    "heapMB": 54,
+    "errors": []
+  }
+}

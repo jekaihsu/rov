@@ -156,6 +156,36 @@ X1_TETHER_PARAMETERS = {
 
 X1_THRUSTERS = X1_PARAMETERS["thrusters"]["value"]
 
+# Trim inputs. Every value is provisional: none is an X1 measurement. The published vehicle
+# (mass, net_buoyancy, gm) is the seawater baseline with the camera and lamps already inside it.
+# Optional tools, foam and lead are added on top of that baseline. See trim.py.
+_TRIM = '暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項'
+X1_TRIM_PARAMETERS = {
+ 'rho_ref': {'value': 1025.0, 'level': 'estimated',
+             'source': '暫定。既有模型 RHO（physics.py）；表層海水常用 1025 kg/m³。net_buoyancy 定義在此密度'},
+ 'rho_fresh': {'value': 997.0, 'level': 'estimated',
+               'source': '暫定。sensors.WATER_DENSITY 淡水；純水約 25°C 為 997 kg/m³。非現場水樣'},
+ 'foam_density': {'value': 200.0, 'level': 'estimated',
+                  'source': _TRIM + '。閉孔浮力塊遠輕於水，取 200 kg/m³ 作量級'},
+ 'lead_density': {'value': 11340.0, 'level': 'estimated',
+                  'source': '鉛的標準密度。配重塊體積很小，只修正浮心；不是 X1 配重的實測'},
+ 'foam_pos': {'value': (0.0, 0.0, -0.16), 'level': 'estimated',
+              'source': _TRIM + '。車頂中線，FRD 公尺，相對基準重心'},
+ 'lead_pos': {'value': (-0.12, 0.0, 0.14), 'level': 'estimated',
+              'source': _TRIM + '。龍骨、略偏後；左右由求解放到重的另一側'},
+ 'gripper_mass': {'value': 0.8, 'level': 'estimated', 'source': _TRIM + '。小型夾爪量級，約 1 kg 以內'},
+ 'gripper_volume': {'value': 0.00012, 'level': 'estimated', 'source': _TRIM + '。金屬夾爪排水量遠小於質量'},
+ 'gripper_pos': {'value': X1_PARAMETERS['arm_mount_body']['value'], 'level': 'estimated',
+                 'source': '暫定。與 arm_mount_body 相同，Blender 重建，非實測'},
+ 'camera_mass': {'value': 0.45, 'level': 'estimated', 'source': _TRIM + '。加裝相機，不含已在基準質量裡的機上相機'},
+ 'camera_volume': {'value': 0.00018, 'level': 'estimated', 'source': _TRIM + '。加裝相機排水量假設'},
+ 'camera_pos': {'value': X1_PARAMETERS['camera_body']['value'], 'level': 'estimated',
+                'source': '暫定。與 camera_body 相同，Blender 重建，非實測'},
+ 'lamp_mass': {'value': 0.35, 'level': 'estimated', 'source': _TRIM + '。加裝燈，不含已在基準質量裡的兩盞燈'},
+ 'lamp_volume': {'value': 0.00008, 'level': 'estimated', 'source': _TRIM + '。加裝燈排水量假設'},
+ 'lamp_pos': {'value': X1_PARAMETERS['lamp_body']['value'][1], 'level': 'estimated',
+              'source': '暫定。與 lamp_body 右舷燈相同，Blender 重建，非實測'}}
+
 def vectored(length, width):
     return tuple((f"T{i+1} HORIZONTAL", (x*length, y*width, 0.),
                   (.70710678, -x*y*.70710678, 0.))
@@ -258,3 +288,8 @@ BENCHMARK_HEAVY = replace(
     thrusters=tuple((name, pos, tuple(c * (-1 if i % 2 else 1) for c in axis))
                     for i, (name, pos, axis) in enumerate(_heavy.thrusters)),
 )
+
+from .evidence import validate_catalog
+
+validate_catalog('X1_PARAMETERS', X1_PARAMETERS)
+validate_catalog('X1_TETHER_PARAMETERS', X1_TETHER_PARAMETERS)
