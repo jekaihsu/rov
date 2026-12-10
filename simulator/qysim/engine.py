@@ -93,9 +93,11 @@ def vehicle_world_source(sim) -> dict:
         v._jet_layout = layout
     rotation = _body_to_world(s.q)
     outlets = s.pos + layout[0] @ rotation.T
-    # Water leaves opposite to the force the thruster puts on the vehicle.
-    jets = -np.where(s.thrust < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
-    magnitude = np.abs(s.thrust)
+    # Water leaves opposite to the force the thruster puts on the vehicle. The wash follows the
+    # propeller's own thrust at its shaft speed, not the force left after installation losses.
+    efflux = v.efflux_thrust() if hasattr(v, "efflux_thrust") else s.thrust
+    jets = -np.where(efflux < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
+    magnitude = np.abs(efflux)
     source = {"id": sim.vehicle_id, "light": sim.rc.right_switch, "pos": s.pos, "vel": v.world_velocity(),
               "thrust": float(np.mean(magnitude) / v.p.thruster_max),
               "jets": list(zip(outlets, jets, magnitude.tolist()))}
@@ -410,6 +412,12 @@ class Simulator:
                                                hull_spheres=[(centre, self.vehicle.definition.hull_radius)
                                                              for centre in self.vehicle.definition.hull_centres])
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
+        # The thrust map reads the loaded bus only. power.voltage() is the open-circuit
+        # estimate in state.power.voltage_v; using it here would stack that estimate on
+        # any command limit. apply() publishes bus_v when a supply model has one.
+        bus = getattr(self.power, "bus_v", None)
+        if bus is not None:
+            v.supply_voltage = float(bus)
         v.step(dt, thr, w_tether + w_contact + self.tool_wrench + operation_wrench)
         self._freeze_spawn_pose(locked, keep_depth)
         if update_world:
@@ -1053,7 +1061,8 @@ class Simulator:
             "euler": [round(math.degrees(roll), 1), round(math.degrees(pitch), 1), round(math.degrees(yaw) % 360, 1)],
             "vel": [round(float(x), 3) for x in s.vel],
             "speed_kn": round(float(np.linalg.norm(s.vel - q_rot(np.array([s.q[0], -s.q[1], -s.q[2], -s.q[3]]), cur))) / KNOT, 2),
-            "thrust": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
+            "thrust": [round(float(x), 3) for x in self.vehicle.command_fraction()],
+            "thrust_delivered": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
             "health": [round(float(h), 2) for h in self.health],
             "rc": rc.as_dict(), "remote_control": self.remote_control, "operation_mode": self.operation_mode,
             "ctrl_mode": ctrl_mode(rc), "locked": bool(rc.rc_lock), "keep_depth": bool(rc.keep_depth),

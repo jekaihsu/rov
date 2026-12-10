@@ -24,14 +24,25 @@ def run(sim: Simulator, seconds: float) -> None:
 
 class TestPhysics(unittest.TestCase):
     def test_drag_calibration_matches_nominal_axis_speed(self):
-        # This checks the catalogue's one-axis steady force balance, not a
-        # measured vehicle top speed. Free 6-DOF motion also couples buoyancy,
-        # attitude and added-mass moments, so its forward speed may differ.
+        # One-axis balance at the reseller speed. Drag is fitted to installed
+        # thrust at that speed, not to the bollard allocation. Free 6-DOF
+        # motion is covered by the full-ahead level-flight test.
         for axis, kn in ((0, 4.5), (1, 2.5)):
             v = Vehicle()
             speed = kn * KNOT
+            self.assertAlmostEqual(v.p.vmax[axis], speed, places=5)
+            v.s.pos[2] = 10
+            command = v.allocate(np.eye(6)[axis])
+            for _ in range(400):
+                v.step(DT, command)
+                v.s.vel[:] = 0
+                v.s.vel[axis] = speed
+                v.s.omega[:] = 0
+                v.s.q[:] = np.array([1.0, 0.0, 0.0, 0.0])
+                v.s.pos[2] = 10
+            force = float((v.B @ v.s.thrust)[axis])
             drag = v.p.linear_drag[axis] * speed + v.quad_drag[axis] * speed ** 2
-            self.assertAlmostEqual(drag, v.authority[axis], places=9)
+            self.assertAlmostEqual(drag, force, places=4)
 
     def test_forward_thrust_is_30_kgf(self):
         self.assertAlmostEqual(Vehicle().authority[0] / 9.81, 30, delta=1.0)
