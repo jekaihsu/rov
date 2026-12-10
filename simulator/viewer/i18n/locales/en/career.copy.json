@@ -28,12 +28,13 @@
     "ut": "Ultrasonic thickness (UT)",
     "net": "Net inspection",
     "recovery": "Recovery job",
-    "mooring": "Mooring inspection"
+    "mooring": "Mooring inspection",
+    "escape": "Net breach escape"
   },
   "chapters": {
     "prologue": {
       "title": "Prologue · Before qualifying",
-      "summary": "Qualify in the Qingyu harbour pool and sheltered water offshore."
+      "summary": "Qingyu harbour shallows and sheltered water: finish the procedures and qualify."
     },
     "ch1": {
       "title": "Chapter 1 · Harbours and ships",
@@ -41,18 +42,18 @@
     },
     "ch2": {
       "title": "Chapter 2 · Fish farms",
-      "summary": "Offshore pen nets: nets, morts, and moorings. Requires a Class II pilot licence."
+      "summary": "Qingwan pens: net inspection, mort recovery and a torn-net escape emergency. Requires a Class II pilot licence."
     }
   },
   "contracts": {
     "p0_induction": {
-      "title": "Pool induction",
+      "title": "Harbour shallows induction",
       "clientName": "YX Marine Services · Training",
-      "summary": "Ma Li flies alongside. Observe depth drift at the north wall, then photograph three plates.",
-      "brief": "Qingyu training pool. Fresh water, no current. Zhou Kai has the tether and Ma Li is coaching. Photograph the north, east and south wall plates in that order. Lin Cen will check the shots.",
+      "summary": "Ma Li flies alongside. Read pile 2, the crab pot and the pontoon shackle; learn depth hold when you drift.",
+      "brief": "Sheltered harbour shallows, overcast morning, slack water. Zhou Kai on the tether, Ma Li beside you. We train in the harbour and stay inside. Bring back photos of the pile plate, crab pot and chain shackle for Lin Cen.",
       "radio": {
         "speaker": "Lin Cen",
-        "start": "R-One, Tide Control. First watch together. Check in.",
+        "start": "R-One, Tide Control. We train in the harbour today. No trip outside.",
         "done": "Secure the deck. Procedure complete."
       }
     },
@@ -265,56 +266,71 @@
     },
     "c2_net_inspection": {
       "title": "Net inspection",
-      "clientName": "East Cove offshore pen farm",
-      "summary": "At slack water, circle the outside of the pen. Find and photograph two holes. Keep the netting clear of the thrusters.",
-      "brief": "The farm manager thinks the net is torn. You are already on the damaged side: photograph both holes, then stop every forty-five degrees clockwise and come back to the same side. Do not get close enough for the thrusters to suck the net in, and do not lay the tether across a mooring.",
+      "clientName": "Qingwan Pens / Weng Ci",
+      "summary": "Work order YX-AQ-001: photograph two holes, report each by clock bearing and depth, then run the downstream half of the net from outside. Keep the lamps low.",
+      "brief": "Client: Qingwan Pens / Weng Ci. Site: Zhefan Bay, pen 3. Vehicle: YX Model R, lamps dimmed. You start on the damaged side: photograph both holes and report clock bearing and depth, then run the downstream half of the net from outside, south round the east face to the north (scored on coverage), and come back the same way to recover. The tender is on the south side and the current sets east, so on the upstream (west) face the tether would be pressed onto the net: that half is left out of this dive and noted as not inspected. Conditions: 0.3–0.8 kn current; medium visibility; dense stock. Note: on the east, downstream face the current bellies the net out; give it room before you go round. Keep the thrusters off the net and the lamps low.",
       "radio": {
-        "speaker": "Farm manager · A-Mei",
-        "start": "Fish spook easy. Go slow and they won't scatter.",
-        "done": "Both holes found—we'll patch this afternoon. Thanks.",
-        "partial": "Patch what you found; check the rest next slack tide."
+        "speaker": "Weng Ci",
+        "start": "Pen deck, Weng. Pen three, routine net. Lamps low or the fish go wild.",
+        "done": "Positions received. Sending the net crew.",
+        "partial": "We patch what you found. The rest gets another day."
       },
       "deliverables": {
-        "ring_south": "South, outside the net",
-        "ring_east": "East exterior",
-        "ring_north": "North exterior",
-        "ring_west": "West exterior",
-        "hole_upper": "Hole · ~7 m depth",
-        "hole_lower": "Hole · ~13 m depth",
-        "recover": "Return to launch for recovery",
-        "ring_se": "South-east, outside the net",
-        "ring_ne": "North-east, outside the net",
-        "ring_nw": "North-west, outside the net",
-        "ring_sw": "South-west, outside the net"
+        "hole_upper": "Hole · about 7 m deep",
+        "hole_upper_report": "Report upper hole bearing and depth",
+        "hole_lower": "Hole · about 13 m deep",
+        "hole_lower_report": "Report lower hole bearing and depth",
+        "lap": "Downstream half of the net, outside (south → east → north, about 4–14 m)",
+        "recover": "Recover at the launch point"
       }
     },
     "c2_mort_recovery": {
-      "title": "Mort recovery (Model V)",
-      "clientName": "East Cove offshore pen farm",
-      "summary": "Launch Model V from the pen walkway. Use its manipulator to lift dead fish from the net floor, one at a time.",
-      "brief": "A few morts on the net floor will foul water quality if left. Launch straight into the pen from the walkway. Only Model V has a manipulator, so it goes. Descend to the floor, grip morts one by one and lift clear; trim shifts once you clamp—take it slow. Hitting the floor spooks the whole pen.",
+      "title": "Mort recovery",
+      "clientName": "Qingwan Pens / Weng Ci",
+      "summary": "Work order YX-AQ-002: lower the Model V into the net from the walkway and put dead fish in the collection basket.",
+      "brief": "Client: Qingwan Pens. Site: floor of pen 3. Vehicle: YX Model V with gripper; the collection basket sits at the handover point on the net floor. Task: pick up the marked morts and put them in the basket (at least three). Same site conditions; the floor silts up easily. Note: a dropped fish can be picked up again; touching the net costs points. The Model V is sent because the light work-class vehicle already carries an arm.",
       "radio": {
-        "speaker": "Farm manager · A-Mei",
-        "start": "Ugly job. Still matters.",
-        "done": "Floor looks cleaner. Next time, dinner—live fish.",
-        "partial": "Take these; we'll net the rest."
+        "speaker": "Weng Ci",
+        "start": "Morts on the bottom. Bring them up.",
+        "done": "That’s enough. Thanks.",
+        "partial": "Take these. The farm handles the rest."
       },
       "deliverables": {
-        "first_fish": "Grip one mort and lift clear of the floor",
-        "second_fish": "Recover a second (bonus)",
-        "recover": "Return to in-pen launch for recovery"
+        "lift_fish": "Grip morts and lift them off the floor (at least three)",
+        "basket_fish": "Put them in the floor basket (at least three)",
+        "extra_fish": "One more fish (bonus)",
+        "recover": "Recover at the in-net launch point"
+      }
+    },
+    "c2_escape_event": {
+      "title": "Event: net breach escape",
+      "clientName": "Qingwan Pens / Weng Ci",
+      "summary": "Work order YX-AQ-009 (urgent): stock density is dropping. Find and photograph the main breach, report it, check for nearby tears and keep watch until the farm crew is in place.",
+      "brief": "Client: Qingwan Pens / Weng Ci. Monitoring shows the density in pen 3 falling. Priority order: 1) find the main breach and photograph it with bearing and depth; 2) check round it for spreading or more tears; 3) report to the net crew and keep the vehicle on watch until they confirm, or abort safely. Current is rising; the stock is agitated. Position first, feelings later; do not chase fish; people, vehicle and net come first. About a twelve-minute window.",
+      "radio": {
+        "speaker": "Weng Ci",
+        "start": "Density’s dropping! Hurry! Lamps low!",
+        "done": "Patch is on. You can recover.",
+        "partial": "Position’s in. Plug it first, feel it later."
+      },
+      "deliverables": {
+        "priority_hole": "Photograph and fix the main breach",
+        "priority_report": "Report main breach bearing and depth",
+        "secondary_hole": "Photograph the nearby tear",
+        "watch": "Hold at the breach until the farm confirms (about 20 s)",
+        "recover": "Recover at the launch point"
       }
     },
     "c2_mooring_exam": {
-      "title": "Chapter end: post-typhoon ground lines (pen endorsement exam)",
+      "title": "Side job: ground lines after the typhoon",
       "clientName": "East Cove offshore pen farm",
-      "summary": "Follow the two southern ground lines from buoy to anchor; record line condition. Full realism.",
-      "brief": "Just after the typhoon, the manager wants the moorings checked. You are at the south-east buoy: follow that rope to the anchor, then use the south marks to change to the south-west rope. Do not cut across the pen. Do not lay your tether across a mooring. This is the aquaculture endorsement exam.",
+      "summary": "Follow the two southern ground lines from buoy to anchor; record line condition.",
+      "brief": "Just after the typhoon, the manager wants the moorings checked. You are at the south-east buoy: follow that rope to the anchor, then use the south marks to change to the south-west rope. Do not cut across the pen. Do not lay your tether across a mooring.",
       "radio": {
         "speaker": "Supervisor Lin",
         "start": "Swell will bounce you up and down—that's normal, not you.",
-        "done": "Endorsement's in. Farms will ask for you by name now.",
-        "partial": "Almost. Retest on the next slack tide."
+        "done": "Both ground lines logged. The farm will plan repairs from your photos.",
+        "partial": "One stretch left. Finish it on the next slack tide."
       },
       "deliverables": {
         "east_buoy": "Below SE corner buoy",

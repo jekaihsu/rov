@@ -4,7 +4,7 @@ import { createStateMerger, VIEWER_CAPS } from './state_merge.js';
 import { createCameraRig } from './camera_rig.js';
 import {getFidelity} from './fidelity.js';
 import { updateTetherOperations } from './tether/operations.js';
-import { tensionColor, warnLoad, gaugePercent } from './tether/tension.js';
+import { tensionColor, warnLoad, gaugePercent, CABLE_TUBE_SHADE, CABLE_TUBE_ROUGHNESS } from './tether/tension.js';
 import { cableTensionColor } from './tether/snag_focus.js';
 import { installProcedure } from './procedure/index.js';
 import { rotorRate } from './procedure/deck_flow.js';
@@ -54,6 +54,8 @@ import {updateRenderQuality, renderQualityInfo, canvasAntialias} from './render_
 import {installFreeDive} from './free_dive.js';
 import {installDirectedWatches} from './story/wind_watch.js';
 import {activeStoryboard, prologueControlsBlocked} from './story/prologue.js';
+import {installChapter2, chapter2ControlsBlocked} from './story/chapter2.js';
+import {installCardAids} from './brand/card_aids.js';
 import {installCampaign} from './story/campaign.js';
 import {installColdOpen} from './story/cold_open.js';
 import {installTrainingSession} from './training/session.js';
@@ -320,7 +322,8 @@ tetherLine.frustumCulled = false; scene.add(tetherLine);
 const brokenLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXN * 3), 3)),
   new THREE.LineDashedMaterial({ color: 0xff4757, dashSize: .35, gapSize: .25 }));
 brokenLine.frustumCulled = false; brokenLine.visible = false; scene.add(brokenLine);
-const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: 0 });
+const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: CABLE_TUBE_ROUGHNESS, metalness: 0 });
+tubeMat.color.setScalar(CABLE_TUBE_SHADE);
 const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
 let tetherTarget = [], tetherDisp = [], tetherInfo = null;
 const cable = new Cable(tubeMat, {fadeNearCamera: true});
@@ -618,6 +621,7 @@ function onState(m) {
   coldOpen.update(m, W);
   if (!REPLAY) watches.update(m);
   chapter1.update(m, W);
+  if (!REPLAY) chapter2.update(m, W);
   chapterCards.update(m);
   expeditionPanel.update(m);photoClient.update(m);
   pilotGuide.update(m);
@@ -692,7 +696,7 @@ const studio = installPhotoMode({scene, camera, renderer, vehicle: rovG, world: 
   pad: () => input.padSnapshot(), model: () => activeModel?.model || placeholder,
   resume: () => pauseMenu.releasePause()});
 const input = installInput({blocked: () => studio.active || freeDive?.blocked || prologueControlsBlocked(S) || collectionOpen || pauseMenuOpen()
-    || chapter1ControlsBlocked() || resultsOpen() || feedbackOpen(),
+    || chapter2ControlsBlocked(S, careerDive) || chapter1ControlsBlocked() || resultsOpen() || feedbackOpen(),
   camera: () => cameraRig.cycle(), tick: () => inputTick(),
   preferred: () => preferredPad, gain: () => +$('kbGain').value,
   setMode: mode => { $('opMode').value = mode; $('opMode').dispatchEvent(new Event('change')); },
@@ -1292,6 +1296,8 @@ const watches = installDirectedWatches({input, send, camera, scene, rovG, setCam
 const coldOpen = installColdOpen({input, setCam, camera, rovG, music, readOnly: !!REPLAY, ...surveyView});
 const chapter1 = installChapter1({input, setCam, camera, rovG, music, getWorld: () => W, readOnly: !!REPLAY,
   ...surveyView, send, renderer, scene});
+const chapter2 = installChapter2({input, camera, rovG, setCam, music, career: careerDive, ...surveyView});
+const cardAids = installCardAids(surveyView.hidden);
 const freeDive = installFreeDive({params, rc, camera, rovG, setCam, radio: procedurePanel.radio, readOnly: !!REPLAY});
 const flightFeedback = installFlightFeedback({canvas: renderer.domElement, radio: procedurePanel.radio,
   onboard: () => camMode === 'onboard'});
@@ -1381,6 +1387,8 @@ function renderFrame(now) {
   coldOpen.frame(dt);
   watches.frame();
   chapter1.frame(dt);
+  chapter2.frame();
+  cardAids();
   freeDive?.frame(now, W, S, env);
   cameraLook.update();
   if (!window.__skipRender && !coldOpen.coversCamera) renderer.render(scene, camera);
@@ -1414,6 +1422,7 @@ window.__viewer = {
   setCam, rc, touch, toggleLock,
   takePhoto: options => photoClient.takePhoto(options),
   send, trailer,
+  aids: surveyView.hidden,
 };
 Object.defineProperties(window.__viewer, { debrief: { get: () => debrief }, rep: { get: () => rep } });
 window.__viewer.performance=()=>({fps,...renderQualityInfo(renderer)});

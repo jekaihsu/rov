@@ -17,7 +17,7 @@ function colony(set, ob, seeded) {
 
 const UP = new THREE.Vector3(0, 1, 0);
 // The shared unwrap spans depths -2 to 18 m. Geometry UVs select each shaft's actual interval.
-function pileSkin(set) {
+export function pileSkin(set) {
   if (typeof document === 'undefined') return set.makeMaterial('pileConcrete');
   const loader = new THREE.TextureLoader();
   const load = url => loader.load(url.href);
@@ -46,7 +46,7 @@ function pileSkin(set) {
 }
 
 // One draw for every shaft and cut-off crown. They share the banded coating unwrap.
-function buildPiles(set, piles, seeded, material) {
+export function buildPiles(set, piles, seeded, material) {
   const high = set.detailName === 'high';
   const parts = [];
   for (const ob of piles) {
@@ -83,6 +83,9 @@ function buildPiles(set, piles, seeded, material) {
   for (const ob of piles) set.anchor(ob, mesh);
   set.group.add(mesh);
 }
+const INSPECTION_YARD = Object.freeze({cranes: [-24, 24], sheds: [-20, 6, 24], skyline: [-100, 100],
+  skylineScale: 1});
+
 export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
   if (!String(set.world.scenario?.key || '').startsWith('harbor_inspection')) return;
   const makeMaterial = set.makeMaterial;
@@ -118,20 +121,8 @@ export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
   const piles = obstacles.filter(ob => ob.kind === 'pile');
   if (piles.length) buildPiles(set, piles, seeded, pileSkin(set));
   for (const ob of piles) consumed.add(ob.name);
-  const solids = [];
-  const metal = [];
-  const roof = [];
   function block(parts, x, y, z, w, h, d) {
     parts.push(boxAt(new THREE.Vector3(x, y, z), new THREE.Vector3(w, h, d), 0));
-  }
-  function girder(a, b, width, depth) {
-    const start = new THREE.Vector3(...a);
-    const end = new THREE.Vector3(...b);
-    const delta = end.clone().sub(start);
-    const shape = new THREE.BoxGeometry(width, delta.length(), depth);
-    shape.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()));
-    const c = start.lerp(end, .5);
-    metal.push(shape.translate(c.x, c.y, c.z));
   }
   const face = [];
   for (const fender of obstacles.filter(ob => ob.kind === 'fender')) {
@@ -171,6 +162,29 @@ export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
   for (const [parts, kind] of [[face, 'steelPlate'], [joint, 'rubber'], [stain, 'quayRunoff']]) {
     for (const part of parts) set.addBatched('quay-' + kind, part, kind, ['Quay'], 'attached', []);
   }
+  harborYard(set, seeded, boxAt, INSPECTION_YARD);
+}
+
+// Above-water yard behind a quay face at north 42 m and 2 m freeboard: wheel stops, portal cranes, sheds and an
+// inland skyline. ``layout`` shifts the whole yard (dy up, dz north) and picks the crane and shed columns.
+export function harborYard(set, seeded, boxAt, layout) {
+  const dy = layout.dy || 0;
+  const dz = layout.dz || 0;
+  const solids = [];
+  const metal = [];
+  const roof = [];
+  function block(parts, x, y, z, w, h, d) {
+    parts.push(boxAt(new THREE.Vector3(x, y + dy, z + dz), new THREE.Vector3(w, h, d), 0));
+  }
+  function girder(a, b, width, depth) {
+    const start = new THREE.Vector3(a[0], a[1] + dy, a[2] + dz);
+    const end = new THREE.Vector3(b[0], b[1] + dy, b[2] + dz);
+    const delta = end.clone().sub(start);
+    const shape = new THREE.BoxGeometry(width, delta.length(), depth);
+    shape.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()));
+    const c = start.lerp(end, .5);
+    metal.push(shape.translate(c.x, c.y, c.z));
+  }
   // Quayside wheel stops, portal crane legs, trolley rails and the machinery house.
   block(solids, 0, 1.92, 68.4, 70, .22, 13);
   for (let x = -32; x <= 32; x += 4) block(solids, x, 2.32, 43.2, 3.2, .43, .42);
@@ -179,9 +193,9 @@ export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
     const line = new THREE.TorusGeometry(.58 - turn * .055, .028, 5, 26);
     line.rotateX(Math.PI / 2);
     line.scale(1.45, 1, 1);
-    roof.push(line.translate(-5, 2.14 + turn * .015, 44.6));
+    roof.push(line.translate(-5, 2.14 + turn * .015 + dy, 44.6 + dz));
   }
-  for (const x of [-24, 24]) {
+  for (const x of layout.cranes) {
     for (const side of [-3.6, 3.6]) {
       for (const z of [48, 59]) {
         girder([x + side, 2, z], [x + side * .8, 15, z], .42, .52);
@@ -212,29 +226,30 @@ export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
     block(roof, x, 16.4, 55, 7.2, 2.1, 5.6);
     block(metal, x, 23, 49, 6, .55, .55);
   }
-  for (const x of [-20, 6, 24]) {
+  for (const x of layout.sheds) {
     block(solids, x, 5.2, 67, 16, 6.4, 12);
     for (const sign of [-1, 1]) {
       const panel = new THREE.BoxGeometry(8.5, .22, 12.6);
       panel.rotateZ(-sign * .13);
-      roof.push(panel.translate(x + sign * 4, 8.94, 67));
+      roof.push(panel.translate(x + sign * 4, 8.94 + dy, 67 + dz));
     }
     for (let dx = -7; dx <= 7; dx += .7) block(metal, x + dx, 6.8, 60.96, .07, 2.6, .12);
     block(roof, x, 5.92, 60.1, 14, .16, 2.1);
     for (const dx of [-4, 4]) block(metal, x + dx, 4, 60.96, 3.2, 3.8, .15);
   }
   const skyline = seeded('inland-skyline');
-  for (let x = -100; x <= 100; x += 4) {
-    const h = 5 + skyline() ** 2 * 21;
+  for (let x = layout.skyline[0]; x <= layout.skyline[1]; x += 4) {
+    const h = (5 + skyline() ** 2 * 21) * layout.skylineScale;
     block(solids, x, h / 2, 86 + skyline() * 9, 3 + skyline() * 4, h, 5);
   }
-  for (const [parts, material] of [[solids, 'concrete'], [metal, 'steelPlate'], [roof, 'ladder']]) {
+  const kinds = {solids: 'concrete', metal: 'steelPlate', roof: 'ladder', ...layout.materials};
+  for (const [parts, material] of [[solids, kinds.solids], [metal, kinds.metal], [roof, kinds.roof]]) {
     for (const part of parts) set.addBatched('yard-' + material, part, material, [], 'above', []);
   }
 }
 
 // Lay ``repeats`` copies of a module of ``length`` metres along a collider. Chains keep one strand per loop.
-function along(set, name, ob, length, repeats, reverse = false) {
+export function along(set, name, ob, length, repeats, reverse = false) {
   const [a, b] = reverse ? [ob.p1, ob.p0] : [ob.p0, ob.p1];
   const start = new THREE.Vector3(-a[1], -a[2], a[0]);
   const end = new THREE.Vector3(-b[1], -b[2], b[0]);

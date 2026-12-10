@@ -24,6 +24,7 @@ class AquacultureTests(unittest.TestCase):
         self.assertEqual(len(data['dead_fish']), 4)
         edges = [ob.as_dict()["torn_edge"] for ob in obstacles if "torn_edge" in ob.as_dict()]
         self.assertCountEqual(edges, ["top", "bottom"] * len(data["holes"]))
+        self.assertEqual(data['basket']['id'], 'basket-0')
         for hole in data['holes']:
             self.assertGreater(self.world.sdf(np.array(hole['pos']))[0], .8)
         net = next(ob for ob in obstacles if ob.kind == 'pen_net')
@@ -39,6 +40,14 @@ class AquacultureTests(unittest.TestCase):
                 a = math.radians(saddle.as_dict()['yaw_deg'])
                 contact = np.array([24 + radius * math.cos(a), radius * math.sin(a), -.12])
                 self.assertLess(saddle.sdf(contact)[0], 0)
+
+    def test_hole_clock_truth(self):
+        from qysim.aquaculture import hole_truth, clock_bearing_ned
+        hole = layout()[1]['holes'][0]
+        truth = hole_truth(hole)
+        self.assertAlmostEqual(truth['clock'], 6.0, delta=0.5)
+        self.assertAlmostEqual(truth['depth'], 7.0, delta=0.1)
+        self.assertAlmostEqual(clock_bearing_ned(hole['pos']), truth['clock'], delta=0.05)
 
     def test_photo_facing(self):
         hole = np.array(layout()[1]['holes'][0]['pos'])
@@ -79,6 +88,18 @@ class AquacultureTests(unittest.TestCase):
         for school in self.world.fish_schools:
             self.assertLessEqual(np.linalg.norm(school['pos'][:2] - [24, 0]), 14.)
             self.assertLess(school['pos'][2], 14.)
+
+    def test_escape_schools_may_pass_the_torn_panel(self):
+        from qysim.engine import Simulator
+        sim = Simulator('aquaculture_pen_escape', 71)
+        self.assertIsNotNone(sim.world.escape_hole)
+        start = np.array(sim.world.fish_schools[0]['pos'], float)
+        for i in range(120):
+            sim.world.time = i * .05
+            step_schools(sim.world, .05, [])
+        radii = [np.linalg.norm(s['pos'][:2] - [24., 0.]) for s in sim.world.fish_schools]
+        self.assertTrue(any(r > 14. for r in radii) or np.linalg.norm(
+            sim.world.fish_schools[0]['pos'] - start) > 1.0)
 
     def test_real_gripper_recovers_shared_fish(self):
         from qysim.engine import Simulator

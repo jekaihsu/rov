@@ -16,6 +16,7 @@
 //   'above'     above the waterline, out of the vehicle's reach
 import * as THREE from 'three';
 import {chainSegment, harborStructures} from './harbor.js';
+import {harborShallows} from './harbor_shallows_scene.js';
 import {seeded} from './pile_growth.js';
 import {addInspectionFittings, bladeGeometry, sectionBlade} from './hull_details.js';
 import {buildPenPart, penMaterial} from './aquaculture.js';
@@ -987,6 +988,7 @@ export function buildStructures(world, {detail = 'medium', makeMaterial, harborL
   const consumed = new Set();
   const obstacles = (world.obstacles || []).filter((ob) => ob.kind !== 'habitat' && ob.type !== 'model' && !ob.embedded);
   harborStructures(set, obstacles, consumed, seeded, boxAt);
+  harborShallows(set, obstacles, consumed, seeded, boxAt);
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'scour_rock'), 'scour_rock');
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'toe_rock'), 'toe_rock');
   for (const ob of obstacles) {
