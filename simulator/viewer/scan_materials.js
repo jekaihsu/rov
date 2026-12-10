@@ -9,9 +9,16 @@
 //   material.map = scanTexture('coating_c', {repeat: 1 / 1.6}, (t) => { material.map = t; });
 //   loadScanRocks().then((rocks) => rocks.geometry('rock_07', 1));
 import * as THREE from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {loadGLTF} from './glb.js';
 
 const BASE = 'models/scan/';
+// Pre-sized siblings the medium and low tiers request. The names are literal so the asset budget
+// can see that these files are loaded; a missing name falls back to the full map.
+const SIZED_SCANS = new Set([
+  'sand_c_512', 'mud_c_512', 'shell_c_512', 'gravel_c_512', 'rockbed_c_512',
+  'ripple_n_512', 'coating_n_512', 'concrete_n_512', 'rust_n_512', 'grating_n_512',
+  'rocks_c_512', 'rocks_n_512',
+]);
 // Metres covered by one repeat of each texture (scan sizes from the source pages; ambientCG gives none, assumed).
 export const SCAN_TILE = Object.freeze({
   sand: 2.0, shell: 3.0, gravel: 2.0, mud: 2.5, rockbed: 2.17, ripple: 12.0, macro: 47.0,
@@ -50,23 +57,39 @@ function downscale(image, size) {
   return canvas;
 }
 
+function loadImage(url) {
+  return new Promise(function start(resolve) {
+    new THREE.ImageLoader().load(url, function ok(image) {
+      resolve(image);
+    }, undefined, function fail() {
+      resolve(null);
+    });
+  });
+}
+
 function loadBase(name, size, flipY) {
   const key = `${name}:${size || 0}:${flipY}`;
   if (!loaded.has(key)) {
-    loaded.set(key, new Promise(function loadImage(resolve) {
-      new THREE.ImageLoader().load(BASE + name + '.webp', function onImage(image) {
-        const texture = new THREE.Texture(downscale(image, size));
-        texture.colorSpace = name.endsWith('_c') ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-        texture.anisotropy = 4;
-        texture.flipY = flipY;
-        texture.needsUpdate = true;
-        texture.userData.scanName = name;
-        resolve(texture);
-      }, undefined, function onError() {
-        resolve(null);
-      });
-    }));
+    loaded.set(key, (async function fetchSized() {
+      // A pre-sized sibling (name_512.webp) skips downloading and decoding the full map.
+      // Missing siblings fall back to the full file and the same canvas downscale as before.
+      let image = null;
+      let baked = false;
+      if (size && SIZED_SCANS.has(`${name}_${size}`)) {
+        image = await loadImage(`${BASE}${name}_${size}.webp`);
+        baked = Boolean(image);
+      }
+      if (!image) image = await loadImage(`${BASE}${name}.webp`);
+      if (!image) return null;
+      const texture = new THREE.Texture(baked ? image : downscale(image, size));
+      texture.colorSpace = name.endsWith('_c') ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.anisotropy = 4;
+      texture.flipY = flipY;
+      texture.needsUpdate = true;
+      texture.userData.scanName = name;
+      return texture;
+    })());
   }
   return loaded.get(key);
 }
@@ -108,7 +131,7 @@ export function scanUniform(name, options = {}) {
 export function loadScanRocks() {
   if (rocksPromise) return rocksPromise;
   if (!globalThis.document) return Promise.resolve(null);
-  rocksPromise = new GLTFLoader().loadAsync(BASE + 'rocks.glb').then(function indexRocks(gltf) {
+  rocksPromise = loadGLTF(BASE + 'rocks.glb').then(function indexRocks(gltf) {
     const levels = new Map();
     const inner = new Map();
     gltf.scene.traverse(function collect(node) {
@@ -133,7 +156,7 @@ export function rockLod(detail) {
 
 /** Adds the rock atlas (colour and normal, glTF UVs) to a standard material once it has loaded. */
 export function applyRockAtlas(material, detail = 'medium') {
-  const size = detail === 'low' ? 512 : 0;
+  const size = detail === 'high' ? 0 : 512;
   material.map = scanTexture('rocks_c', {flipY: false, size}, function assignMap(texture) {
     material.map = texture;
   });
@@ -182,10 +205,10 @@ export function upgradeRockMesh(mesh, makeGeometry, detail) {
 /**
  * Rock armour (scour protection, quay toe): every instance is scaled to stay inside its capsule from the unit
  * sphere, so the scan (all vertices inside the unit sphere) can replace the procedural rock as is. Medium and high
- * use 96 triangles a rock (a scour apron has about a thousand); low keeps the procedural 8-face rocks.
+ * use 96 triangles per scanned rock. Low detail and medium quay toes keep the procedural 8-face rocks.
  */
 export function upgradeArmourRocks(mesh, kind, detail) {
-  if (detail === 'low') return Promise.resolve(false);
+  if (detail === 'low' || (detail === 'medium' && kind === 'toe_rock')) return Promise.resolve(false);
   const rock = ARMOUR_ROCKS[kind] || 'boulder_01';
   return upgradeRockMesh(mesh, (rocks) => rocks.geometry(rock, 2), detail);
 }

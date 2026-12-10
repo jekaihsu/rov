@@ -1,0 +1,9 @@
+{
+  "label": "天气",
+  "sunny": "晴天上午",
+  "overcast": "阴天",
+  "dusk": "黄昏",
+  "night": "夜间",
+  "rough": "浪大",
+  "rain": "雨天"
+}

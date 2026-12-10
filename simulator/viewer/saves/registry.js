@@ -3,6 +3,7 @@
 // pass them here; this module is the inventory the docs and soak tests refer to.
 
 import { createRecordStore, createScalarStore } from './store.js';
+import { RADIO_DEFAULTS } from '../audio/radio_fx.js';
 
 function isObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -26,6 +27,8 @@ function clamp(value, low, high) {
 const ONBOARDING_STEPS = ['unlock', 'move', 'depth', 'light', 'photo', 'objectives', 'pause'];
 const ONBOARDING_MOVES = ['surge', 'yaw', 'heave'];
 const ONBOARDING_TIPS = ['tether', 'dvl', 'visibility'];
+const AUDIO_FLAGS = new Set(['mute', 'radioClicks']);
+const RADIO_SCENES = ['underwater', 'deck', 'dry', 'custom'];
 const AUDIO_DEFAULTS = {
   master: 0.65,
   vehicle: 0.7,
@@ -35,6 +38,7 @@ const AUDIO_DEFAULTS = {
   music: 0.5,
   voice: 0.8,
   mute: false,
+  ...RADIO_DEFAULTS,
 };
 const DISPLAY_DEFAULTS = {
   language: 'zh-Hant',
@@ -174,8 +178,12 @@ export const audioStore = createRecordStore({
     if (!isObject(record)) return null;
     const value = { ...AUDIO_DEFAULTS };
     for (const key of Object.keys(AUDIO_DEFAULTS)) {
-      if (key === 'mute') {
-        if (typeof record.mute === 'boolean') value.mute = record.mute;
+      if (AUDIO_FLAGS.has(key)) {
+        if (typeof record[key] === 'boolean') value[key] = record[key];
+        continue;
+      }
+      if (key === 'radioScene') {
+        if (RADIO_SCENES.includes(record.radioScene)) value.radioScene = record.radioScene;
         continue;
       }
       if (typeof record[key] === 'number' && Number.isFinite(record[key])) {
@@ -276,6 +284,7 @@ export const qualityLearnedStore = createRecordStore({
       renderer: record.renderer.slice(0, 200),
       ratio: clamp(record.ratio, 0.3, 2),
       effectsSuppressed: !!record.effectsSuppressed,
+      ...(Number.isFinite(record.slowFps) && {slowFps: record.slowFps}),
     };
   },
 });

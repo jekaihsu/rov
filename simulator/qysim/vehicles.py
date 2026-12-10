@@ -58,10 +58,13 @@ X1_PARAMETERS = {'mass': {'value': 30.0, 'level': 'official', 'source': 'real-ro
  'net_buoyancy': {'value': 2.943,
                   'level': 'estimated',
                   'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
- 'gm': {'value': 0.03, 'level': 'estimated', 'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
- 'added_mass': {'value': (15.0, 25.0, 30.0),
+ 'gm': {'value': 0.12, 'level': 'estimated',
+        'source': '暫定：縱向槳在重心下 68 mm，全速來流使抵消俯仰的向量槳不平衡，殘矩約 1 N·m；'
+                  '0.12 m 讓 4.5 kn 配平俯仰小於 3°。待濕重與回復力矩實測'},
+ 'added_mass': {'value': (15.0, 15.0, 15.0),
                 'level': 'estimated',
-                'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
+                'source': '暫定三軸同值。先前 (15, 25, 30) 的勢流 Munk 力矩在 4.5 kn 約 80 N·m/rad，'
+                          '大於暫定復原力矩，開迴路俯仰發散並卷入偏航；開架分離流未支持該細長體各向異性。待脈衝實測'},
  'inertia': {'value': (1.1, 1.6, 1.8),
              'level': 'estimated',
              'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
@@ -79,9 +82,9 @@ X1_PARAMETERS = {'mass': {'value': 30.0, 'level': 'official', 'source': 'real-ro
  'quadratic_drag': {'value': None,
                     'level': 'estimated',
                     'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
- 'reverse_ratio': {'value': 0.9,
+ 'reverse_ratio': {'value': 1.0,
                    'level': 'estimated',
-                   'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
+                   'source': '暫定中性值，不宣稱正反推不對稱；待 x1-measurement-checklist.md 正反推實測'},
  'thrust_asymmetry': {'value': True,
                       'level': 'estimated',
                       'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
@@ -248,6 +251,36 @@ X1_HYDRO_SOURCES = {
 
 X1_THRUSTERS = X1_PARAMETERS["thrusters"]["value"]
 
+# Trim inputs. Every value is provisional: none is an X1 measurement. The published vehicle
+# (mass, net_buoyancy, gm) is the seawater baseline with the camera and lamps already inside it.
+# Optional tools, foam and lead are added on top of that baseline. See trim.py.
+_TRIM = '暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項'
+X1_TRIM_PARAMETERS = {
+ 'rho_ref': {'value': 1025.0, 'level': 'estimated',
+             'source': '暫定。既有模型 RHO（physics.py）；表層海水常用 1025 kg/m³。net_buoyancy 定義在此密度'},
+ 'rho_fresh': {'value': 997.0, 'level': 'estimated',
+               'source': '暫定。sensors.WATER_DENSITY 淡水；純水約 25°C 為 997 kg/m³。非現場水樣'},
+ 'foam_density': {'value': 200.0, 'level': 'estimated',
+                  'source': _TRIM + '。閉孔浮力塊遠輕於水，取 200 kg/m³ 作量級'},
+ 'lead_density': {'value': 11340.0, 'level': 'estimated',
+                  'source': '鉛的標準密度。配重塊體積很小，只修正浮心；不是 X1 配重的實測'},
+ 'foam_pos': {'value': (0.0, 0.0, -0.16), 'level': 'estimated',
+              'source': _TRIM + '。車頂中線，FRD 公尺，相對基準重心'},
+ 'lead_pos': {'value': (-0.12, 0.0, 0.14), 'level': 'estimated',
+              'source': _TRIM + '。龍骨、略偏後；左右由求解放到重的另一側'},
+ 'gripper_mass': {'value': 0.8, 'level': 'estimated', 'source': _TRIM + '。小型夾爪量級，約 1 kg 以內'},
+ 'gripper_volume': {'value': 0.00012, 'level': 'estimated', 'source': _TRIM + '。金屬夾爪排水量遠小於質量'},
+ 'gripper_pos': {'value': X1_PARAMETERS['arm_mount_body']['value'], 'level': 'estimated',
+                 'source': '暫定。與 arm_mount_body 相同，Blender 重建，非實測'},
+ 'camera_mass': {'value': 0.45, 'level': 'estimated', 'source': _TRIM + '。加裝相機，不含已在基準質量裡的機上相機'},
+ 'camera_volume': {'value': 0.00018, 'level': 'estimated', 'source': _TRIM + '。加裝相機排水量假設'},
+ 'camera_pos': {'value': X1_PARAMETERS['camera_body']['value'], 'level': 'estimated',
+                'source': '暫定。與 camera_body 相同，Blender 重建，非實測'},
+ 'lamp_mass': {'value': 0.35, 'level': 'estimated', 'source': _TRIM + '。加裝燈，不含已在基準質量裡的兩盞燈'},
+ 'lamp_volume': {'value': 0.00008, 'level': 'estimated', 'source': _TRIM + '。加裝燈排水量假設'},
+ 'lamp_pos': {'value': X1_PARAMETERS['lamp_body']['value'][1], 'level': 'estimated',
+              'source': '暫定。與 lamp_body 右舷燈相同，Blender 重建，非實測'}}
+
 def vectored(length, width):
     return tuple((f"T{i+1} HORIZONTAL", (x*length, y*width, 0.),
                   (.70710678, -x*y*.70710678, 0.))
@@ -310,7 +343,7 @@ VEHICLE_DEFINITIONS = {
         ((-.17, 0., 0.), (.17, 0., 0.)), .24,
         (-.20, 0., -.15), (.245, 0., -.015), ((.24, -.18, -.09), (.24, .18, -.09)), (.18, 0., .15)),
     "falcon": VehicleDefinition("falcon", "Falcon", "models/falcon.glb",
-        dict(mass=60., reverse_ratio=.9, net_buoyancy=5., gm=.095, added_mass=(30., 45., 55.),
+        dict(mass=60., net_buoyancy=5., gm=.095, added_mass=(30., 45., 55.),
              inertia=(4., 7., 8.), thruster_max=110., motor_tau=shaft_time_constant(.18),
              vmax=(1.5, 1., .6), wmax=(.5, .5, .8), linear_drag=(18., 28., 35., 3., 4., 4.)),
         tuple((f"T{i+1} HORIZONTAL", (x*.29, y*.16, .075), (.86, -x*y*.51, 0.))
@@ -349,3 +382,8 @@ BENCHMARK_HEAVY = replace(
     thrusters=tuple((name, pos, tuple(c * (-1 if i % 2 else 1) for c in axis))
                     for i, (name, pos, axis) in enumerate(_heavy.thrusters)),
 )
+
+from .evidence import validate_catalog
+
+validate_catalog('X1_PARAMETERS', X1_PARAMETERS)
+validate_catalog('X1_TETHER_PARAMETERS', X1_TETHER_PARAMETERS)

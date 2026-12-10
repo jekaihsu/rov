@@ -12,15 +12,18 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CHECKS = (
     'browser_smoke',
     'browser_menu_smoke',
+    'browser_main_menu_r8',
     'browser_rebind_smoke',
     'browser_menu_gamepad_smoke',
     'browser_feedback_smoke',
     'browser_feel_smoke',
     'browser_gamepad_matrix_smoke',
+    'browser_controllers_smoke',
     # Four PlayStation profiles (standard and raw, DualSense and DualShock 4), each from title to dive and back.
     'browser_playstation_smoke',
     'browser_slow_render_smoke',
     'browser_connection_smoke',
+    'browser_robustness_smoke',
     'browser_hud_smoke',
     'browser_overlay_smoke',
     'browser_camera_smoke',
@@ -29,6 +32,7 @@ DEFAULT_CHECKS = (
     'browser_pilot_guide_smoke',
     'browser_collection_storage',
     'browser_audio_smoke',
+    'browser_voice_smoke',
     'browser_audio_review_smoke',
     'browser_music_smoke',
     'browser_debrief_smoke',
@@ -38,6 +42,7 @@ DEFAULT_CHECKS = (
     'browser_paint_smoke',
     'browser_campaign_smoke',
     'browser_training_smoke',
+    'browser_mission_editor_smoke',
     'browser_results_smoke',
     'browser_objective_card_smoke',
     # S1 small-fix: Esc opens pause on the deck checklist; first-dive guide is not duplicated.
@@ -46,8 +51,12 @@ DEFAULT_CHECKS = (
     'browser_onboarding_smoke',
     # Fresh profile: the title's 開始 plays the new-game cold open, flown by keyboard and by pad, into the prologue.
     'browser_cold_open_smoke',
+    'browser_cinematic_smoke',
     'browser_prologue_smoke',
     'browser_career_smoke',
+    'browser_chapter2_smoke',
+    # Chapter 1 C1-1…C1-4 documentary beats + physics turns (parameterized --mission).
+    'browser_chapter1_smoke',
     'observation_smoke',
     # Starts its own server with a private instructor code so it can inject link faults.
     'browser_link_smoke',
@@ -59,6 +68,7 @@ DEFAULT_CHECKS = (
 SCRIPT_TIMEOUTS = {
     'browser_playstation_smoke': 3600,
     'browser_cold_open_smoke': 5400,
+    'browser_chapter1_smoke': 3600,
     'browser_training_smoke': 3600,
     # Full career walk with per-beat JPEG captures; quick mode is far shorter.
     'playtest_audit': 2400,
@@ -77,9 +87,11 @@ BROWSER_PATHS = {
     # Identity marks decorate the launch menu; the chapter title card runs when a campaign chapter starts.
     'simulator/viewer/brand/': ('browser_brand_smoke', 'browser_menu_smoke', 'browser_menu_gamepad_smoke',
                                 'browser_campaign_smoke'),
+    'simulator/viewer/mission-editor/': ('browser_mission_editor_smoke',),
     'simulator/viewer/training/': ('browser_training_smoke', 'browser_menu_smoke', 'browser_campaign_smoke'),
     'simulator/viewer/feedback/': ('browser_feedback_smoke', 'browser_menu_smoke', 'browser_hud_smoke',
                                    'browser_menu_gamepad_smoke'),
+    'simulator/viewer/career/': ('browser_career_smoke', 'browser_chapter2_smoke', 'browser_results_smoke'),
 }
 
 
@@ -146,5 +158,7 @@ def unit_checks(tier, paths=None):
     changed = {changed_test_module(p) for p in paths} - {None}
     product = [p for p in paths if not inert_for_python(p) and changed_test_module(p) is None]
     selected = set(names) if product else set()
+    if tier == "full" and any(p.startswith("docs/sdk/") for p in paths):
+        selected.update(("test_sdk_field_examples", "test_sdk_sandbox_examples"))
     selected.update(name for name in changed if name in all_names)
     return [n for n in all_names if n in selected]

@@ -7,6 +7,7 @@ import time
 import numpy as np
 
 from .engine import Simulator, vehicle_world_source
+from .link_loss import LINK_LOSS_S
 from .physics import q_conj, q_rot
 from .state_wire import compact_state
 
@@ -27,7 +28,7 @@ class Player:
 
 class Room:
     capacity = 3
-    input_timeout = 0.6
+    input_timeout = LINK_LOSS_S
     reconnect_grace = 30.0
 
     def __init__(self, sim: Simulator, room_id="training"):
@@ -169,21 +170,29 @@ class Room:
             if p.connected and now - p.last_input > self.input_timeout and p.vehicle_id != usb_vehicle:
                 self.lock(self.vehicles[p.vehicle_id])
 
-    def reset(self, key=None, seed=None):
+    def reset(self, key=None, seed=None, *, instructor=None):
         self.instructor.finish()
         if self.campaign.status != "idle":
             self.campaign.status = "interrupted"
         self._snapshot = None
         base = self.primary
+        # A plain reset keeps the weather chosen for this site (set_weather); a new scenario brings its own.
+        kept = base.scenario.weather if key is None else None
         for sim in self.vehicles.values():
             sim.operations.release()
-        base.load_scenario(key or base.scenario.key, base.scenario.seed if seed is None else seed)
+        base.load_scenario(key or base.scenario.key, base.scenario.seed if seed is None else seed, instructor=instructor)
+        if kept is not None:
+            base.scenario.weather = dict(kept)
         for vid, sim in self.vehicles.items():
             if sim is not base:
                 sim.load_scenario(base.scenario.key, base.scenario.seed, shared_world=base.world)
                 self._spawn(sim, int(vid[1:]) - 1)
         self.rng = np.random.default_rng(base.scenario.seed)
         self.tick = 0
+
+    def set_weather(self, weather: dict) -> None:
+        """Presentation weather for the loaded site (validated by qysim.weather.parse_weather)."""
+        self.primary.scenario.weather = dict(weather) if weather else None
 
     def step(self, dt):
         base = self.primary
@@ -194,6 +203,7 @@ class Room:
         world = base.world
         self.instructor.update(dt)
         world.current.step_gust(dt, self.rng)
+        self._bundle_currents()
         self._vehicle_contacts()
         for sim in self.vehicles.values():
             sim.step(dt, update_world=False)
@@ -203,6 +213,33 @@ class Room:
         self.tick += 1
         if self.tick % 10 == 0:
             self.campaign.update(dt * 10)
+
+    def _bundle_currents(self):
+        """One flow sample for every tether, hull, loose object and school this tick.
+
+        The tether sample uses the nodes as they stand. If ``Tether.step`` then seats a jumped
+        gland, it drops this block and samples the moved nodes itself.
+        """
+        world = self.primary.world
+        bundle = getattr(world, "bundle_currents", None)
+        if bundle is None:
+            return
+        arrays = []
+        for sim in self.vehicles.values():
+            tether = getattr(sim, "tether", None)
+            query = getattr(sim, "flow_query_points", None)
+            if tether is None or not callable(query):
+                continue
+            arrays.append(tether.x)
+            arrays.append(query())
+        for ob in getattr(world, "work_objects", {}).values():
+            if ob["held_by"] is not None or ob.get("anchored"):
+                continue
+            arrays.append(ob["pos"])
+        for school in getattr(world, "fish_schools", []):
+            arrays.append(school["pos"])
+        if arrays:
+            bundle(arrays)
 
     def _vehicle_contacts(self):
         sims = list(self.vehicles.values())

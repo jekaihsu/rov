@@ -4,6 +4,9 @@ websockets>=12
 # optional: synthetic camera frames / photo download in the mock SDK
 opencv-python>=4.8
 
+# Texture sizes in tools/asset_budget.py and tests/test_asset_budget.py (Pillow, MIT-CMU licence)
+Pillow>=10
+
 # Campaign script schema validation (MIT)
 jsonschema>=4.18
 

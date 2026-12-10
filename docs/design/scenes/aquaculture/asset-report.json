@@ -7,26 +7,26 @@
   },
   "tiers": {
     "low": {
-      "structureTriangles": 74128,
+      "structureTriangles": 65712,
       "fishTriangles": 7954,
       "fishDrawn": 96,
-      "totalTriangles": 82082,
+      "totalTriangles": 73666,
       "structureDrawCalls": 6,
       "fishDrawCalls": 20
     },
     "medium": {
-      "structureTriangles": 74128,
+      "structureTriangles": 65712,
       "fishTriangles": 65808,
       "fishDrawn": 768,
-      "totalTriangles": 139936,
+      "totalTriangles": 131520,
       "structureDrawCalls": 6,
       "fishDrawCalls": 28
     },
     "high": {
-      "structureTriangles": 74128,
+      "structureTriangles": 74288,
       "fishTriangles": 101256,
       "fishDrawn": 960,
-      "totalTriangles": 175384,
+      "totalTriangles": 175544,
       "structureDrawCalls": 6,
       "fishDrawCalls": 28
     }

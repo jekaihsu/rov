@@ -14,7 +14,7 @@ import { updateReflections, disposeReflections } from './reflections.js';
 import { updateWaterSurface, disposeWaterSurface } from './surface.js';
 import { updateSuspension, hideSuspension } from './suspension.js';
 import { updateWaterOptics, createWaterBackground, horizontalWaterColour, hideLegacyBeams } from './water_optics.js';
-import { AutoExposurePass } from './exposure.js';
+import { AutoExposurePass, EXPOSURE } from './exposure.js';
 import { DAYLIGHT_GRADE } from './daylight.js';
 import { CameraOutputPass, CAMERA_LOOK_FOLD } from './camera_output.js';
 import { beautifyEnabled, BEAUTIFY_ID } from './beautify.js';
@@ -22,6 +22,49 @@ import { getFidelity } from '../fidelity.js';
 import { legacyWaterLook } from '../underwater_lighting.js';
 import { renderQualityState } from '../render_quality.js';
 
+// The unlit camera keeps some of the scene's change in brightness (partial AE)
+// with a finite low-light gain ceiling (twice the lamp setting).
+const ambientMetering = {
+  ...EXPOSURE,
+  compensation: 0.82,
+  reference: EXPOSURE.reference / 2,
+  maximum: EXPOSURE.maximum * 2,
+  balance: 1
+};
+// Below the shelf thermocline the gain ceiling comes down so deep water is not lifted back to a bright
+// blue. Shallow scenes (under 16 m) keep the ceiling above.
+const DEEP_METER_START = 16;
+const DEEP_METER_END = 22;
+const frameMetering = {...ambientMetering};
+// Lamps on in water that scenario weather has made dark (dusk, night; fx/weather.js): the camera exposes for the
+// lamp-lit foreground and stops lifting the black water, whose only light is the lamps' own veil, towards grey.
+// The gain ceiling falls from the lamp setting to NIGHT_LAMP_CEILING with the darkness. Assumption, like every
+// metering number (fx/README.md); worlds without weather never use it.
+const NIGHT_LAMP_CEILING = 120;
+const lampMetering = {...EXPOSURE, balance: 1};
+
+function lampMeterFor(scene) {
+  const weather = scene.userData.weatherUnderwater;
+  if (!weather) return null;
+  const dark = Math.min(1, Math.max(0, 1 - weather.total[1] / 0.15));
+  if (dark <= 0) return null;
+  lampMetering.maximum = EXPOSURE.maximum * Math.pow(NIGHT_LAMP_CEILING / EXPOSURE.maximum, dark);
+  return lampMetering;
+}
+
+function meterBlend(edge0, edge1, value) {
+  const span = edge1 - edge0;
+  const t = Math.min(1, Math.max(0, span === 0 ? 0 : (value - edge0) / span));
+  return t * t * (3 - 2 * t);
+}
+
+function ambientMeterFor(camera) {
+  const depth = Math.max(0, -camera.position.y);
+  const mix = meterBlend(DEEP_METER_START, DEEP_METER_END, depth);
+  const deepCap = EXPOSURE.maximum * 1.65;
+  frameMetering.maximum = ambientMetering.maximum * (1 - mix) + deepCap * mix;
+  return frameMetering;
+}
 const pipelines = new WeakMap();
 const drawingSize = new THREE.Vector2();
 
@@ -68,19 +111,22 @@ function renderOptics(state, original, scene, camera) {
   if (state.background.parent !== scene) scene.add(state.background);
   state.background.visible = camera.position.y < 0;
   state.scenes.add(scene);
-  const { water } = updateWaterOptics(scene, { beauty, camera });
+  const { water, lamps } = updateWaterOptics(scene, { beauty, camera });
   const fog = scene.fog?.color;
   if (fog) {
     state.fogColour.copy(fog);
     horizontalWaterColour(Math.max(0, -camera.position.y), water, fog);
+    if (scene.userData.weatherLight) fog.multiply(scene.userData.weatherLight);
   }
   updateReflections(scene, renderQualityState(renderer)?.mode);
   updateWaterSurface(state.surface, camera, scene, false, beauty);
   updateSuspension(scene, camera, renderQualityState(renderer));
   if (!state.composer) buildComposer(state, renderer, scene, camera);
   // Above water the daylight camera model (fx/daylight.js) replaces the underwater metering.
-  state.exposurePass.metering = camera.position.y > 0 ? scene.userData.daylightMetering ?? null : null;
-  state.gradePass.enabled = !!state.exposurePass.metering;
+  const daylight = camera.position.y > 0 ? scene.userData.daylightMetering : null;
+  const underwater = lamps.length ? lampMeterFor(scene) : ambientMeterFor(camera);
+  state.exposurePass.metering = camera.position.y > 0 ? daylight : underwater;
+  state.gradePass.enabled = !!daylight;
   resizeComposer(state, renderer);
   state.renderPass.scene = scene;
   state.renderPass.camera = camera;
@@ -93,6 +139,15 @@ function renderOptics(state, original, scene, camera) {
   const exposure = renderer.toneMappingExposure;
   renderer.toneMappingExposure = 1;
   const restoreBeams = hideLegacyBeams(scene);
+  // Skip underwater rock batches only when even the clearest band transmits less
+  // than one part in 65536. Restore before picking, observation or another view.
+  const cutoff = Math.log(65536) / Math.min(...water.c);
+  for (const {mesh, bounds} of scene.userData.armourRocks || []) {
+    if (mesh.visible && camera.position.y < 0 && bounds.max.y < 0 && bounds.distanceToPoint(camera.position) > cutoff) {
+      mesh.visible = false;
+      state.hiddenRocks.push(mesh);
+    }
+  }
   state.busy = true;
   // A folded camera pass keeps its place in the pass list but is drawn by the output pass this frame.
   if (folded) look.enabled = false;
@@ -102,6 +157,8 @@ function renderOptics(state, original, scene, camera) {
     if (folded) look.enabled = true;
     state.busy = false;
     restoreBeams();
+    for (const mesh of state.hiddenRocks) mesh.visible = true;
+    state.hiddenRocks.length = 0;
     renderer.toneMappingExposure = exposure;
     if (fog) fog.copy(state.fogColour);
   }
@@ -114,6 +171,7 @@ export function installUnderwaterPipeline(renderer, { surface = null } = {}) {
   if (isLowMode(renderer)) return null;
   const original = renderer.render.bind(renderer);
   const state = {
+    hiddenRocks: [],
     renderer, surface, scenes: new Set(), composer: null, busy: false, cameraPass: null, width: 0, height: 0,
     background: createWaterBackground(), optics: false, fogColour: new THREE.Color(),
     get enhancements() {

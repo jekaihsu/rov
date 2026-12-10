@@ -1,0 +1,272 @@
+{
+  "basis": "main f0d99c70 (PA #153 merged), regenerated 2026-12-10 on merge 1b2e1e96. Simulation regression only.",
+  "curve_peak_fraction": 0.05,
+  "curve_abs_floor": 1e-08,
+  "statistics_only_columns": {
+    "coupled_stability": [
+      "hull_kinetic_J",
+      "gland_N"
+    ]
+  },
+  "rationale": {
+    "scalar": "5% of the reference result flags changes in manoeuvre response. Rise and settling allow at least one 100 Hz sample. Bands are written by regenerate.py with the rules in its docstring.",
+    "curve": "5% of each channel peak catches transient shape changes even with unchanged endpoints. Absolute numerical floor protects near-zero channels.",
+    "overshoot_pct": "Allow 0.5 percentage points for near-monotonic responses.",
+    "final_error": "Small numerical residuals allow 1 mm or 0.001 radians.",
+    "stability": "Unforced neutral surge can only lose kinetic energy. Allow roundoff of 1e-10 joule per tick and at most 1e-8 initial energy after 600 seconds.",
+    "timing": "Requested 2 ms budget applied to warmed mean thread CPU per full open_water step. Wall and CPU tails reported separately.",
+    "surge_coast": "Surge is the first 4 s of full thrust. Coast is the following 2 s. The window dates from before PA (#153), when yaw ran away after about 7 s; it is kept so the metrics stay comparable. Half-width is 5 percent of the reference value, or one 100 Hz sample for times when that is wider. On the PA references, OpenBLAS at 1 and 4 threads gave bit-identical traces; netlib reference BLAS and the OpenBLAS Prescott kernel differed by at most 4e-4 relative (coupled_stability peak_J), far inside 5 percent, so the percent band is the cross-CPU allowance.",
+    "full_speed": "Sixty seconds at full surge. pitch_amp_deg is the maximum absolute pitch and must stay below 3 degrees. yaw_rate is the maximum absolute yaw rate and must stay below 0.02 rad/s. These are spec limits, not bands from a run; PA (#153) brought main inside them, so the case is an ordinary test with a curve baseline. Do not widen these limits.",
+    "statistics_only": "Measured with cross_kernel.py over OpenBLAS Prescott (Katmai kernel), Nehalem, Sandybridge, Haswell and SkylakeX at 1 and 4 threads and netlib reference BLAS, full 100 Hz traces against the default kernel: coupled_stability gland_N moved up to 23x and hull_kinetic_J up to 0.19x of their pointwise curve tolerance (the tether-and-hold loop amplifies floating-point order after about 8 s), above the 0.1 stable fraction. Both are compared through peak, mean, RMS (tension) and time of peak instead; those statistics moved at most 3.9e-4 relative, more than 100x inside the 5 percent bands. Every other curve column stayed under 0.009x of its tolerance and remains pointwise. A +10 percent tether normal drag still fails the case (peak_N -10 percent)."
+  },
+  "cases": {
+    "surge": {
+      "speed_4s": [
+        2.198844295,
+        2.43030159
+      ],
+      "t90_s": [
+        0.608,
+        0.672
+      ]
+    },
+    "coast": {
+      "decel_2s": [
+        0.940132681,
+        1.039094016
+      ],
+      "speed_1s": [
+        0.600170336,
+        0.663346161
+      ],
+      "distance_2s": [
+        1.536476917,
+        1.698211329
+      ]
+    },
+    "sway": {
+      "steady": [
+        1.221186548,
+        1.3497325
+      ],
+      "rise63_s": [
+        0.2185,
+        0.2415
+      ]
+    },
+    "heave": {
+      "steady": [
+        0.731305142,
+        0.80828463
+      ],
+      "rise63_s": [
+        0.13,
+        0.15
+      ]
+    },
+    "yaw": {
+      "steady": [
+        1.47085065,
+        1.625677034
+      ],
+      "rise63_s": [
+        0.09,
+        0.11
+      ]
+    },
+    "turn": {
+      "pivot_rad_s": [
+        0.544999212,
+        0.60236755
+      ],
+      "underway_radius_m": [
+        2.692781003,
+        2.976231634
+      ]
+    },
+    "depth": {
+      "overshoot_pct": [
+        -0.5,
+        0.5
+      ],
+      "settling_s": [
+        3.61,
+        3.99
+      ],
+      "final_error": [
+        0.003444014,
+        0.005444014
+      ]
+    },
+    "heading": {
+      "overshoot_pct": [
+        -0.5,
+        0.5
+      ],
+      "settling_s": [
+        1.2825,
+        1.4175
+      ],
+      "final_error": [
+        -0.001,
+        0.001
+      ]
+    },
+    "station": {
+      "peak_m": [
+        0.063750136,
+        0.070460677
+      ],
+      "rms_m": [
+        0.028654932,
+        0.031671241
+      ],
+      "final_m": [
+        0.001374059,
+        0.001518697
+      ]
+    },
+    "bollard": {
+      "steady_N": [
+        273.952100555,
+        302.789163771
+      ]
+    },
+    "cable_6m_0.25ms": {
+      "peak_N": [
+        1.37607337,
+        1.520923199
+      ],
+      "mean_N": [
+        0.790999433,
+        0.874262531
+      ],
+      "drift_m": [
+        2.095193862,
+        2.315740584
+      ]
+    },
+    "cable_6m_0.5ms": {
+      "peak_N": [
+        18.140078941,
+        20.049560935
+      ],
+      "mean_N": [
+        4.825511897,
+        5.333460518
+      ],
+      "drift_m": [
+        4.39307058,
+        4.855499062
+      ]
+    },
+    "cable_10m_0.25ms": {
+      "peak_N": [
+        0.777267582,
+        0.859085222
+      ],
+      "mean_N": [
+        0.685239485,
+        0.757369957
+      ],
+      "drift_m": [
+        2.063986608,
+        2.281248356
+      ]
+    },
+    "cable_10m_0.5ms": {
+      "peak_N": [
+        2.95904969,
+        3.270528605
+      ],
+      "mean_N": [
+        1.625586972,
+        1.79670139
+      ],
+      "drift_m": [
+        4.425648404,
+        4.89150613
+      ]
+    },
+    "pile_0.6ms": {
+      "rebound_m_s": [
+        0.313692141,
+        0.346712366
+      ],
+      "loss_fraction": [
+        0.539035917,
+        0.59577654
+      ]
+    },
+    "pile_1.2ms": {
+      "rebound_m_s": [
+        0.621964159,
+        0.68743407
+      ],
+      "loss_fraction": [
+        0.563322806,
+        0.622619944
+      ]
+    },
+    "stability": {
+      "max_gain_J": [
+        0,
+        1e-10
+      ],
+      "residual_fraction": [
+        0,
+        1e-08
+      ],
+      "distance_m": [
+        2.12985565,
+        2.354050982
+      ]
+    },
+    "timing": {
+      "mean_cpu_ms": [
+        0,
+        2
+      ]
+    },
+    "full_speed": {
+      "pitch_amp_deg": [
+        0,
+        3
+      ],
+      "yaw_rate": [
+        0,
+        0.02
+      ]
+    },
+    "coupled_stability": {
+      "peak_J": [
+        0.130672586,
+        0.144427595
+      ],
+      "max_excursion_m": [
+        0.573990864,
+        0.634410955
+      ],
+      "peak_N": [
+        4.376145248,
+        4.836792117
+      ],
+      "mean_J": [
+        0.020177799,
+        0.022301778
+      ],
+      "mean_N": [
+        0.381260313,
+        0.421392978
+      ],
+      "rms_N": [
+        0.486565662,
+        0.5377831
+      ],
+      "peak_time_s": [
+        7.8755,
+        8.7045
+      ]
+    }
+  }
+}
