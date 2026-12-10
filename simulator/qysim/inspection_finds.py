@@ -47,8 +47,8 @@ def populate(world, scenario):
         for n, e in ((8, 2), (18, -8), (30, -4)):
             place("feed", (n, e, world.seabed_depth), .8)
         schools = placed_schools([dict(home=(-2, 2, 7), count=16)], np.random.default_rng(world.world_seed))
-        # Outside the western net wall, up and to the right of the spawn's first look at the netting.
+        # Outside the western net wall, between the launch pose (about 4.0, 4.1, 3.7 facing 029) and the netting.
         schools[0].update(id="wild-school-1", wild=True, species="aji",
-                          home=np.array([4.6, 2.4, 2.8]),
-                          pos=np.array([4.9, 2.3, 2.8]), phase=0.)
+                          home=np.array([5.3, 4.6, 3.2]),
+                          pos=np.array([5.4, 4.7, 3.2]), phase=0.)
         world.fish_schools.extend(schools)

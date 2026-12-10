@@ -95,17 +95,19 @@ const NET_FRAGMENT_MAP = `
   float penKnotPick = penHash(penKnot * 1.37 + 4.1);
   float penMusselOn = step(penKnotPick, penGrowth * penGrowth * (0.15 + 0.65 * musselMask));
   float penMusselSize = 0.09 + 0.06 * penHash(penKnot + 9.7);
-  // Two or three blue-black shells hang point-up from the knot (byssus at the twine), each a narrow teardrop.
+  // One or two blue-black shells hang point-up from the knot (byssus at the twine), each a narrow teardrop
+  // at its own random angle and size.
   float penShellDistance = 9.0;
-  for (int k = 0; k < 3; k++) {
-    float tilt = (float(k) - 1.0) * 0.55 + 0.3 * (penHash(penKnot + float(k) * 3.1) - 0.5);
+  for (int k = 0; k < 2; k++) {
+    float tilt = 1.4 * (penHash(penKnot + float(k) * 3.1) - 0.5) + (float(k) - 0.5) * 0.6;
     vec2 axis = vec2(sin(tilt), cos(tilt));
-    vec2 rel = penKnotMetric - axis * penMusselSize * 0.95;
+    float size = penMusselSize * (0.75 + 0.5 * penHash(penKnot + float(k) * 7.7));
+    vec2 rel = penKnotMetric - axis * size * 1.1;
     float along = dot(rel, axis);
     float across = dot(rel, vec2(axis.y, -axis.x));
-    float taper = 0.32 + 0.22 * clamp(along / penMusselSize + 0.5, 0.0, 1.0);
-    float shell = length(vec2(across / taper, along)) - penMusselSize;
-    penShellDistance = min(penShellDistance, k == 2 && penKnotPick > 0.5 ? 9.0 : shell);
+    float taper = 0.24 + 0.2 * clamp(along / size + 0.5, 0.0, 1.0);
+    float shell = length(vec2(across / taper, along)) - size;
+    penShellDistance = min(penShellDistance, k == 1 && penKnotPick > 0.6 * penGrowth ? 9.0 : shell);
   }
   float penShell = penMusselOn * (1.0 - smoothstep(0.0, aa.x, penShellDistance));
   // Filamentous weed hangs through the meshes in patches.
@@ -144,8 +146,9 @@ const NET_FRAGMENT_MAP = `
   vec3 penWeedTone = mix(vec3(0.12, 0.17, 0.06), vec3(0.2, 0.16, 0.07), penHash(vec2(penStrandId, 5.0)));
   penWeedTone *= 0.7 + 0.5 * penFibre;
   penTwine = mix(penTwine, penWeedTone, penWeed * penNear * (1.0 - max(strands.x, strands.y)));
-  vec3 penShellTone = mix(vec3(0.05, 0.06, 0.08), vec3(0.018, 0.02, 0.028),
-    smoothstep(-0.05, 0.0, penShellDistance));
+  // Blue-black valves with a thin brown periostracum edge that keeps neighbouring shells apart.
+  vec3 penShellTone = mix(vec3(0.045, 0.055, 0.075), vec3(0.16, 0.12, 0.07),
+    smoothstep(-0.018, -0.004, penShellDistance));
   penTwine = mix(penTwine, penShellTone, penShell * penNear);
   // Silt and feed fines settle on the bottom net: a low-contrast mud tone instead of bright cord.
   // Seen from above the bottom net faces the daylight, so its cord is kept dark and the silt film soft.

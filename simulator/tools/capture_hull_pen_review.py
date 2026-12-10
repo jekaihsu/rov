@@ -25,11 +25,11 @@ from qysim.engine import Simulator
 SHOTS = {
     'hull_inspection-spawn': ('hull_inspection', None, None, None, None),
     'hull_inspection-3m': ('hull_inspection', None, None, -6, 3.0),
-    'hull_inspection-1m': ('hull_inspection', None, None, -6, 1.0),
+    'hull_inspection-1m': ('hull_inspection', None, None, 0, 1.0),
     'hull_inspection-bilge-3m': ('hull_inspection', (49.0, 13.0, 6.9), 262, -8, 3.0),
     'aquaculture_pen-spawn': ('aquaculture_pen', None, None, None, None),
-    'aquaculture_pen-3m': ('aquaculture_pen', (3.0, 4.0, 3.0), 0, 0, 3.0),
-    'aquaculture_pen-1m': ('aquaculture_pen', (3.0, 4.0, 3.0), 0, 0, 1.0),
+    'aquaculture_pen-3m': ('aquaculture_pen', (3.0, -4.0, 3.0), 0, 0, 3.0),
+    'aquaculture_pen-1m': ('aquaculture_pen', (3.0, -4.0, 3.0), 0, 0, 1.0),
     # hole-0 opens at north 6.08 m: the ray would pass through it, so these two eyes are placed directly
     'aquaculture_pen-tear-3m': ('aquaculture_pen', (3.08, 1.17, 7.0), 0, 0, None),
     'aquaculture_pen-tear-2m': ('aquaculture_pen', (4.08, 1.17, 7.0), 0, 0, None),
