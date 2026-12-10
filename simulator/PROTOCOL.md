@@ -527,10 +527,10 @@ no echo and 0.3 for an echo inside the blind zone. `get_rov_data.dvl` adds optio
 (bool) and `lock` (status string), sets `position_valid` false while lock is lost, and reports per-beam
 slant ranges (0.0 for a beam without return). Pitch and roll come from the same attitude estimate as
 the quaternion. The rate loop and 50 Hz gyro share the yaw gyro bias. The depth controller damps on
-a filtered pressure-depth derivative. DVL-based waypoint control suspends horizontal guidance while
-lock is lost: it holds the segment's target depth and the held heading, does not advance waypoints, and a
-pilot stick input still cancels a station hold. USBL and UQPS continue to report offline. Video delay and compression artefacts use the
-existing camera and link settings (X1 暫定).
+a vertical rate fused from pressure depth and vertical acceleration. DVL-based waypoint control suspends
+horizontal guidance while lock is lost: it holds the segment's target depth and the held heading, does not
+advance waypoints, and a pilot stick input still cancels a station hold. USBL and UQPS continue to report
+offline. Video delay and compression artefacts use the existing camera and link settings (X1 暫定).
 
 Scenarios may name `water` (`salt` default, `fresh` for the pool) and `seabed_type`
 (`sand`, `mud`, `rock`, `pool`; default from the biome). The depth sensor's density setting defaults to

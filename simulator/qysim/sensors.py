@@ -99,7 +99,7 @@ class SensorConfig:
     # Provisional engineering assumptions; identify against temperature bath and manoeuvre logs.
     depth_reference_c: float = 26.0
     depth_temp_m_per_c: float = 0.0004
-    vertical_rate_tau_s: float = 0.15
+    vertical_fusion_tau_s: float = 0.5      # pressure + vertical accelerometer complementary filter
     tilt_tau_s: float = 0.7
     tilt_max_deg: float = 8.0
     dvl_max_tilt_deg: float = 45.0
@@ -437,6 +437,7 @@ class SensorSuite:
         self._last_yaw = yaw
         self.tilt_error = np.zeros(2)
         self.depth_sample_time = 0.0
+        self.depth_est = None
         self.yaw_est = wrap_pi(yaw - self.magnetic_deviation(s.pos)[0])
         self._dvl_good = 0
         self._dvl_last_valid = 0.0
@@ -531,11 +532,19 @@ class SensorSuite:
         f.q = self._estimated_q(tilted, q_to_euler(tilted)[2])
         if "depth_sensor" in self.faults:
             self.fault_depth_offset += 0.02 * self.faults["depth_sensor"] * dt
+        # Vertical rate: the vertical accelerometer propagates, each pressure sample corrects (critically
+        # damped complementary filter). A single quantisation step then nudges the rate instead of kicking it.
+        if self.depth_est is None:
+            self.depth_est = f.depth
+        self.depth_est += f.vz * dt + 0.5 * acc[2] * dt * dt
+        f.vz += acc[2] * dt
         if self._due("depth", dt, cfg.depth_rate_hz):
             sample = self._depth_reading(sim)
             elapsed = self.time - self.depth_sample_time
-            rate = (sample - f.depth) / elapsed
-            f.vz += -math.expm1(-elapsed / cfg.vertical_rate_tau_s) * (rate - f.vz)
+            omega = 1.0 / cfg.vertical_fusion_tau_s
+            residual = sample - self.depth_est
+            self.depth_est += min(1.0, 2.0 * omega * elapsed) * residual
+            f.vz += omega * omega * elapsed * residual
             self.depth_sample_time = self.time
             f.depth = sample
         if self._due("echo", dt, cfg.echo_rate_hz):
