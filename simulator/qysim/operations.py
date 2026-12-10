@@ -71,20 +71,24 @@ def step_objects(world, dt, t):
             if ob["held_by"] is None and not ob.get("anchored")]
     if not free:
         return
-    flows = world.current_at_many([ob["pos"] for ob in free], t)
+    flows = world.current_at_many(np.stack([ob["pos"] for ob in free]), t)
+    proposed = []
     for ob, current in zip(free, flows):
         pos, vel = ob["pos"], ob["vel"]
         relative = vel - current
         force = -3. * relative * np.linalg.norm(relative)
         force[2] += (ob["mass"] - ob["buoyancy_kg"]) * G
         vel += force / (ob["mass"] + 1.) * dt
-        proposed = pos + vel * dt
-        distance, normal, _ = world.sdf(proposed)
+        proposed.append(pos + vel * dt)
+    surfaces = world.sdf_pairs(np.stack(proposed))
+    for ob, point, surface in zip(free, proposed, surfaces):
+        vel = ob["vel"]
+        distance, normal = surface
         if distance < ob["radius"]:
-            proposed += normal * (ob["radius"] - distance)
+            point = point + normal * (ob["radius"] - distance)
             vel -= min(0., float(np.dot(vel, normal))) * normal
             vel *= math.exp(-8. * dt)
-        ob["pos"] = proposed
+        ob["pos"] = point
 
 
 class VehicleOperations:

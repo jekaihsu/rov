@@ -236,6 +236,31 @@ class DeckFlowTests(unittest.TestCase):
         self.act('water_confirm')
         self.assertTrue(self.p.can_unlock)
 
+    def test_hands_on_subset_leaves_the_rest_to_the_crew(self):
+        """Optional checks list (directed dives): only the listed checks are done by hand, the crew reports the rest."""
+        self.act('begin', flow='deck', checks=['walkaround'])
+        self.assertEqual(self.p.state()['order'], ['walkaround'])
+        self.assertFalse(self.p.powered)
+        self.walk()
+        self.act('check', key='walkaround')
+        self.assertEqual(self.p.phase, 'launch')
+        self.assertTrue(self.p.powered)
+        reported = [e['key'] for e in self.p.events if e['action'] == 'crew']
+        for key in DECK_CHECKS[1:]:
+            self.assertIn(key, reported)
+        self.dive()
+
+    def test_hands_on_subset_with_trim_and_invalid_lists(self):
+        self.act('begin', flow='deck', trim=True, checks=['trim', 'walkaround'])
+        self.assertEqual(self.p.state()['order'], ['walkaround', 'trim'])
+        before = self.sim.vehicle.s.pos.copy()
+        other = Simulator('open_water', seed=1).procedure
+        for bad in ([], ['gremlin'], ['trim'], [3]):
+            with self.assertRaises(ValueError):
+                other.action(dict(action='begin', flow='deck', checks=bad))
+            self.assertFalse(other.active)
+        self.assertEqual(list(before), list(self.sim.vehicle.s.pos))
+
     def test_quick_and_sdk_sessions_never_plant(self):
         # Quick launch and SDK sessions never send begin: no procedure, no defect, no gate.
         self.assertFalse(self.p.active)

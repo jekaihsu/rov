@@ -1,0 +1,9 @@
+{
+  "label": "Weather",
+  "sunny": "Sunny morning",
+  "overcast": "Overcast",
+  "dusk": "Dusk",
+  "night": "Night",
+  "rough": "Rough sea",
+  "rain": "Rain"
+}

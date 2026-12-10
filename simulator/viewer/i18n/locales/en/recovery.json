@@ -1,0 +1,12 @@
+{
+  "safe": "Safe mode · low quality, effects off",
+  "graphics": "Graphics unavailable. Update the graphics driver, then retry.",
+  "context": "The display connection was lost.",
+  "frontend": "Loading failed. Retry to reload the game files.",
+  "retry": "Retry",
+  "menu": "Main menu",
+  "logs": "Open log folder",
+  "copy": "Copy error summary",
+  "dismiss": "Dismiss",
+  "blocked": "Hardware graphics acceleration is unavailable."
+}

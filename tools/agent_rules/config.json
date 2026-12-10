@@ -1,0 +1,87 @@
+{
+ "style_exclude": [
+  "simulator/viewer/vendor/",
+  "node_modules/",
+  "simulator/desktop/node_modules/",
+  "docs/showcase/"
+ ],
+ "app_js_net_added_max": 40,
+ "app_js_whitespace_only_max": 5,
+ "asset_prefixes": [
+  "simulator/viewer/models/",
+  "simulator/viewer/audio/"
+ ],
+ "asset_suffixes": [
+  ".glb",
+  ".gltf",
+  ".bin",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".ktx2",
+  ".hdr",
+  ".exr",
+  ".ogg",
+  ".mp3",
+  ".wav",
+  ".opus",
+  ".flac",
+  ".m4a"
+ ],
+ "generated_patterns": [
+  "(^|/)node_modules/",
+  "^simulator/output/",
+  "^output/",
+  "^simulator/desktop/out/",
+  "^simulator/desktop/backend/",
+  "\\.log$",
+  "\\.(mp4|webm|mov|mkv)$",
+  "(^|/)__pycache__/"
+ ],
+ "backend_min_added_lines": 15,
+ "banned_packages": [
+  "webpack",
+  "vite",
+  "rollup",
+  "esbuild",
+  "parcel",
+  "@babel/core",
+  "typescript",
+  "react",
+  "react-dom",
+  "vue",
+  "svelte",
+  "@angular/core",
+  "preact",
+  "lit",
+  "solid-js"
+ ],
+ "allowed_licences": [
+  "MIT",
+  "MIT-0",
+  "ISC",
+  "0BSD",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "Apache-2.0",
+  "Zlib",
+  "CC0-1.0",
+  "Unlicense"
+ ],
+ "brand_scopes": [
+  "simulator/viewer/",
+  "simulator/desktop/"
+ ],
+ "brand_locale_scopes": [
+  "simulator/viewer/i18n/locales/"
+ ],
+ "fidelity_owners": [
+  "simulator/viewer/fidelity.js",
+  "simulator/viewer/saves/registry.js"
+ ],
+ "rc_assist_gate": {
+  "module": "simulator/viewer/input/actions.js",
+  "sender": "simulator/viewer/app.js"
+ }
+}

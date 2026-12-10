@@ -1,0 +1,78 @@
+{
+  "format": "rov-trailer-1",
+  "title": "錨害鑑定敘事",
+  "fps": 60,
+  "width": 1920,
+  "height": 1080,
+  "shots": [
+    {
+      "id": "08-evidence",
+      "title": "錨害鑑定敘事",
+      "duration": 8,
+      "scenario": "sonar_search",
+      "seed": 7,
+      "camera": {
+        "mode": "fixed",
+        "keyframes": [
+          {
+            "t": 0,
+            "position": [
+              -1.5,
+              -12.5,
+              10
+            ],
+            "lookAt": [
+              -3,
+              -14.5,
+              14
+            ],
+            "fov": 60
+          },
+          {
+            "t": 8,
+            "position": [
+              -2,
+              -12.8,
+              11
+            ],
+            "lookAt": [
+              -3,
+              -14.5,
+              14
+            ],
+            "fov": 60
+          }
+        ]
+      },
+      "drive": [
+        {
+          "t": 0,
+          "surge": 0,
+          "sway": 0,
+          "heave": 0,
+          "yaw": 0,
+          "keep_depth": true,
+          "led": 2,
+          "locked": false
+        },
+        {
+          "t": 6,
+          "surge": 0
+        }
+      ],
+      "hud": false,
+      "weather": {
+        "current_kn": 0.1,
+        "visibility_m": 3
+      },
+      "hero_at": 4.4,
+      "cards": {
+        "zh-Hant": "工單記述｜回收段確認船錨拖斷\n背景為巡檢示意",
+        "en": "Case notes | Recovered section confirms anchor damage\nInspection imagery illustrates the story",
+        "zh-Hans": "工单记述｜回收段确认船锚拖断\n背景为巡检示意",
+        "ja": "作業記録｜回収部から錨による破断を確認\n背景は点検のイメージ"
+      },
+      "notes": "Theme film 062–070s. See docs/design/theme-film/storyboard.md for available-image limits; all numbers are scenario assumptions."
+    }
+  ]
+}

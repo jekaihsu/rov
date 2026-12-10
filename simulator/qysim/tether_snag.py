@@ -59,6 +59,7 @@ class Hook:
     force_n: float = 0.0
     tension_n: float = 0.0
     slack_clock: float = 0.0
+    wound: bool = False      # the bend has passed the release angle since the hook formed
 
 
 def snag_hold(ob):
@@ -160,7 +161,10 @@ class SnagTracker:
             node = seg + (1 if frac > 0.5 else 0)
             bend = chord_bend(x, l0, node)
             unwound = hook.sense * bend < math.radians(p.release_angle_deg)
-            backed_out = (hook.approach is None
+            hook.wound = hook.wound or not unwound
+            # Entry memory guards a wrap that slack has straightened. A touch that never wound
+            # past the release angle frees as soon as it is straight and unloaded.
+            backed_out = (hook.approach is None or not hook.wound
                           or np.dot(x[-1] - hook.gland_at_hook, hook.approach) < -tether.p.diameter)
             if backed_out and unwound and hook.tension_n < 0.5 * hook.hold_n:
                 hook.slack_clock += dt
@@ -211,6 +215,10 @@ class SnagTracker:
             point = (1.0 - frac) * x[seg] + frac * x[seg + 1]
             if 0.0 < frac < 1.0 and 0.15 < frac * l0[seg] and 0.15 < (1.0 - frac) * l0[seg]:
                 tether.split_segment(seg, frac)
+                # The split replaced the arrays. Stale ones let the next contact point on this
+                # segment split it again with the old rest length, down to sub-millimetre segments.
+                x, v, l0 = tether.x, tether.v, tether.l0
+                n = len(x) - 1
                 node = seg + 1
             else:
                 node = seg if frac <= 0.5 else seg + 1
@@ -235,8 +243,6 @@ class SnagTracker:
             held.add(ob.name)
             self.events.append({"t": round(t_now, 2), "type": "tether_snag", "obstacle": ob.name,
                                 "hold_n": round(base, 1)})
-            x, l0 = tether.x, tether.l0
-            n = len(x) - 1
             return
 
     def state(self) -> list[dict]:
