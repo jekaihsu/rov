@@ -14,6 +14,7 @@ import { stickerAvailable, updateBlocks } from './shop_rules.js';
 import { careerDataFrom, loadCareerData } from './data.js';
 import { loadCareer, storeCareer } from './save.js';
 import { REPEAT_RATE } from './scoring.js';
+import { playBeforeContract } from '../story/between_flow.js';
 
 function storedFidelity() {
   try {
@@ -76,7 +77,7 @@ export async function installCareerMenu(ctx, screens) {
   ctx.titleFor = function titleFor(vehicle) {
     return vehicleTitle(vehicle.id, save);
   };
-  ctx.launchContract = function launchContract(contract, model) {
+  function beginContract(contract, model) {
     const choice = ctx.choice;
     const exam = !!contract.exam;
     choice.mission = contract.runtime === 'chapter' ? 'campaign' : 'free_explore';
@@ -93,6 +94,11 @@ export async function installCareerMenu(ctx, screens) {
       storeCareer(save, { mirror: false });
     }
     ctx.launch();
+  }
+  ctx.launchContract = function launchContract(contract, model) {
+    playBeforeContract(contract.id, save, function start() {
+      beginContract(contract, model);
+    });
   };
   return {
     career,
