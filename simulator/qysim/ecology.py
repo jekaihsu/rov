@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 import numpy as np
 
+from ._geom_accel import terrain_sample
+
 
 class SeabedTerrain:
     def __init__(self, depth: float, seed: int, relief: float = 0.0):
@@ -23,15 +25,20 @@ class SeabedTerrain:
 
     def sample_many(self, positions):
         xy = np.asarray(positions, float)[:, :2]
-        grid = np.clip((xy - self.origin) / self.spacing, 0, 39.999999)
+        compiled = terrain_sample(
+            np.ascontiguousarray(xy), float(self.origin[0]), float(self.origin[1]),
+            float(self.spacing), np.ascontiguousarray(self.depths))
+        if compiled is not None:
+            return compiled
+        grid = np.clip((xy - self.origin) / self.spacing, 0, self.depths.shape[0] - 1.000001)
         i = np.floor(grid).astype(int)
         a, b = (grid - i).T
         x, y = i.T
         d00, d10 = self.depths[x, y], self.depths[x + 1, y]
         d01, d11 = self.depths[x, y + 1], self.depths[x + 1, y + 1]
-        depth = (1-a)*(1-b)*d00 + a*(1-b)*d10 + (1-a)*b*d01 + a*b*d11
-        dn = ((1-b)*(d10-d00) + b*(d11-d01)) / self.spacing
-        de = ((1-a)*(d01-d00) + a*(d11-d10)) / self.spacing
+        depth = (1 - a) * (1 - b) * d00 + a * (1 - b) * d10 + (1 - a) * b * d01 + a * b * d11
+        dn = ((1 - b) * (d10 - d00) + b * (d11 - d01)) / self.spacing
+        de = ((1 - a) * (d01 - d00) + a * (d11 - d10)) / self.spacing
         normal = np.column_stack((dn, de, -np.ones(len(x))))
         normal /= np.linalg.norm(normal, axis=1)[:, None]
         return depth, normal
@@ -141,9 +148,24 @@ def placed_schools(specs, rng) -> list:
     return out
 
 
+def _escape_hole(world):
+    """Optional priority hole while fish are escaping a torn pen (presentation + soft bounds)."""
+    hole = getattr(world, "escape_hole", None)
+    if hole is None:
+        return None
+    return np.asarray(hole, float)
+
+
 def step_schools(world, dt, vehicles):
-    for school in world.fish_schools:
-        p, phase = school["pos"], school["phase"]
+    escape = _escape_hole(world)
+    schools = world.fish_schools
+    if not schools:
+        return
+    positions = [np.asarray(school["pos"], float) for school in schools]
+    opening = world.sdf_pairs(np.stack(positions))
+    draft = []
+    for school, p, surface in zip(schools, positions, opening):
+        phase = school["phase"]
         angle = world.time * .06 + phase
         radius = 10 if school.get("pen") else 5
         target = school["home"] + np.array([math.cos(angle) * radius, math.sin(angle) * radius, math.sin(angle*.7)*.6])
@@ -160,7 +182,12 @@ def step_schools(world, dt, vehicles):
                 distance = np.linalg.norm(away)
                 if vehicle.get("light", 0) and distance < 8:
                     desired += away / max(distance, .1) * (8 - distance) * .25
-        d, normal, _ = world.sdf(p)
+            if escape is not None:
+                # Crowd toward the torn panel and slip a short way outside — not a full stock model.
+                to_hole = escape - p
+                desired += to_hole * .35
+                desired += (escape - np.array([24., 0., escape[2]])) * .08
+        d, normal = surface
         if d < 3:
             desired += normal * (3-d) * 1.5
         if p[2] < 2:
@@ -168,15 +195,18 @@ def step_schools(world, dt, vehicles):
         speed = np.linalg.norm(desired)
         desired *= min(1.0, 1.4 / max(speed, 1e-9))
         school["vel"] += (desired - school["vel"]) * min(1, dt * 2)
-        nxt = p + school["vel"] * dt
-        nd, nn, _ = world.sdf(nxt)
+        draft.append(p + school["vel"] * dt)
+    closing = world.sdf_pairs(np.stack(draft))
+    for school, nxt, surface in zip(schools, draft, closing):
+        nd, nn = surface
         if nd < 2.0:
-            nxt += nn * (2.0-nd)
+            nxt = nxt + nn * (2.0 - nd)
         nxt[2] = max(1.5, nxt[2])
         if school.get("pen"):
             offset = nxt[:2] - [24., 0.]
             radius = np.linalg.norm(offset)
-            if radius > 14:
-                nxt[:2] = [24., 0.] + offset * 14 / radius
+            limit = 18.5 if escape is not None else 14.
+            if radius > limit:
+                nxt[:2] = [24., 0.] + offset * limit / radius
             nxt[2] = np.clip(nxt[2], 3., 13.)
         school["pos"] = nxt
