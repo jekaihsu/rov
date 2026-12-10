@@ -41,13 +41,12 @@ class OpenWaterMooringTest(unittest.TestCase):
         self.assertAlmostEqual(sinker.center[2] + sinker.half[2], self.site.seabed_depth)
         self.assertLess(math.dist(riser[0].p0[:2], sinker.center[:2]), 1.0)
 
-    def test_riser_is_chain_at_both_ends_and_rope_between(self):
+    def test_riser_is_chain_off_the_sinker_and_rope_above(self):
         riser = named(self.site, "Site mooring riser")
-        for leg in (riser[0], riser[-1]):
-            self.assertEqual(leg.kind, "mooring_chain", leg.name)
-            self.assertEqual(leg.radius, CHAIN_RADIUS)
+        self.assertEqual(riser[0].kind, "mooring_chain")
+        self.assertEqual(riser[0].radius, CHAIN_RADIUS)
         self.assertLessEqual(math.dist(riser[-1].p0, riser[-1].p1), 1.5)
-        for leg in riser[1:-1]:
+        for leg in riser[1:]:
             self.assertEqual(leg.kind, "hawser", leg.name)
             self.assertLess(leg.radius, CHAIN_RADIUS)
 
@@ -124,6 +123,17 @@ class WreckScatterTest(unittest.TestCase):
             home = np.array(spec["home"], float)
             self.assertLess(self.wreck.sdf(home)[0], 8.0)
             self.assertLess(home[2], self.site.seabed_depth - 1.5)
+
+
+class LaunchLampsTest(unittest.TestCase):
+    def test_wreck_launches_with_lamps_on_and_other_sites_without(self):
+        from qysim.engine import Simulator
+        wreck = Simulator("wreck_survey", 1)
+        self.assertEqual(wreck.rc_physical.right_switch, 2)
+        self.assertEqual(wreck.scenario.summary()["start_lamps"], 2)
+        plain = Simulator("open_water", 1)
+        self.assertEqual(plain.rc_physical.right_switch, 0)
+        self.assertNotIn("start_lamps", plain.scenario.summary())
 
 
 class WindFarmFramingTest(unittest.TestCase):

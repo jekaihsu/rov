@@ -110,7 +110,9 @@ def main():
                     assert not state['locked'] and state['keep_depth']
                 else:
                     assert state['t'] < 13, state['t']
-                assert state['rc']['right_switch'] == 0
+                # Lamps off unless the scenario launches with them on (scenario.start_lamps, the pilot's switch).
+                lamps = page.evaluate('() => window.__viewer.W.scenario.start_lamps || 0')
+                assert state['rc']['right_switch'] == lamps, (state['rc']['right_switch'], lamps)
                 page.screenshot(path=str(OUT / f'{key}-{tag}.jpg'), type='jpeg', quality=88, timeout=timeout(90000))
                 print(key, state['t'], state['pos'], state['euler'], flush=True)
             finally:

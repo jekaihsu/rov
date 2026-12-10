@@ -99,6 +99,9 @@ class Scenario:
     # Arm depth hold on the spawn depth once the motors are free, and keep the launch attitude until the
     # pilot moves heave, pitch or yaw. Presentation of the launch only: the depth loop itself is unchanged.
     start_depth_hold: bool = False
+    # The pilot's lamp switch at launch (rc right_switch 0, 1 or 2): a deep, dark site is entered with the lamps
+    # already on, as a pilot switches them on during the descent. The pilot can switch them off at any time.
+    start_lamps: int = 0
     # Optional presentation weather (qysim/weather.py). Story scenarios only; None: the viewer's clear morning.
     weather: dict | None = None
 
@@ -112,6 +115,7 @@ class Scenario:
                 "water_type": water_type_for(self.biome, self.water_type, self.water),
                 **({"weather": dict(self.weather)} if self.weather else {}),
                 **({"start_depth_hold": True} if self.start_depth_hold else {}),
+                **({"start_lamps": int(self.start_lamps)} if self.start_lamps else {}),
                 **({"aquaculture": _aquaculture_summary(self.key)}
                    if is_pen_site(self.key) else {})}
 
@@ -205,13 +209,13 @@ def open_water() -> Scenario:
         "open_water", "開放水域熟悉", "四個檢查點圍成一圈，每段不到十二公尺。出去走西側，回來走東側，不要原路折返。",
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
         # The launch pose is main's (the physics bench flies it). The site mooring stands off the first leg so
-        # its buoy and riser stand on the right of the onboard frame (about 28 degrees off the bow, 9 m off), the
-        # riser dropping out of frame below.
+        # its buoy stands on the right third of the onboard frame, about 4.5 m off once the vehicle has settled,
+        # the riser dropping out of frame below.
         water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
-        tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 9.0, 3.8, 25.0),
+        tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 5.8, 2.5, 25.0),
         # The last school holds station round the mooring riser, as fish do round buoys and their lines. Its home
-        # is deep, 19 m from the launch, so the spawn frame draws it at card detail (no extra atlas load).
-        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (8.5, 4.0, 17.0), "count": 26}],
+        # is deep (17 m), so the spawn frame draws it at card detail (no extra atlas load).
+        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (5.4, 3.2, 17.0), "count": 26}],
         objectives=[Objective("checkpoint", f"檢查點 {i + 1}", p, radius=2.2) for i, p in enumerate(pts)]
                    + [Objective("surface", "回到投放點上浮", (-2, 0, 0.8), radius=3.5)])
 
@@ -318,10 +322,11 @@ def wreck_survey() -> Scenario:
                       for p in ((19.5, -1.0, 8.0), (4.0, -9.0, 3.6), (-18.0, -5.0, 4.5), (2.0, 7.0, 4.5))],
         current=CurrentProfile(0.8, 200, 0.6, 210, 0.3, 220, TI_OFFSHORE),
         visibility_m=4.0,
-        # Low off the starboard bow, 2-3 m from the flare in the 4 m visibility (any farther and the hull is lost
-        # in the gloom without lamps): the bow's side and the anchor chain draped down it fill the left of the
-        # frame, a fallen plate lies at its foot and the lost pot on the silt to the right.
+        # Low off the starboard bow, 2-3 m from the flare in the 4 m visibility, lamps on as a pilot has them at
+        # 28 m (without them the hull is lost in the gloom beyond 2 m): the bow's side and the anchor chain draped
+        # down it fill the left of the frame, a fallen plate lies at its foot and the lost pot on the silt to the right.
         start_pos=(36.2, 22.12, 28.2), start_heading_deg=340, start_pitch_deg=-14, start_depth_hold=True,
+        start_lamps=2,
         near_from=(67.0, 20.5, 3.0),
         spool_pos=(-4, 0, 0), tether_length=80.0,
         seabed_type="silt", bnl_height_m=1.5, bnl_mg_l=1.0,      # provisional silted wreck site

@@ -4,8 +4,8 @@ Each builder returns ordinary obstacles for one scenario only; no other site, te
 The viewer (viewer/scene_density.js and structures.js) draws them by ``kind``:
 
 - open water: a permanent site mooring a few metres off the start: a concrete sinker, ground chain, a short chain
-  leg off the sinker, a synthetic rope riser and a short chain pendant under a fouled marker buoy (the usual
-  make-up of a buoy mooring: chain where it chafes on the bed and under the float, light rope between).
+  leg off the sinker and a synthetic rope riser shackled to a fouled marker buoy (the usual make-up of a small
+  marker mooring: chain where it chafes on the bed, light rope up to the float).
   Moorings like this are where dive and survey boats tie up at an offshore site, and fish gather round them
   (the scenario places one school there).
 - wreck survey: the bow anchor chain still runs from the windlass across the listed forecastle and over the
@@ -25,7 +25,7 @@ from .world import Box, Cylinder
 
 CHAIN_RADIUS = 0.09         # m, capsule round a stud-link chain of about 50 mm bar (same as the harbour chain)
 ROPE_RADIUS = 0.024         # m, 48 mm synthetic mooring rope
-PENDANT = 1.0               # m, chain pendant (with its swivel) hanging under the buoy
+PENDANT = 1.0               # m, top strop (rope with its shackle and swivel) hanging under the buoy
 BUOY_RADIUS = 0.45          # m, 0.9 m diameter spar-shaped mooring buoy
 BUOY_DRAFT = 0.95           # m, depth of the buoy's lower pole
 SINKER_HALF = (0.6, 0.6, 0.35)
@@ -58,15 +58,14 @@ def site_mooring(name: str, north: float, east: float, seabed: float) -> list:
     riser.append(top)
     buoy = Cylinder(f"{name} buoy", _round((top[0], top[1], -0.45)), _round(top), BUOY_RADIUS, "marker_buoy")
     seabed_parts = snaggable([sinker] + _chain(f"{name} ground chain", ground), SNAG_HOLD_DEBRIS)
-    last = len(riser) - 2
-    legs = [Cylinder(f"{name} riser {i}", _round(a), _round(b), *_riser_make_up(i, last))
+    legs = [Cylinder(f"{name} riser {i}", _round(a), _round(b), *_riser_make_up(i))
             for i, (a, b) in enumerate(zip(riser, riser[1:]))]
     return seabed_parts + legs + [buoy]
 
 
-def _riser_make_up(index: int, last: int) -> tuple:
-    """Radius and kind of one riser segment: a chain leg off the sinker, rope, then the buoy's chain pendant."""
-    if index in (0, last):
+def _riser_make_up(index: int) -> tuple:
+    """Radius and kind of one riser segment: a chain leg off the sinker, then rope up to the buoy."""
+    if index == 0:
         return CHAIN_RADIUS, "mooring_chain"
     return ROPE_RADIUS, "hawser"
 

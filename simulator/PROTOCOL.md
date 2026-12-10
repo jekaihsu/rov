@@ -370,10 +370,14 @@ scenario {key, name, brief, seed, visibility_m, time_limit_s, tether_length,
                             from the biome: reef oceanic, seagrass coastal, harbor harbour, fresh water
                             fresh_clear, otherwise shelf. Presentation only: physics and visibility_m are
                             unchanged; clients that do not know it use their generic water.)
-          start_depth_hold} (optional bool. When true, the viewer turns depth hold on after the lock latch
+          start_depth_hold, (optional bool. When true, the viewer turns depth hold on after the lock latch
                             so the vehicle stays at start_pos depth and the spawn attitude until the pilot
                             moves heave, pitch or yaw. Absent means the motors stay locked as before.
                             Presentation of the launch only; the depth loop and SDK fields are unchanged.)
+          start_lamps}      (optional int 1 or 2. The LED switch (rc.right_switch) the launch starts with, as
+                            a pilot switches the lamps on during a descent to a dark site. The host starts
+                            rc.right_switch there and the viewer keeps it until echoed; then it is the
+                            pilot's. Absent means 0, lamps off, as before.)
 spool [n,e,d]         tether spool / deployment point on the surface
 start_pos [n,e,d]     ROV start position (the viewer's deployment intro ends here)
 catalogue [{key, name, brief}]  scenarios for a picker (includes "random")

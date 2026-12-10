@@ -172,6 +172,7 @@ class Simulator:
         self.controller = FlightController(self.vehicle)
         self.nav = Navigator(self.geo)
         self.rc_physical = RCState()
+        self.rc_physical.right_switch = int(getattr(sc, "start_lamps", 0))
         self.rc_sdk = RCState()
         self.input_latched = False
         self.control_generation = getattr(self, "control_generation", 0) + 1
