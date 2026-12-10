@@ -40,8 +40,11 @@ def check(result):
         samples = checkpoints(result)
         np.testing.assert_array_equal(samples[:, 0], ref[:, 0])
         limits = config["curve_peak_fraction"] * np.max(abs(ref[:, 1:]), axis=0) + config["curve_abs_floor"]
+        # Columns that differ across BLAS kernels are checked through scalar statistics instead.
+        unstable = config.get("statistics_only_columns", {}).get(result.name, [])
         for col in np.flatnonzero((abs(samples[:, 1:] - ref[:, 1:]) > limits).any(axis=0)):
-            failures.append(f"{result.columns[col + 1]} curve exceeds {limits[col]:.5g}")
+            if result.columns[col + 1] not in unstable:
+                failures.append(f"{result.columns[col + 1]} curve exceeds {limits[col]:.5g}")
     return failures
 
 

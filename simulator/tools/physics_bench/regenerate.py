@@ -5,7 +5,10 @@ regeneration is repeatable; they are documented in docs/physics/bench.md ("更�
 
 - scalar metrics: reference value ± 5 %; times (names ending in "_s") at least one 100 Hz tick;
 - overshoot_pct: ± 0.5 percentage points; final_error: ± 0.001 (m or rad);
-- spec limits and roundoff floors (full_speed, stability energy, timing) are never derived from a run.
+- spec limits and roundoff floors (full_speed, stability energy, timing) are never derived from a run;
+- the ± 5 % must stay at least STABLE_MARGIN (10) times the cross-kernel spread that cross_kernel.py measures,
+  and a curve column is compared point by point only while its cross-kernel deviation stays within
+  STABLE_FRACTION (10 %) of its curve tolerance; otherwise it goes into "statistics_only_columns".
 
 Before writing, every old band is compared with the new value and the moves are printed, so the
 reviewer can check each one against docs/reference before committing the result.
@@ -54,10 +57,15 @@ def main():
     for result in cases():
         old = config["cases"][result.name]
         for metric, value in result.metrics.items():
-            low, high = old[metric]
-            flag = "" if low <= value <= high else "  MOVED beyond old band"
-            print(f"{result.name}.{metric}: old [{low}, {high}] new {value:.9g}{flag}")
+            if metric in old:
+                low, high = old[metric]
+                flag = "" if low <= value <= high else "  MOVED beyond old band"
+                print(f"{result.name}.{metric}: old [{low}, {high}] new {value:.9g}{flag}")
+            else:
+                print(f"{result.name}.{metric}: new metric {value:.9g}")
             old[metric] = band(result.name, metric, float(value))
+        for metric in set(old) - set(result.metrics):
+            del old[metric]
         if result.name != "timing" and not args.dry_run:
             write_csv(REFERENCES / (result.name + ".csv"), result.columns, checkpoints(result))
     config["basis"] = args.basis

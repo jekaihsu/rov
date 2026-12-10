@@ -288,8 +288,15 @@ def coupled_stability():
             if cable.broken or abs(np.linalg.norm(s.q) - 1) > 1e-8:
                 raise ValueError(f"invalid coupled state at step {i}")
             row[:] = ((i + 1) * DT, kinetic(sim.vehicle), s.pos[2], np.linalg.norm(s.pos[:2]), cable.tension_rov)
+    # Hull energy and gland tension are compared through window statistics, not point by point:
+    # after about 8 s the tether-and-hold loop amplifies floating-point order differences between
+    # BLAS kernels into tension spikes at different ticks (docs/physics/bench.md, cross-CPU table).
+    kinetic_j = rows[:, 1]
+    gland_n = rows[:, 4]
     return trace("coupled_stability", ("time_s", "hull_kinetic_J", "depth_m", "excursion_m", "gland_N"),
-                 rows, peak_J=max(rows[:, 1]), max_excursion_m=max(rows[:, 3]), peak_N=max(rows[:, 4]))
+                 rows, peak_J=max(kinetic_j), mean_J=float(np.mean(kinetic_j)),
+                 max_excursion_m=max(rows[:, 3]), peak_N=max(gland_n), mean_N=float(np.mean(gland_n)),
+                 rms_N=float(np.sqrt(np.mean(gland_n ** 2))), peak_time_s=float(rows[np.argmax(gland_n), 0]))
 
 
 def full_speed():

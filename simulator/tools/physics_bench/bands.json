@@ -2,6 +2,12 @@
   "basis": "main f0d99c70 (PA #153 merged), regenerated 2026-12-10 on merge 1b2e1e96. Simulation regression only.",
   "curve_peak_fraction": 0.05,
   "curve_abs_floor": 1e-08,
+  "statistics_only_columns": {
+    "coupled_stability": [
+      "hull_kinetic_J",
+      "gland_N"
+    ]
+  },
   "rationale": {
     "scalar": "5% of the reference result flags changes in manoeuvre response. Rise and settling allow at least one 100 Hz sample. Bands are written by regenerate.py with the rules in its docstring.",
     "curve": "5% of each channel peak catches transient shape changes even with unchanged endpoints. Absolute numerical floor protects near-zero channels.",
@@ -10,7 +16,8 @@
     "stability": "Unforced neutral surge can only lose kinetic energy. Allow roundoff of 1e-10 joule per tick and at most 1e-8 initial energy after 600 seconds.",
     "timing": "Requested 2 ms budget applied to warmed mean thread CPU per full open_water step. Wall and CPU tails reported separately.",
     "surge_coast": "Surge is the first 4 s of full thrust. Coast is the following 2 s. The window dates from before PA (#153), when yaw ran away after about 7 s; it is kept so the metrics stay comparable. Half-width is 5 percent of the reference value, or one 100 Hz sample for times when that is wider. On the PA references, OpenBLAS at 1 and 4 threads gave bit-identical traces; netlib reference BLAS and the OpenBLAS Prescott kernel differed by at most 4e-4 relative (coupled_stability peak_J), far inside 5 percent, so the percent band is the cross-CPU allowance.",
-    "full_speed": "Sixty seconds at full surge. pitch_amp_deg is the maximum absolute pitch and must stay below 3 degrees. yaw_rate is the maximum absolute yaw rate and must stay below 0.02 rad/s. These are spec limits, not bands from a run; PA (#153) brought main inside them, so the case is an ordinary test with a curve baseline. Do not widen these limits."
+    "full_speed": "Sixty seconds at full surge. pitch_amp_deg is the maximum absolute pitch and must stay below 3 degrees. yaw_rate is the maximum absolute yaw rate and must stay below 0.02 rad/s. These are spec limits, not bands from a run; PA (#153) brought main inside them, so the case is an ordinary test with a curve baseline. Do not widen these limits.",
+    "statistics_only": "Measured with cross_kernel.py over OpenBLAS Prescott(Katmai)/Nehalem/Sandybridge/Haswell/SkylakeX at 1 and 4 threads and netlib reference BLAS: coupled_stability gland_N moved up to 19x and hull_kinetic_J up to 0.19x of their pointwise curve tolerance (tether-and-hold loop amplifies floating-point order after about 8 s). Both are compared through peak, mean, RMS and peak time instead; every other curve column stayed under 1e-3 of its tolerance and remains pointwise."
   },
   "cases": {
     "surge": {
@@ -243,6 +250,22 @@
       "peak_N": [
         4.376145248,
         4.836792117
+      ],
+      "mean_J": [
+        0.020177799,
+        0.022301778
+      ],
+      "mean_N": [
+        0.381260313,
+        0.421392978
+      ],
+      "rms_N": [
+        0.486565662,
+        0.5377831
+      ],
+      "peak_time_s": [
+        7.8755,
+        8.7045
       ]
     }
   }
