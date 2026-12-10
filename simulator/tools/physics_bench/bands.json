@@ -1,5 +1,5 @@
 {
-  "basis": "task/PB-tether-physics e0c405d9 (main ec6e684c merged), regenerated 2026-12-10. Simulation regression only.",
+  "basis": "task/PD-contact on main 24ced038 (PD #151: pile cases on the swept hull contact), regenerated 2026-12-10. Simulation regression only.",
   "curve_peak_fraction": 0.05,
   "curve_abs_floor": 1e-08,
   "statistics_only_columns": {
@@ -190,22 +190,22 @@
     },
     "pile_0.6ms": {
       "rebound_m_s": [
-        0.313692141,
-        0.346712366
+        0.095954267,
+        0.106054717
       ],
       "loss_fraction": [
-        0.539035917,
-        0.59577654
+        0.903166693,
+        0.998236872
       ]
     },
     "pile_1.2ms": {
       "rebound_m_s": [
-        0.621964159,
-        0.68743407
+        0.196855265,
+        0.217576872
       ],
       "loss_fraction": [
-        0.563322806,
-        0.622619944
+        0.905826967,
+        1.001177175
       ]
     },
     "stability": {

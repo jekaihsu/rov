@@ -5,7 +5,8 @@ import unittest
 import numpy as np
 
 from qysim import scenarios
-from qysim.hull_contact import HullContact, NET_TRAVEL
+from qysim import hull_contact
+from qysim.hull_contact import HullContact, NET_TRAVEL, inverse_mass_matrix
 from qysim.physics import Vehicle, q_from_axis_angle, q_from_euler, q_matrix, q_mul
 from qysim.world import Box, Cylinder, FieldMesh, ShipHull, Wall, World
 
@@ -207,3 +208,169 @@ class HullContactTests(unittest.TestCase):
                 self.assertTrue(world.events, key)
                 allowed = NET_TRAVEL if self.hull.net_load else 0.
                 self.assertGreaterEqual(self.clearance(), -allowed - 1e-9)
+
+
+class HullContactReviewTests(unittest.TestCase):
+    """Review regressions: coupled mass, simultaneous points, nets, jams and query paths."""
+
+    def setUp(self):
+        self.vehicle = Vehicle()
+        self.vehicle.s.pos[:] = (0., 0., 4.)
+        self.hull = HullContact(self.vehicle)
+        self.world = World(10.)
+        self.t = 0.
+
+    def move(self, dt=.01):
+        s = self.vehicle.s
+        start, q0 = s.pos.copy(), s.q.copy()
+        s.q = q_mul(q0, q_from_axis_angle(s.omega, np.linalg.norm(s.omega) * dt))
+        s.pos += self.vehicle.world_velocity() * dt
+        self.hull.resolve(self.world, self.vehicle, start, q0, dt, self.t, "pilot")
+        self.t += dt
+
+    def clearance(self):
+        s = self.vehicle.s
+        points = s.pos + self.hull.points @ q_matrix(s.q).T
+        return np.min(self.world.sdf_many(points)[0] - self.hull.radii)
+
+    def test_no_tunnelling_at_full_speed_and_turn_rate(self):
+        # Published top speed is 2.3 m/s and the bench yaw rate 1.5 rad/s; use 2.5 m/s and
+        # 4 rad/s about random axes against a 2 mm plate and a fence of 2 cm rods spaced
+        # closer than the hull is tall (no legitimate way through), fixed seed.
+        rng = np.random.default_rng(1947)
+        fence = [Cylinder(f"rod{k}", (.75, -3., 2. + .2 * k), (.75, 3., 2. + .2 * k), .01) for k in range(21)]
+        for trial in range(30):
+            with self.subTest(trial=trial):
+                self.setUp()
+                plate = Box("plate", (.75, 0., 4.), (.001, 3., 3.))
+                self.world.obstacles.extend(fence if trial % 2 else [plate])
+                s = self.vehicle.s
+                for _ in range(60):
+                    direction = rng.normal(size=3) * (1., .3, .3) + (1., 0., 0.)
+                    s.vel = 2.5 * direction / np.linalg.norm(direction) @ q_matrix(s.q)
+                    s.omega = rng.uniform(-4., 4., 3)
+                    self.move()
+                    self.assertGreaterEqual(self.clearance(), -1e-9)
+                    self.assertLess(s.pos[0], .75)
+
+    def test_impulse_uses_coupled_added_mass(self):
+        # The added-mass centre sits off the CG, so a push at the CG also pitches the hull,
+        # exactly as Vehicle.step would integrate the same impulse.
+        s = self.vehicle.s
+        s.vel[:] = (-1., 0., 0.)
+        normal = np.array([1., 0., 0.])
+        impulse, _ = HullContact.respond(self.vehicle, np.zeros(3), normal, "mud", 0., .01, True)
+        expected = impulse * np.linalg.solve(self.vehicle.mass_matrix, np.r_[normal, 0., 0., 0.])
+        np.testing.assert_allclose(np.r_[s.vel - (-1., 0., 0.), s.omega], expected, atol=1e-12)
+        self.assertNotEqual(s.omega[1], 0.)
+        self.assertAlmostEqual(float(s.vel[0]), 0.)
+
+    def test_trim_load_changes_the_effective_mass(self):
+        from qysim.trim import TrimLoad
+        plain = inverse_mass_matrix(self.vehicle)
+        self.vehicle.trim_load = TrimLoad(1025., self.vehicle.p.mass + 2., .03, (0., 0., 0.), (0., 0., -.02), "test")
+        loaded = inverse_mass_matrix(self.vehicle)
+        self.assertLess(loaded[0, 0], plain[0, 0])
+        np.testing.assert_allclose(np.linalg.inv(loaded)[0, 0] - np.linalg.inv(plain)[0, 0], 2.)
+
+    def test_symmetric_pile_hit_loads_both_pontoons(self):
+        self.world.obstacles.append(Cylinder("pile", (1., 0., 0.), (1., 0., 10.), .4))
+        s = self.vehicle.s
+        s.vel[0] = 1.
+        for _ in range(60):
+            self.move()
+            if self.world.events:
+                break
+        event, = self.world.events
+        self.assertEqual(event.where, "front")
+        self.assertAlmostEqual(float(s.vel[0]), -.22, delta=.01)
+        self.assertLess(abs(float(s.omega[2])), 1e-6)
+        self.assertLess(abs(float(s.vel[1])), 1e-6)
+        self.assertGreaterEqual(self.clearance(), -1e-9)
+
+    def test_eccentric_hit_turns_the_hull_and_dissipates(self):
+        self.world.obstacles.append(Cylinder("pile", (1., .25, 0.), (1., .25, 10.), .1))
+        s = self.vehicle.s
+        s.vel[0] = 1.
+        before = .5 * (self.vehicle.mass_matrix @ np.r_[s.vel, s.omega]) @ np.r_[s.vel, s.omega]
+        for _ in range(60):
+            self.move()
+            if self.world.events:
+                break
+        after = .5 * (self.vehicle.mass_matrix @ np.r_[s.vel, s.omega]) @ np.r_[s.vel, s.omega]
+        self.assertEqual(self.world.events[0].where, "front-stbd")
+        self.assertGreater(float(s.omega[2]), .05)     # starboard bow pushed aft: nose swings to starboard
+        self.assertLess(after, before)
+
+    def test_net_never_returns_more_energy_than_it_received(self):
+        for speed in (.1, .3, .8, 1.5, 3.):
+            with self.subTest(speed=speed):
+                self.setUp()
+                self.world.obstacles.append(Box("panel", (.6, 0., 4.), (.025, 2., 3.), kind="pen_net"))
+                s = self.vehicle.s
+                s.vel[0] = speed
+                energy = []
+                for _ in range(200):
+                    self.move()
+                    energy.append(float(.5 * (self.vehicle.mass_matrix @ np.r_[s.vel, s.omega])
+                                        @ np.r_[s.vel, s.omega]))
+                self.assertLessEqual(max(energy), energy[0] + 1e-9)
+                self.assertLess(float(s.vel[0]), 0.)
+                self.assertLessEqual(-float(s.vel[0]), speed)
+                self.assertGreaterEqual(self.clearance(), -NET_TRAVEL - 1e-9)
+
+    def test_wedge_is_cleared_without_reverting_or_teleporting(self):
+        self.world.obstacles.extend([Wall("a", (1., 0., 0.), 255.), Wall("b", (1., 0., 0.), 105.)])
+        s = self.vehicle.s
+        s.pos[0] = -1.
+        reverted = []
+        original = self.hull.recover
+        self.hull.recover = lambda *args: reverted.append(args) or original(*args)
+        for _ in range(150):
+            s.vel[:] = (1., 0., 0.)
+            before = s.pos.copy()
+            self.move()
+            self.assertLess(np.linalg.norm(s.pos - before), .02)
+            self.assertGreaterEqual(self.clearance(), -1e-9)
+        self.assertFalse(reverted)
+
+    def test_slow_retouch_of_the_same_obstacle_is_one_event(self):
+        self.world.obstacles.append(Wall("face", (0., 0., 0.), 0.))
+        s = self.vehicle.s
+        s.pos[0] = np.max(self.hull.points[:, 0] + self.hull.radii) + .001
+        for _ in range(30):
+            s.vel[:] = (-.12, .3, 0.)
+            self.move()
+            s.vel[0] = .15           # bounce clear for one step, then press again
+            self.move()
+        self.assertEqual(len(self.world.events), 1)
+        self.t += hull_contact.TOUCH_DEBOUNCE_S
+        s.vel[:] = (-.12, 0., 0.)
+        for _ in range(3):
+            self.move()
+        self.assertEqual(len(self.world.events), 2)
+
+    def test_numpy_query_path_and_finite_wall_end(self):
+        # Without the compiled geometry the contact query must still run (no stale names), and
+        # a finite wall stops the hull at its end cap, not only on its face.
+        self.world.use_accelerated_geom = False
+        self.world.obstacles.append(Wall("end", (0., 2., 0.), 0., width=2.))
+        s = self.vehicle.s
+        s.pos[:] = (-1., 1.2 + .4537, 4.)
+        s.vel[:] = (0., -1., 0.)
+        for _ in range(30):
+            self.move()
+        self.assertEqual(self.world.events[0].obstacle, "end")
+        points = s.pos + self.hull.points @ q_matrix(s.q).T
+        cap = self.world.sdf_many(points, hull_contact=True)[0] - self.hull.radii
+        self.assertGreaterEqual(float(cap.min()), -1e-9)
+
+    def test_score_counts_older_contacts_than_the_event_window(self):
+        from qysim.engine import Simulator
+        sim = Simulator("tutorial_pool", seed=7)
+        for i in range(14):
+            sim.world.events.append(hull_contact.ContactEvent(i, "池北壁", .5, "hard", "front", sim.vehicle_id,
+                                                              "concrete", 5., False))
+        state = sim.viewer_state()
+        self.assertEqual(len(state["events"]), 12)
+        self.assertEqual(state["score"]["collisions"], 14)

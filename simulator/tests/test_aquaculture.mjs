@@ -32,3 +32,27 @@ test('alpha net batches across panels and flow displacement is bounded', () => {
   assert.deepEqual(moved, original);
   set.dispose();
 });
+
+test('host net contact pushes the cloth locally and the panel relaxes when it ends', () => {
+  const obstacles = [{type: 'box', kind: 'pen_net', name: 'net-0', center: [24, 0, 8], half: [1, .025, 8], yaw_deg: 0}];
+  const set = buildStructures({obstacles, seabed_depth: 25}, {detail: 'low'});
+  const mesh = set.group.children[0];
+  const original = mesh.geometry.attributes.position.array.slice();
+  // NED point on the panel and a 5 cm push toward east (+y NED).
+  const contact = {point: [24, 0, 8], offset: [0, .05, 0]};
+  updatePenNet(set, null, 1, contact);
+  const moved = mesh.geometry.attributes.position.array;
+  let peak = 0;
+  let far = 0;
+  for (let i = 0; i < moved.length; i += 3) {
+    const shift = Math.hypot(moved[i] - original[i], moved[i + 1] - original[i + 1], moved[i + 2] - original[i + 2]);
+    const distance = Math.hypot(original[i] - 0, original[i + 1] + 8, original[i + 2] - 24);
+    peak = Math.max(peak, shift);
+    if (distance > 1.5) far = Math.max(far, shift);
+  }
+  assert.ok(peak > .02 && peak <= .05 + 1e-9, `peak ${peak}`);
+  assert.equal(far, 0);
+  updatePenNet(set, null, 1, undefined);
+  assert.deepEqual(moved, original);
+  set.dispose();
+});

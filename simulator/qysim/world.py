@@ -161,17 +161,24 @@ class Wall:
     def contact_sdf_many(self, points):
         """Distance to the face, end caps and top of the finite-width half-space."""
         a = math.radians(self.normal_deg)
-        front = np.array([math.cos(a), math.sin(a), 0.])
-        along = np.array([-front[1], front[0], 0.])
-        rel = points - self.point
-        lateral = rel @ along
-        gaps = np.column_stack((rel @ front, np.abs(lateral) - self.width / 2, self.top - points[:, 2]))
+        cos, sin = math.cos(a), math.sin(a)
+        north = points[:, 0] - self.point[0]
+        east = points[:, 1] - self.point[1]
+        lateral = cos * east - sin * north
+        gaps = np.empty((len(points), 3))
+        gaps[:, 0] = cos * north + sin * east
+        gaps[:, 1] = np.abs(lateral) - self.width / 2
+        gaps[:, 2] = self.top - points[:, 2]
         outside = np.maximum(gaps, 0.)
-        length = np.linalg.norm(outside, axis=1)
-        local = outside / np.maximum(length[:, None], 1e-12)
+        length = np.sqrt(np.einsum("ij,ij->i", outside, outside))
         inside = length == 0.
-        local[inside, gaps[inside].argmax(axis=1)] = 1.
-        normal = local[:, :1] * front + (local[:, 1] * np.sign(lateral))[:, None] * along
+        local = outside / np.maximum(length, 1e-12)[:, None]
+        if inside.any():
+            local[inside, gaps[inside].argmax(axis=1)] = 1.
+        side = local[:, 1] * np.sign(lateral)
+        normal = np.empty((len(points), 3))
+        normal[:, 0] = local[:, 0] * cos - side * sin
+        normal[:, 1] = local[:, 0] * sin + side * cos
         normal[:, 2] = -local[:, 2]
         return length + np.minimum(gaps.max(axis=1), 0.), normal
 
@@ -843,6 +850,10 @@ class World:
         The compiled query only chooses the winning obstacle. Distances are then read back from
         the same NumPy formulas as the unaccelerated path, so the values stay bit for bit.
         """
+        if hull_contact:
+            # Contact variants (finite wall caps, exact field gradients) differ from the compiled
+            # winner selection, so the hull proxy always reads the NumPy formulas.
+            return self._sdf_many_unaccelerated(X, candidates, include_seabed, hull_contact=True)
         accelerated = self._sdf_many_accelerated(X, candidates, include_seabed)
         if accelerated is not None:
             return accelerated
@@ -878,7 +889,7 @@ class World:
         return dist, normal, index
 
     def _sdf_many_unaccelerated(self, X: np.ndarray, candidates: list[int] | None = None,
-                                include_seabed: bool = True
+                                include_seabed: bool = True, *, hull_contact=False
                                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if not include_seabed:
             dist = np.full(len(X), 1e9)

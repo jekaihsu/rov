@@ -6,6 +6,7 @@ import numpy as np
 
 from qysim.controller import FlightController
 from qysim.engine import Simulator
+from qysim.hull_contact import HullContact
 from qysim.physics import KNOT, Vehicle
 from qysim.sensors import SensorConfig
 from qysim.tether import Tether
@@ -216,25 +217,32 @@ def cable(length, current):
 
 
 def impact(speed):
-    # PD (#151) has not merged. This still uses the penalty wrench in World.vehicle_contact.
+    """Unpowered head-on hit of a 0.4 m steel pile through the swept hull contact (PD #151).
+
+    Incident energy is read before the first step that touches, rebound and loss after the first
+    step that is clear again. contact_N is the step's normal impulse over the step length.
+    """
     v = hull()
     w = World()
     w.obstacles = [Cylinder("pile", (1, 0, 0), (1, 0, 30), .4)]
+    contact = HullContact(v)
     v.s.vel[0] = speed
     s = v.s
-    spheres = [(centre, v.definition.hull_radius) for centre in v.definition.hull_centres]
+    zeros = np.zeros_like(s.thrust)
     incident = None
     rebound = None
     rows = []
     for i in range(200):
-        wrench = w.vehicle_contact(i * DT, s.pos, s.q, s.vel, s.omega, hull_spheres=spheres)
-        if np.any(wrench) and incident is None:
-            incident = kinetic(v)
-        if incident is not None and rebound is None and not np.any(wrench):
+        start, q0 = s.pos.copy(), s.q.copy()
+        energy = kinetic(v)
+        v.step(DT, zeros, hull_contact=True)
+        contact.resolve(w, v, start, q0, DT, (i + 1) * DT, "bench")
+        if contact.active and incident is None:
+            incident = energy
+        if incident is not None and rebound is None and not contact.active:
             rebound = -v.world_velocity()[0]
             loss = 1 - kinetic(v) / incident
-        v.step(DT, np.zeros_like(s.thrust), wrench)
-        rows.append(((i + 1) * DT, v.world_velocity()[0], kinetic(v), wrench[0]))
+        rows.append(((i + 1) * DT, v.world_velocity()[0], kinetic(v), contact.impulse_ns / DT))
     if rebound is None or rebound <= 0:
         raise ValueError("no completed rebound")
     return trace(f"pile_{speed}ms", ("time_s", "north_m_s", "kinetic_J", "contact_N"), rows,
