@@ -1,5 +1,5 @@
 {
-  "basis": "task/PE-sensors 4f758e39 (main 24ced038 merged), regenerated 2026-12-10. Simulation regression only.",
+  "basis": "task/PE-sensors 7df5ba1b (main 24ced038 merged), regenerated 2026-12-10. Simulation regression only.",
   "curve_peak_fraction": 0.05,
   "curve_abs_floor": 1e-08,
   "statistics_only_columns": {
@@ -240,28 +240,28 @@
     },
     "coupled_stability": {
       "peak_J": [
-        0.151084969,
-        0.166988649
+        0.151057622,
+        0.166958424
       ],
       "max_excursion_m": [
-        0.683925315,
-        0.755917454
+        0.684712349,
+        0.756787333
       ],
       "peak_N": [
-        4.495628933,
-        4.968853031
+        3.578027424,
+        3.95466189
       ],
       "mean_J": [
-        0.020489313,
-        0.022646083
+        0.020499544,
+        0.022657391
       ],
       "mean_N": [
-        0.386385205,
-        0.427057332
+        0.377993725,
+        0.417782538
       ],
       "rms_N": [
-        0.497220278,
-        0.549559254
+        0.480308562,
+        0.530867358
       ],
       "peak_time_s": [
         114.798,
