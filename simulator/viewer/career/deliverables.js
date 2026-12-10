@@ -4,7 +4,8 @@
 // (clock bearing + depth) and manual confirmations (LOTO) — plus the contacts, tether overloads, tether wraps and
 // safety violations the score deducts. Pure (no DOM): the dive module feeds it states and photo events.
 // It only reads what the server already sends; scoring here is a presentation layer and never touches physics.
-// Readings (growth thickness, CP potential, wall thickness, hole reports) are scenario data shown when the work is done.
+// Readings (growth thickness, CP potential, wall thickness, hole reports) are scenario data shown when the work is
+// done.
 // Optional Chapter-1 fields (truth_cm, growth, rating, compare, gate) are stored on the item for overlays and scoring.
 
 import { comparePose } from './photo_compare.js';
