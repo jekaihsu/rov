@@ -65,6 +65,17 @@ def inverse_mass_matrix(vehicle):
     return np.linalg.inv(matrix)
 
 
+def small_solve(matrix, rhs):
+    """Solve a 2x2..6x6 system directly; fall back to least squares when it is singular."""
+    try:
+        solution = np.linalg.solve(matrix, rhs)
+    except np.linalg.LinAlgError:
+        return np.linalg.lstsq(matrix, rhs, rcond=None)[0]
+    if np.all(np.isfinite(solution)) and np.abs(solution).max() < 1e9:
+        return solution
+    return np.linalg.lstsq(matrix, rhs, rcond=None)[0]
+
+
 def normal_impulses(coupling, need):
     """Nonnegative impulses with coupling @ lam = need on the pushing set (small active-set LCP).
 
@@ -82,7 +93,7 @@ def normal_impulses(coupling, need):
         rows = np.flatnonzero(active)
         if not len(rows):
             return lam
-        lam[rows] = np.linalg.lstsq(coupling[np.ix_(rows, rows)], need[rows], rcond=None)[0]
+        lam[rows] = small_solve(coupling[np.ix_(rows, rows)], need[rows])
         pulling = lam < -1e-12
         short = ~active & (coupling @ lam < need - 1e-9)
         if not pulling.any() and not short.any():
@@ -110,7 +121,7 @@ def separation(overlap, gradients):
     active = [first]
     for _ in range(6):
         rows = gradients[active]
-        shift = np.linalg.lstsq(rows, target[active], rcond=None)[0]
+        shift = rows.T @ small_solve(rows @ rows.T, target[active])
         residual = target - gradients @ shift
         worst = int(np.argmax(residual))
         if residual[worst] <= SKIN / 4:
@@ -333,7 +344,7 @@ class HullContact:
         if rows:
             slip = np.array(rows)
             push = inverse @ slip.T
-            stop = np.linalg.lstsq(slip @ push, slip @ np.concatenate((s.vel, s.omega)), rcond=None)[0]
+            stop = small_solve(slip @ push, slip @ np.concatenate((s.vel, s.omega)))
             stop = np.maximum(stop, 0.)
             caps = np.array(caps)
             scale = min(1., float(np.min(np.where(stop > 1e-15, caps / np.maximum(stop, 1e-15), np.inf))))
