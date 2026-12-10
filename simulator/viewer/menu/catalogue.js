@@ -77,9 +77,10 @@ export function supportsMode(scene, mode) {
   return EXPEDITION_BIOMES.has(scene.world?.biome);
 }
 
-// Scenes reserved for the campaign (incident drills and the onboarding pool) are not free dive sites.
+// Scenes reserved for the campaign (incident drills, the directed prologue site, and the company
+// training pool used by courses) are not free dive sites.
 export function diveSites(scenes, chapters = []) {
-  const reserved = new Set();
+  const reserved = new Set(['tutorial_pool']);
   for (const chapter of chapters) {
     if (chapter.category === 'incident') reserved.add(chapter.scenario);
   }
@@ -89,6 +90,18 @@ export function diveSites(scenes, chapters = []) {
   if (story.length) reserved.add(story[0].scenario);
   return scenes.filter(function isSite(scene) {
     return !reserved.has(scene.key);
+  });
+}
+
+export function unlockedDiveSites(scenes, chapters, completed) {
+  const unlocked = new Set();
+  for (const chapter of chaptersByCategory(chapters, 'story')) {
+    const status = chapterStatus(chapter, completed);
+    if (status === 'open' || status === 'done') unlocked.add(chapter.scenario);
+  }
+  if (completed.includes('prologue')) unlocked.add('korean_castle');
+  return scenes.filter(function unlockedSite(scene) {
+    return unlocked.has(scene.key);
   });
 }
 

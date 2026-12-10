@@ -6,5 +6,15 @@
   "ui": "介面",
   "warning": "警告",
   "music": "音樂",
-  "mute": "靜音"
+  "voice": "語音",
+  "mute": "靜音",
+  "radioScene": "無線電場景",
+  "radioUnderwater": "水下無線電",
+  "radioDeck": "甲板對講",
+  "radioDry": "乾淨原音",
+  "radioCustom": "自訂",
+  "radioBandwidth": "頻寬限制",
+  "radioCompression": "壓縮",
+  "radioNoise": "雜訊",
+  "radioClicks": "按鍵喀聲"
 }

@@ -1,0 +1,456 @@
+{
+  "format": "rov-theme-narration-1",
+  "duration": 108,
+  "entries": [
+    {
+      "id": "theme-01",
+      "language": "zh-Hant",
+      "text": "每次清晨出港，我都以為，今天只是下一張工單。艇上的人，也一樣。",
+      "start": 0,
+      "end": 10,
+      "tone": "平靜、熟悉；清晨值班的回憶，不帶預告片腔。"
+    },
+    {
+      "id": "theme-01",
+      "language": "en",
+      "text": "Every morning we left port expecting another job. Everyone aboard thought the same.",
+      "start": 0,
+      "end": 10,
+      "tone": "平靜、熟悉；清晨值班的回憶，不帶預告片腔。"
+    },
+    {
+      "id": "theme-01",
+      "language": "zh-Hans",
+      "text": "每次清晨出港，我都以为，今天只是下一张工单。艇上的人，也一样。",
+      "start": 0,
+      "end": 10,
+      "tone": "平靜、熟悉；清晨值班的回憶，不帶預告片腔。"
+    },
+    {
+      "id": "theme-01",
+      "language": "ja",
+      "text": "朝、港を出るたび、いつもの仕事だと思っていた。艇の仲間も同じだった。",
+      "start": 0,
+      "end": 10,
+      "tone": "平靜、熟悉；清晨值班的回憶，不帶預告片腔。"
+    },
+    {
+      "id": "theme-02",
+      "language": "zh-Hant",
+      "text": "樁林裡看接縫。一張一張，留給下一班判讀。",
+      "start": 10,
+      "end": 18,
+      "tone": "專注、平實；句間短停。"
+    },
+    {
+      "id": "theme-02",
+      "language": "en",
+      "text": "We checked joints among the piles. Each image was for the next shift.",
+      "start": 10,
+      "end": 18,
+      "tone": "專注、平實；句間短停。"
+    },
+    {
+      "id": "theme-02",
+      "language": "zh-Hans",
+      "text": "桩林里看接缝。一张一张，留给下一班判读。",
+      "start": 10,
+      "end": 18,
+      "tone": "專注、平實；句間短停。"
+    },
+    {
+      "id": "theme-02",
+      "language": "ja",
+      "text": "杭の間で継ぎ目を確かめる。一枚ずつ、次の班へ残す。",
+      "start": 10,
+      "end": 18,
+      "tone": "專注、平實；句間短停。"
+    },
+    {
+      "id": "theme-03",
+      "language": "zh-Hant",
+      "text": "網衣旁，燈收一格。留出距離，也留一條退路。",
+      "start": 18,
+      "end": 26,
+      "tone": "放輕聲音；尊重現場與魚群。"
+    },
+    {
+      "id": "theme-03",
+      "language": "en",
+      "text": "Beside the nets, we dimmed the lights. Kept our distance. Kept a way back.",
+      "start": 18,
+      "end": 26,
+      "tone": "放輕聲音；尊重現場與魚群。"
+    },
+    {
+      "id": "theme-03",
+      "language": "zh-Hans",
+      "text": "网衣旁，灯收一格。留出距离，也留一条退路。",
+      "start": 18,
+      "end": 26,
+      "tone": "放輕聲音；尊重現場與魚群。"
+    },
+    {
+      "id": "theme-03",
+      "language": "ja",
+      "text": "網のそばでは、灯りを落とす。距離を保ち、戻る道も残す。",
+      "start": 18,
+      "end": 26,
+      "tone": "放輕聲音；尊重現場與魚群。"
+    },
+    {
+      "id": "theme-04",
+      "language": "zh-Hant",
+      "text": "沉船不說話。看不清的地方，報告就留白。",
+      "start": 26,
+      "end": 34,
+      "tone": "安靜、篤定；不是神祕驚悚。"
+    },
+    {
+      "id": "theme-04",
+      "language": "en",
+      "text": "A wreck says nothing. Where we could not see, the report left a gap.",
+      "start": 26,
+      "end": 34,
+      "tone": "安靜、篤定；不是神祕驚悚。"
+    },
+    {
+      "id": "theme-04",
+      "language": "zh-Hans",
+      "text": "沉船不说话。看不清的地方，报告就留白。",
+      "start": 26,
+      "end": 34,
+      "tone": "安靜、篤定；不是神祕驚悚。"
+    },
+    {
+      "id": "theme-04",
+      "language": "ja",
+      "text": "沈船は何も語らない。見えない所は、報告に空白を残す。",
+      "start": 26,
+      "end": 34,
+      "tone": "安靜、篤定；不是神祕驚悚。"
+    },
+    {
+      "id": "theme-05",
+      "language": "zh-Hant",
+      "text": "後來，汐頁台的新聞，反覆提起礫環海峽。日常的班表，開始改了。",
+      "start": 34,
+      "end": 44,
+      "tone": "語尾收緊；以已公布的新聞為背景。"
+    },
+    {
+      "id": "theme-05",
+      "language": "en",
+      "text": "Then Xiye TV kept returning to the Lihuan Strait. Our ordinary shift schedule began to change.",
+      "start": 34,
+      "end": 44,
+      "tone": "語尾收緊；以已公布的新聞為背景。"
+    },
+    {
+      "id": "theme-05",
+      "language": "zh-Hans",
+      "text": "后来，汐页台的新闻，反复提起砾环海峡。日常的班表，开始改了。",
+      "start": 34,
+      "end": 44,
+      "tone": "語尾收緊；以已公布的新聞為背景。"
+    },
+    {
+      "id": "theme-05",
+      "language": "ja",
+      "text": "やがて汐頁台は、礫環海峡を繰り返し伝えた。いつもの勤務表が変わり始めた。",
+      "start": 34,
+      "end": 44,
+      "tone": "語尾收緊；以已公布的新聞為背景。"
+    },
+    {
+      "id": "theme-06",
+      "language": "zh-Hant",
+      "text": "霧汀邦斷了訊。街區也停電。有人一直等著回音。",
+      "start": 44,
+      "end": 52,
+      "tone": "壓低、克制；不把通信與停電說成直接因果。"
+    },
+    {
+      "id": "theme-06",
+      "language": "en",
+      "text": "Wuting lost contact. Districts lost power too. People waited for an answer.",
+      "start": 44,
+      "end": 52,
+      "tone": "壓低、克制；不把通信與停電說成直接因果。"
+    },
+    {
+      "id": "theme-06",
+      "language": "zh-Hans",
+      "text": "雾汀邦断了讯。街区也停电。有人一直等着回音。",
+      "start": 44,
+      "end": 52,
+      "tone": "壓低、克制；不把通信與停電說成直接因果。"
+    },
+    {
+      "id": "theme-06",
+      "language": "ja",
+      "text": "ウーティン邦の通信が途絶えた。街では停電も。返事を待つ人がいた。",
+      "start": 44,
+      "end": 52,
+      "tone": "壓低、克制；不把通信與停電說成直接因果。"
+    },
+    {
+      "id": "theme-07",
+      "language": "zh-Hant",
+      "text": "九月留下的原片，我們重新看過。先停推，等泥沙散去，再找斷點。",
+      "start": 52,
+      "end": 62,
+      "tone": "回看九月；冷靜回述作業程序。"
+    },
+    {
+      "id": "theme-07",
+      "language": "en",
+      "text": "We reviewed the September footage. Stop thrust. Let the silt settle. Then look for the break.",
+      "start": 52,
+      "end": 62,
+      "tone": "回看九月；冷靜回述作業程序。"
+    },
+    {
+      "id": "theme-07",
+      "language": "zh-Hans",
+      "text": "九月留下的原片，我们重新看过。先停推，等泥沙散去，再找断点。",
+      "start": 52,
+      "end": 62,
+      "tone": "回看九月；冷靜回述作業程序。"
+    },
+    {
+      "id": "theme-07",
+      "language": "ja",
+      "text": "九月の映像を見直した。推力を止め、泥が沈むのを待つ。それから断点を探す。",
+      "start": 52,
+      "end": 62,
+      "tone": "回看九月；冷靜回述作業程序。"
+    },
+    {
+      "id": "theme-08",
+      "language": "zh-Hant",
+      "text": "拖痕和斷端，分別留證。回收後，才確認是錨害。",
+      "start": 62,
+      "end": 70,
+      "tone": "慎重；強調鑑定來源，不指認船籍。"
+    },
+    {
+      "id": "theme-08",
+      "language": "en",
+      "text": "Drag marks and broken ends were documented. Recovery confirmed anchor damage.",
+      "start": 62,
+      "end": 70,
+      "tone": "慎重；強調鑑定來源，不指認船籍。"
+    },
+    {
+      "id": "theme-08",
+      "language": "zh-Hans",
+      "text": "拖痕和断端，分别留证。回收后，才确认是锚害。",
+      "start": 62,
+      "end": 70,
+      "tone": "慎重；強調鑑定來源，不指認船籍。"
+    },
+    {
+      "id": "theme-08",
+      "language": "ja",
+      "text": "引きずり跡も、断端も記録した。回収して初めて、錨による損傷と確認できた。",
+      "start": 62,
+      "end": 70,
+      "tone": "慎重；強調鑑定來源，不指認船籍。"
+    },
+    {
+      "id": "theme-09",
+      "language": "zh-Hant",
+      "text": "我又想起八月那一趟。機體過了鋼構，纜還在後面。張力上來，先停。照來路退。",
+      "start": 70,
+      "end": 86,
+      "tone": "張力升高時縮短句子；不吼叫，退回時放鬆。"
+    },
+    {
+      "id": "theme-09",
+      "language": "en",
+      "text": "I remembered that August dive. The vehicle cleared the steel. Its tether had not. Tension rises. Stop. Back out the way you came.",
+      "start": 70,
+      "end": 86,
+      "tone": "張力升高時縮短句子；不吼叫，退回時放鬆。"
+    },
+    {
+      "id": "theme-09",
+      "language": "zh-Hans",
+      "text": "我又想起八月那一趟。机体过了钢构，缆还在后面。张力上来，先停。照来路退。",
+      "start": 70,
+      "end": 86,
+      "tone": "張力升高時縮短句子；不吼叫，退回時放鬆。"
+    },
+    {
+      "id": "theme-09",
+      "language": "ja",
+      "text": "八月の潜航を思い出した。機体は鋼材を抜けても、テザーは後ろに残る。張力が上がる。止める。来た道を戻る。",
+      "start": 70,
+      "end": 86,
+      "tone": "張力升高時縮短句子；不吼叫，退回時放鬆。"
+    },
+    {
+      "id": "theme-10",
+      "language": "zh-Hant",
+      "text": "接續交給修纜班。我們複查落底，岸上再測一次。",
+      "start": 86,
+      "end": 94,
+      "tone": "務實、漸鬆；功勞屬各工班。"
+    },
+    {
+      "id": "theme-10",
+      "language": "en",
+      "text": "The repair crew made the splice. We checked the seabed. Shore teams tested the line.",
+      "start": 86,
+      "end": 94,
+      "tone": "務實、漸鬆；功勞屬各工班。"
+    },
+    {
+      "id": "theme-10",
+      "language": "zh-Hans",
+      "text": "接续交给修缆班。我们复查落底，岸上再测一次。",
+      "start": 86,
+      "end": 94,
+      "tone": "務實、漸鬆；功勞屬各工班。"
+    },
+    {
+      "id": "theme-10",
+      "language": "ja",
+      "text": "接続は修理班へ。私たちは着底を確認し、陸上の班が回線を試験した。",
+      "start": 86,
+      "end": 94,
+      "tone": "務實、漸鬆；功勞屬各工班。"
+    },
+    {
+      "id": "theme-11",
+      "language": "zh-Hant",
+      "text": "診所終於接了。第一盞燈亮起，隔壁街還暗著。明天，仍有人等我們出港。",
+      "start": 94,
+      "end": 106,
+      "tone": "輕微釋然；最後一句留責任感，不作勝利宣言。"
+    },
+    {
+      "id": "theme-11",
+      "language": "en",
+      "text": "The clinic finally answered. One light came back. The next street was still dark. Tomorrow, someone would need us out there again.",
+      "start": 94,
+      "end": 106,
+      "tone": "輕微釋然；最後一句留責任感，不作勝利宣言。"
+    },
+    {
+      "id": "theme-11",
+      "language": "zh-Hans",
+      "text": "诊所终于接了。第一盏灯亮起，隔壁街还暗着。明天，仍有人等我们出港。",
+      "start": 94,
+      "end": 106,
+      "tone": "輕微釋然；最後一句留責任感，不作勝利宣言。"
+    },
+    {
+      "id": "theme-11",
+      "language": "ja",
+      "text": "診療所につながった。一つ灯りが戻った。隣の通りはまだ暗い。明日も、出港を待つ人がいる。",
+      "start": 94,
+      "end": 106,
+      "tone": "輕微釋然；最後一句留責任感，不作勝利宣言。"
+    }
+  ],
+  "social_entries": [
+    {
+      "id": "theme-social-01",
+      "language": "zh-Hant",
+      "text": "原本，只是下一張工單。後來，霧汀邦斷了訊。",
+      "start": 0,
+      "end": 9,
+      "tone": "平靜轉凝重；短句，留半秒換氣。"
+    },
+    {
+      "id": "theme-social-01",
+      "language": "en",
+      "text": "It was another routine job. Then Wuting lost contact.",
+      "start": 0,
+      "end": 9,
+      "tone": "平靜轉凝重；短句，留半秒換氣。"
+    },
+    {
+      "id": "theme-social-01",
+      "language": "zh-Hans",
+      "text": "原本，只是下一张工单。后来，雾汀邦断了讯。",
+      "start": 0,
+      "end": 9,
+      "tone": "平靜轉凝重；短句，留半秒換氣。"
+    },
+    {
+      "id": "theme-social-01",
+      "language": "ja",
+      "text": "いつもの仕事だった。やがて、ウーティン邦の通信が途絶えた。",
+      "start": 0,
+      "end": 9,
+      "tone": "平靜轉凝重；短句，留半秒換氣。"
+    },
+    {
+      "id": "theme-social-02",
+      "language": "zh-Hant",
+      "text": "水下看不清，就先停。留下影像，也留好退路。",
+      "start": 10,
+      "end": 20,
+      "tone": "專注、緊繃但不喊；停字後稍停。"
+    },
+    {
+      "id": "theme-social-02",
+      "language": "en",
+      "text": "When the water hides the view, stop. Record what you see. Keep a way back.",
+      "start": 10,
+      "end": 20,
+      "tone": "專注、緊繃但不喊；停字後稍停。"
+    },
+    {
+      "id": "theme-social-02",
+      "language": "zh-Hans",
+      "text": "水下看不清，就先停。留下影像，也留好退路。",
+      "start": 10,
+      "end": 20,
+      "tone": "專注、緊繃但不喊；停字後稍停。"
+    },
+    {
+      "id": "theme-social-02",
+      "language": "ja",
+      "text": "水中で見えなくなったら、止まる。映像を残し、戻る道を確かめる。",
+      "start": 10,
+      "end": 20,
+      "tone": "專注、緊繃但不喊；停字後稍停。"
+    },
+    {
+      "id": "theme-social-03",
+      "language": "zh-Hant",
+      "text": "診所接了。明天，仍有人等我們出港。",
+      "start": 20,
+      "end": 28,
+      "tone": "釋然但克制；最後留音樂與標題。"
+    },
+    {
+      "id": "theme-social-03",
+      "language": "en",
+      "text": "The clinic answers. Tomorrow, someone will need us out there again.",
+      "start": 20,
+      "end": 28,
+      "tone": "釋然但克制；最後留音樂與標題。"
+    },
+    {
+      "id": "theme-social-03",
+      "language": "zh-Hans",
+      "text": "诊所接了。明天，仍有人等我们出港。",
+      "start": 20,
+      "end": 28,
+      "tone": "釋然但克制；最後留音樂與標題。"
+    },
+    {
+      "id": "theme-social-03",
+      "language": "ja",
+      "text": "診療所につながった。明日も、出港を待つ人がいる。",
+      "start": 20,
+      "end": 28,
+      "tone": "釋然但克制；最後留音樂與標題。"
+    }
+  ]
+}

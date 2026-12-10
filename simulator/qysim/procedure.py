@@ -21,6 +21,8 @@ CHECKS = ('seals', 'connector', 'trim', 'power', 'communication', 'camera', 'lig
           'thrusters', 'instruments', 'unlock')
 # Deck flow: hands-on checks in order. Visual first (power off), then power and the in-air function tests.
 DECK_CHECKS = ('walkaround', 'power', 'thrusters', 'lights', 'camera')
+# Opt-in trim step (begin trim:true): one real ballast choice between the walk-around and power.
+TRIM_ORDER = ('walkaround', 'trim', 'power', 'thrusters', 'lights', 'camera')
 # Routine items the crew reports over the radio: (key, event that starts the timer, delay in seconds).
 CREW_REPORTS = (('trim', 'begin', 4.), ('instruments', 'power', 2.), ('communication', 'power', 4.),
                 ('tender', 'launch', 2.))
@@ -79,17 +81,39 @@ class Procedure:
         self.missed = None
         self.fix_left = 0.
         self.crew = []
+        self.hands_on = None        # deck flow: optional subset of checks done by hand; the crew reports the rest
         self.crew_due = {}
         self.dive_time = 0.
         self.run_time = 0.
+        # Trim step is off until begin asks for it. The offer is computed once; match stays server-side.
+        self.trim_enabled = False
+        self.trim_density = None
+        self.trim_equipment = ()
+        self.trim_offer = None
+        self.trim_selected = None
+        self.trim_verdict = None
+        self.trim_watch = None
+        self.trim_z0 = None
 
     @property
     def can_unlock(self):
         return not self.active or self.phase == 'diving'
 
+    def _full_order(self):
+        if self.flow == 'deck' and self.trim_enabled:
+            return TRIM_ORDER
+        if self.flow == 'deck':
+            return DECK_CHECKS
+        return CHECKS
+
+    def _order(self):
+        if self.flow == 'deck' and self.hands_on:
+            return self.hands_on
+        return self._full_order()
+
     @property
     def next_check(self):
-        order = DECK_CHECKS if self.flow == 'deck' else CHECKS
+        order = self._order()
         return order[len(self.checked)] if len(self.checked) < len(order) else None
 
     def action(self, msg):
@@ -106,6 +130,8 @@ class Procedure:
                 return {'type': 'procedure_result', 'procedure': self.state()}
             # Validated before anything moves, so a refused begin leaves the vehicle where it was.
             defect = self._plant(msg) if msg.get('flow') == 'deck' else None
+            trim_ctx = self._trim_request(msg)
+            hands_on = self._hands_on(msg.get('checks'), trim_ctx is not None) if msg.get('flow') == 'deck' else None
             self.active = True
             self.phase = 'checks'
             sim.vehicle.s.pos[:] = sim.scenario.spool_pos
@@ -116,7 +142,9 @@ class Procedure:
             # The sensors read the deck, not the water the scenario would have started in.
             sim.sensors.reset(sim)
             if msg.get('flow') == 'deck':
-                self._begin_deck(msg, defect)
+                self._begin_deck(msg, defect, trim_ctx, hands_on)
+        elif self.trim_enabled and self._trim_action(action, msg):
+            return {'type': 'procedure_result', 'procedure': self.state()}
         elif self.flow == 'deck' and self._deck_action(action, msg):
             return {'type': 'procedure_result', 'procedure': self.state()}
         elif action == 'check' and self.phase == 'checks':
@@ -132,7 +160,7 @@ class Procedure:
             self._pulse(msg)
         elif action == 'skip' and self.phase == 'checks' and self.flow == 'deck':
             # Skipping creates no fault by itself; a planted defect that was not found stays on the vehicle.
-            self.penalty += len(DECK_CHECKS) - len(self.checked)
+            self.penalty += len(self._order()) - len(self.checked)
             self.diagnostic_left = self.boot_left = self.fix_left = 0.
             self.lamps = False
             self._enter_launch()
@@ -147,23 +175,8 @@ class Procedure:
         elif action == 'lower' and self.phase == 'launch':
             if msg.get('point') != 'upstream' or not self.confirmed:
                 raise ValueError('請選上游下水點並與纜線手確認；禁止拋擲')
-            self.phase = 'water_check'
-            sim.vehicle.s.pos[:] = sim.scenario.spool_pos
-            sim.vehicle.s.pos[2] = .5
-            flow = sim.world.current.sample(sim.vehicle.s.pos, sim.world.seabed_depth, sim.t)
-            horizontal = math.hypot(float(flow[0]), float(flow[1]))
-            if horizontal > .01:
-                sim.vehicle.s.pos[0] -= float(flow[0]) / horizontal
-                sim.vehicle.s.pos[1] -= float(flow[1]) / horizontal
-            sim.vehicle.s.vel[:] = 0
-            from .tether import Tether
-            from .physics import q_rot
-            gland = sim.vehicle.s.pos + q_rot(sim.vehicle.s.q, sim.tether.gland_body)
-            sim.tether = Tether(sim.world, sim.tether.spool, gland,
-                                sim.tether.length, gland_body=sim.tether.gland_body)
-            sim.tether.settle(2., sim.vehicle.s.pos, sim.vehicle.s.q)
-            sim.sensors.reset(sim)
-        elif action == 'water_confirm' and self.phase == 'water_check':
+            self._lower_in()
+        elif action == 'water_confirm' and self.phase in ('water_check', 'trim_test'):
             self.phase = 'diving'
         elif action == 'recover' and self.phase == 'diving':
             if sim.depth > .8 or sim.rc.rc_lock != 1:
@@ -193,17 +206,173 @@ class Procedure:
         self.diagnostic_left = DIAGNOSTIC_S
 
     # ── deck flow ────────────────────────────────────────────────────────────
-    def _begin_deck(self, msg, defect):
+    def _begin_deck(self, msg, defect, trim_ctx=None, hands_on=None):
         self.flow = 'deck'
+        self.hands_on = None
+        if trim_ctx is not None:
+            self._arm_trim(trim_ctx)
         self._schedule('begin')
         if msg.get('checks') == 'crew':
             # Easier presets: the crew has done the checks; no defect is planted and nothing is penalised.
-            self.checked = list(DECK_CHECKS)
+            # With trim on, they also fitted the plan that matches today's water and tools.
+            self.checked = list(self._order())
             self.powered = True
+            if self.trim_enabled:
+                self._apply_plan(self.trim_offer['match'])
             self._enter_launch()
             self._report('tender')
             return
+        self.hands_on = hands_on
         self.defect = defect
+
+    @staticmethod
+    def _hands_on(keys, trim):
+        """Optional ``checks`` list: the deck checks the pilot does by hand, kept in the usual order."""
+        if not isinstance(keys, list):
+            return None
+        order = TRIM_ORDER if trim else DECK_CHECKS
+        if not keys or any(not isinstance(key, str) or key not in order for key in keys):
+            raise ValueError('checks 清單只能含本流程的檢查項目')
+        return tuple(key for key in order if key in keys)
+
+    def _crew_finishes(self):
+        """After the hands-on subset the crew does the remaining checks and reports them over the radio."""
+        for key in self._full_order():
+            if key in self.checked:
+                continue
+            if key == 'power' and not self.powered:
+                self.powered = True
+                self._schedule('power')
+            if key == 'trim' and self.trim_enabled:
+                self._apply_plan(self.trim_offer['match'])
+            self._report(key)
+
+    def _trim_request(self, msg):
+        """None when trim is off. A bad optional field is refused before the vehicle moves."""
+        if msg.get('trim') is None or msg.get('trim') is False:
+            return None
+        if msg.get('trim') is not True:
+            raise ValueError('trim 必須是布林值')
+        if msg.get('flow') != 'deck':
+            raise ValueError('配平步驟只在甲板流程')
+        from .trim import parse_request
+        return parse_request(self.sim.scenario, msg)
+
+    def _arm_trim(self, ctx):
+        from .trim import build_offer
+        density, equipment = ctx
+        self.trim_enabled = True
+        self.trim_density = density
+        self.trim_equipment = equipment
+        self.trim_offer = build_offer(self.sim.vehicle, density, equipment)
+
+    def _apply_plan(self, plan):
+        from .trim import PLANS, realize
+        if plan not in PLANS:
+            raise ValueError('未知的配重')
+        self.trim_selected = plan
+        self.trim_verdict = None
+        self.trim_watch = None
+        self.sim.vehicle.trim_load = realize(
+            self.sim.vehicle, self.trim_density, self.trim_equipment, plan, self.trim_offer)
+
+    def _trim_public(self):
+        offer = self.trim_offer
+        return {
+            'density': round(self.trim_density, 1),
+            'water': offer['water'],
+            'gear': offer['gear'],
+            'choices': offer['choices'],
+            'selected': self.trim_selected,
+            'verdict': self.trim_verdict,
+            'watching': self.phase == 'trim_test' and self.trim_verdict is None,
+        }
+
+    def _trim_action(self, action, msg):
+        """Ballast choice, the hands-off watch, and a return to the deck. False if not our phase."""
+        if action == 'ballast' and self.phase == 'checks' and self.next_check == 'trim':
+            self._apply_plan(msg.get('plan'))
+            self._complete('trim')
+        elif action == 'ballast' and self.phase == 'trim_adjust':
+            self._apply_plan(msg.get('plan'))
+        elif action == 'trim_test' and self.phase == 'water_check':
+            self._begin_trim_test()
+        elif action == 'return_deck' and self.phase in ('trim_test', 'water_check'):
+            self._return_deck()
+        elif action == 'lower' and self.phase == 'trim_adjust':
+            if not self.trim_selected:
+                raise ValueError('先選定配重')
+            self._lower_in()
+        else:
+            return False
+        self.events.append({'t': round(self.sim.t, 2), 'action': action, 'phase': self.phase})
+        return True
+
+    def _lower_in(self):
+        """Put the vehicle in the water just downstream of the spool. Shared by the first launch and a re-trim."""
+        sim = self.sim
+        self.phase = 'water_check'
+        self.trim_verdict = None
+        sim.vehicle.s.pos[:] = sim.scenario.spool_pos
+        sim.vehicle.s.pos[2] = .5
+        flow = sim.world.current.sample(sim.vehicle.s.pos, sim.world.seabed_depth, sim.t)
+        horizontal = math.hypot(float(flow[0]), float(flow[1]))
+        if horizontal > .01:
+            sim.vehicle.s.pos[0] -= float(flow[0]) / horizontal
+            sim.vehicle.s.pos[1] -= float(flow[1]) / horizontal
+        sim.vehicle.s.vel[:] = 0
+        from .tether import Tether
+        from .physics import q_rot
+        gland = sim.vehicle.s.pos + q_rot(sim.vehicle.s.q, sim.tether.gland_body)
+        sim.tether = Tether(sim.world, sim.tether.spool, gland,
+                            sim.tether.length, gland_body=sim.tether.gland_body)
+        sim.tether.settle(2., sim.vehicle.s.pos, sim.vehicle.s.q)
+        sim.sensors.reset(sim)
+
+    def _begin_trim_test(self):
+        """Push the vehicle down and let go: the real half-depth release, at a training depth."""
+        from .physics import q_from_euler, q_rot, q_to_euler
+        from .tether import Tether
+        from .trim import TEST_DEPTH_M
+        sim = self.sim
+        self.phase = 'trim_test'
+        self.trim_verdict = None
+        self.trim_watch = 0.
+        yaw = q_to_euler(sim.vehicle.s.q)[2]
+        sim.vehicle.s.q = q_from_euler(0., 0., yaw)
+        sim.vehicle.s.omega[:] = 0
+        sim.vehicle.s.vel[:] = 0
+        sim.vehicle.s.pos[2] = TEST_DEPTH_M
+        gland = sim.vehicle.s.pos + q_rot(sim.vehicle.s.q, sim.tether.gland_body)
+        sim.tether = Tether(sim.world, sim.tether.spool, gland,
+                            sim.tether.length, gland_body=sim.tether.gland_body)
+        sim.tether.settle(1., sim.vehicle.s.pos, sim.vehicle.s.q)
+        sim.vehicle.s.vel[:] = 0
+        sim.vehicle.s.omega[:] = 0
+        self.trim_z0 = float(sim.vehicle.s.pos[2])
+
+    def _return_deck(self):
+        from .physics import q_from_euler, q_to_euler
+        sim = self.sim
+        self.phase = 'trim_adjust'
+        self.trim_verdict = None
+        self.trim_watch = None
+        yaw = q_to_euler(sim.vehicle.s.q)[2]
+        sim.vehicle.s.q = q_from_euler(0., 0., yaw)
+        sim.vehicle.s.vel[:] = 0
+        sim.vehicle.s.omega[:] = 0
+        sim.vehicle.s.pos[:] = sim.scenario.spool_pos
+        sim.vehicle.s.pos[0] += 2.
+        sim.vehicle.s.pos[2] = -.5
+
+    def _judge_trim(self):
+        from .physics import q_to_euler
+        from .trim import classify
+        sim = self.sim
+        roll, pitch, _ = q_to_euler(sim.vehicle.s.q)
+        verdict = classify(float(sim.vehicle.s.pos[2]) - self.trim_z0, math.degrees(roll), math.degrees(pitch))
+        self.trim_verdict = verdict
+        self.events.append({'t': round(sim.t, 2), 'action': 'crew', 'key': f'trim_{verdict}', 'phase': self.phase})
 
     def _plant(self, msg):
         """One seeded defect, only when the client's context allows it (career, campaign, exam) or forces one."""
@@ -234,6 +403,8 @@ class Procedure:
 
     def _schedule(self, trigger):
         for key, start, delay in CREW_REPORTS:
+            if self.trim_enabled and key == 'trim':
+                continue
             if start == trigger and key not in self.crew and key not in self.crew_due:
                 self.crew_due[key] = self.elapsed + delay
 
@@ -249,8 +420,9 @@ class Procedure:
     def _enter_launch(self):
         """All deck checks done or skipped: a defect not cleared by now is missed and armed as a dive fault."""
         for key, _, _ in CREW_REPORTS:
-            if key != 'tender':
-                self._report(key)
+            if key == 'tender' or (self.trim_enabled and key == 'trim'):
+                continue
+            self._report(key)
         if self.defect and not self.defect['fixed']:
             self.missed = self.defect['kind']
         self.phase = 'launch'
@@ -261,7 +433,9 @@ class Procedure:
         self.events.append({'t': round(self.sim.t, 2), 'action': 'checked', 'key': key, 'phase': self.phase})
         if key == 'power':
             self._schedule('power')
-        if len(self.checked) == len(DECK_CHECKS):
+        if len(self.checked) == len(self._order()):
+            if self.hands_on:
+                self._crew_finishes()
             self._enter_launch()
 
     @staticmethod
@@ -354,6 +528,11 @@ class Procedure:
                 self._complete('thrusters')
         elif self.phase == 'launch' and self.elapsed >= self.crew_due.get('tender', math.inf):
             self._report('tender')
+        elif self.phase == 'trim_test' and self.trim_verdict is None:
+            self.trim_watch += dt
+            from .trim import WATCH_S
+            if self.trim_watch >= WATCH_S:
+                self._judge_trim()
         elif self.phase == 'diving' and self.missed:
             self._missed_fault(dt)
 
@@ -409,7 +588,7 @@ class Procedure:
             self._dry_warning()
         if self.flow == 'deck':
             self._deck_step(dt)
-        if self.phase in ('checks', 'launch', 'post', 'inspect', 'log', 'complete'):
+        if self.phase in ('checks', 'launch', 'trim_adjust', 'post', 'inspect', 'log', 'complete'):
             sim.vehicle.s.pos[2] = -.5
             sim.vehicle.s.vel[:] = 0
         if self.phase == 'diving' and sim.depth > 1 and self.failures:
@@ -453,10 +632,12 @@ class Procedure:
         if self.diagnostic_left > 0:
             state['diagnostic_index'] = self.diagnostic
         if self.flow == 'deck':
-            state.update(flow='deck', order=list(DECK_CHECKS), stations=list(STATIONS), seen=sorted(self.seen),
+            state.update(flow='deck', order=list(self._order()), stations=list(STATIONS), seen=sorted(self.seen),
                          crew=list(self.crew), powered=self.powered, boot=round(self.boot_left, 2),
                          lamps=self.lamps, fix=round(self.fix_left, 2),
                          defect=dict(self.defect) if self.defect else None)
+            if self.trim_enabled:
+                state['trim'] = self._trim_public()
         return state
 
     def score(self, base):
@@ -470,7 +651,7 @@ class Procedure:
 
     def deck_step(self, dt):
         """Deck or recovery line supports the hull; recovery uses a prescribed hauling rate."""
-        supported = ('checks', 'launch', 'recovering', 'post', 'inspect', 'log', 'complete')
+        supported = ('checks', 'launch', 'trim_adjust', 'recovering', 'post', 'inspect', 'log', 'complete')
         if not self.active or self.phase not in supported:
             return False
         sim = self.sim

@@ -77,13 +77,24 @@ class PenVariantTest(unittest.TestCase):
     """Site variants the chapter-2 work orders launch: same pen, start point and current setting only."""
 
     def test_variants_share_the_pen_and_lower_the_current(self):
+        from qysim import chapter2 as c2
         from qysim.aquaculture import CENTER, RADIUS
         base = scenarios.build("aquaculture_pen", 0)
-        for key in ("aquaculture_pen_slack", "aquaculture_pen_inside"):
+        for key in ("aquaculture_pen_slack", "aquaculture_pen_inside", "aquaculture_pen_escape"):
             variant = scenarios.build(key, 0)
-            self.assertEqual(len(variant.obstacles), len(base.obstacles), key)
-            self.assertEqual(variant.seabed_depth, base.seabed_depth, key)
-            self.assertLess(variant.current.surface_kn, base.current.surface_kn, key)
+            if key == "aquaculture_pen_inside":
+                # C2-2 drops the seabed to the net floor and removes floor panels so silt jets hit fluff.
+                self.assertEqual(variant.seabed_depth, c2.INSIDE_SEABED, key)
+                self.assertLess(len(variant.obstacles), len(base.obstacles), key)
+                self.assertFalse(any(str(o.name).startswith("pen-floor-") for o in variant.obstacles), key)
+            else:
+                self.assertEqual(len(variant.obstacles), len(base.obstacles), key)
+                self.assertEqual(variant.seabed_depth, base.seabed_depth, key)
+            if key == "aquaculture_pen_escape":
+                self.assertGreater(variant.current.surface_kn, base.current.surface_kn * 0.5, key)
+                self.assertIn("escape", variant.summary()["aquaculture"], key)
+            else:
+                self.assertLess(variant.current.surface_kn, base.current.surface_kn, key)
             self.assertIn("aquaculture", variant.summary(), key)
         inside = scenarios.build("aquaculture_pen_inside", 0)
         offset = ((inside.start_pos[0] - CENTER[0]) ** 2 + (inside.start_pos[1] - CENTER[1]) ** 2) ** .5
@@ -94,8 +105,27 @@ class PenVariantTest(unittest.TestCase):
         from qysim.operations import ensure_objects
         sim = Simulator("aquaculture_pen_inside", 0)
         kinds = {entry["kind"] for entry in ensure_objects(sim).values()}
-        self.assertEqual(kinds, {"dead_fish"})
+        self.assertEqual(kinds, {"dead_fish", "collection_basket"})
 
+
+class Chapter1SiteVariantTest(unittest.TestCase):
+    """Harbor / hull chapter-1 variants: same site builders, scene-data physics turns in chapter1.py."""
+
+    def test_harbor_and_hull_variants_keep_geometry(self):
+        """Each C1 variant keeps its Y5 launch's site and changes only water, current and tether (chapter1.py)."""
+        pairs = (("harbor_inspection_turbid", "harbor_growth", 6.0),
+                 ("harbor_inspection_signoff", "harbor_signoff", 5.0),
+                 ("hull_inspection_berth", "hull_quarter", 5.0))
+        for key, base_key, visibility in pairs:
+            variant = scenarios.build(key, 0)
+            base = scenarios.build(base_key, 0)
+            self.assertEqual(len(variant.obstacles), len(base.obstacles), key)
+            self.assertEqual(variant.seabed_depth, base.seabed_depth, key)
+            self.assertEqual(tuple(variant.start_pos), tuple(base.start_pos), key)
+            self.assertEqual(variant.visibility_m, visibility, key)
+        for key in ("harbor_inspection_turbid", "harbor_inspection_signoff"):
+            self.assertTrue(scenarios.is_harbor_site(key), key)
+        self.assertIn("sonar_search_echoes", scenarios.LIBRARY)
 
 if __name__ == "__main__":
     unittest.main()

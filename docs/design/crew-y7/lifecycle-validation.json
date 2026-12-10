@@ -1,0 +1,17 @@
+{
+  "before": {
+    "geometries": 51,
+    "textures": 58
+  },
+  "disposed": {
+    "geometries": 49,
+    "textures": 9
+  },
+  "rebuilt": {
+    "geometries": 51,
+    "textures": 54
+  },
+  "ownedBoneTextures": 49,
+  "sameGeometry": true,
+  "note": "Actual browser rendered four actors at each distance, disposed/recreated the cast, and checked geometry identity and bone-texture release. The radio owns two small geometries; library geometry and maps remain shared."
+}

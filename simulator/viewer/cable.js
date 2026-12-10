@@ -4,35 +4,86 @@
 //   const cable = new Cable(material, { radius: 0.0065, segments: 240, radial: 8, colors: true });
 //   scene.add(cable.mesh);
 //   each frame: cable.update(points /* Vector3[] */, (s, colour) => { … })   // s = 0..1 along the cable
+//
+// fadeNearCamera dissolves the tube where it passes through the lens. The radius stays the real few
+// millimetres; a segment that crosses the near plane would otherwise fill the frame as a cone.
 import * as THREE from 'three';
 
+function fadeCableNearCamera(material) {
+  const previous = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey;
+  material.onBeforeCompile = function compileCableFade(shader, renderer) {
+    previous.call(this, shader, renderer);
+    shader.vertexShader = 'varying vec3 vCableWorld;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\nvCableWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+    );
+    shader.fragmentShader = 'varying vec3 vCableWorld;\n' + shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `float cableNear = distance(vCableWorld, cameraPosition);
+       float cableKeep = smoothstep(0.18, 0.62, cableNear);
+       if (cableKeep < 0.995) {
+         float cableHash = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+         if (cableHash > cableKeep) discard;
+       }
+       #include <dithering_fragment>`
+    );
+  };
+  material.customProgramCacheKey = function cableFadeKey() {
+    return previousKey.call(this) + '|cable-near-fade';
+  };
+  material.needsUpdate = true;
+}
+
 export class Cable {
-  constructor(material, { radius = 0.0065, segments = 240, radial = 8, colors = false } = {}) {
-    this.radius = radius; this.S = segments; this.R = radial;
+  constructor(material, options = {}) {
+    this.material = material;
+    if (options.fadeNearCamera) fadeCableNearCamera(material);
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.curve = new THREE.CatmullRomCurve3([], false, 'centripetal');
+    this._t = new THREE.Vector3();
+    this._n = new THREE.Vector3();
+    this._b = new THREE.Vector3();
+    this._c = new THREE.Color();
+    this.setOptions(options);
+  }
+
+  // Rebuild tube buffers when the quality tier changes mid-dive (segments / radial / colours).
+  setOptions({radius = 0.0065, segments = 240, radial = 8, colors = false} = {}) {
+    if (this.radius === radius && this.S === segments && this.R === radial && !!this.col === !!colors
+      && this.geometry) {
+      return;
+    }
+    this.radius = radius;
+    this.S = segments;
+    this.R = radial;
     const nv = (segments + 1) * (radial + 1);
+    const previous = this.geometry;
     const g = (this.geometry = new THREE.BufferGeometry());
-    this.pos = new Float32Array(nv * 3); this.nrm = new Float32Array(nv * 3);
+    this.pos = new Float32Array(nv * 3);
+    this.nrm = new Float32Array(nv * 3);
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('normal', new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage));
     if (colors) {
       this.col = new Float32Array(nv * 3);
       g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
+    } else {
+      this.col = null;
     }
     const idx = [];
     for (let i = 0; i < segments; i++) {
       for (let j = 0; j < radial; j++) {
-        const a = i * (radial + 1) + j, b = a + radial + 1;
+        const a = i * (radial + 1) + j;
+        const b = a + radial + 1;
         idx.push(a, b, a + 1, b, b + 1, a + 1);
       }
     }
     g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, material);
-    this.mesh.frustumCulled = false;
-    this.mesh.visible = false;
-    this.curve = new THREE.CatmullRomCurve3([], false, 'centripetal');
-    this._p = Array.from({ length: segments + 1 }, () => new THREE.Vector3());
-    this._t = new THREE.Vector3(); this._n = new THREE.Vector3(); this._b = new THREE.Vector3();
-    this._c = new THREE.Color();
+    this.mesh.geometry = g;
+    this._p = Array.from({length: segments + 1}, () => new THREE.Vector3());
+    previous?.dispose();
   }
 
   update(points, colorAt = null) {
@@ -66,7 +117,23 @@ export class Cable {
     const at = this.geometry.attributes;
     at.position.needsUpdate = true; at.normal.needsUpdate = true;
     if (at.color) at.color.needsUpdate = true;
-    this.geometry.computeBoundingSphere();
+    // frustumCulled is false; a full computeBoundingSphere walk every frame is wasted CPU on long cables.
+    this._refreshBounds(P);
+  }
+
+  _refreshBounds(points) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+      if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+    }
+    const sphere = this.geometry.boundingSphere || (this.geometry.boundingSphere = new THREE.Sphere());
+    sphere.center.set((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+    const dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
+    sphere.radius = 0.5 * Math.sqrt(dx * dx + dy * dy + dz * dz) + this.radius;
   }
 
   hide() { this.mesh.visible = false; }

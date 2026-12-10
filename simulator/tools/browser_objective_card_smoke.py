@@ -1,13 +1,14 @@
-"""Contracts and the first-dive checklist are reachable without the engineering drawer.
+"""Expedition contracts on the objective card are reachable without the engineering drawer.
 
-Main menu YX 委託看板 → 海洋探索委託 → expedition sea → dive; the in-flight objective card lists the contracts on offer and the
-first-dive checklist, accepting a contract from the card starts it, and the drawer is never opened.
+Main menu YX 委託看板 → 海洋探索委託 → expedition sea → dive; the in-flight objective card lists the contracts
+on offer (the first-dive practice list lives only in onboarding). Accepting a contract from the card starts it,
+and the drawer is never opened.
 """
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from _browser import http_base, launch, timeout, ws_base
-from _menu import open_main, set_intro, wait_screen
+from _menu import open_internal, set_intro, wait_screen
 
 OUT = Path(__file__).resolve().parents[1] / 'output' / 'objective-card-validation'
 OUT.mkdir(parents=True, exist_ok=True)
@@ -24,7 +25,7 @@ def run():
         page.goto(f'{http_base(8092)}/?ws={ws_base(8792)}&room=card{time.time_ns()}&quality=performance'
                   '&fidelity=assisted')
         page.wait_for_function('window.__menu?.ready', timeout=timeout(90000))
-        open_main(page)
+        open_internal(page)
         page.click('#entry-contracts')
         wait_screen(page, 'board')
         page.click('#board-tab-other')
@@ -39,7 +40,7 @@ def run():
         page.click('#startDive')
         page.wait_for_function('window.__viewer?.S?.mission?.mode === "expedition"', timeout=timeout(90000))
         page.wait_for_selector('#objectiveCard:not([hidden]) [data-contract="inspect"]', timeout=timeout(30000))
-        assert page.locator('#objectiveCard .objective-guide li').count() == 4, 'first-dive checklist'
+        assert page.locator('#objectiveCard .objective-guide').count() == 0, 'no duplicate first-dive checklist'
         assert page.locator('#engineering').is_hidden(), 'the drawer stays closed'
         page.click('#objectiveCard [data-contract="inspect"]')
         page.wait_for_function('window.__viewer.S.expedition.active?.kind === "inspect"', timeout=timeout(30000))

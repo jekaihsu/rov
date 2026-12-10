@@ -19,7 +19,7 @@
   "jobs": {
     "training": "In-house training",
     "checkout": "In-water checkout dive",
-    "familiarization": "Open-water familiarization",
+    "familiarization": "Open-water familiarisation",
     "gvi": "General visual inspection (GVI)",
     "marine_growth": "Marine growth survey (Level II)",
     "fouling": "Hull fouling rating",
@@ -28,31 +28,32 @@
     "ut": "Ultrasonic thickness (UT)",
     "net": "Net inspection",
     "recovery": "Recovery job",
-    "mooring": "Mooring inspection"
+    "mooring": "Mooring inspection",
+    "escape": "Net breach escape"
   },
   "chapters": {
     "prologue": {
-      "title": "Prologue · Before trainee status",
-      "summary": "Qualify in the Qingyu harbour pool and sheltered water offshore."
+      "title": "Prologue · Before qualifying",
+      "summary": "Qingyu harbour shallows and sheltered water: finish the procedures and qualify."
     },
     "ch1": {
-      "title": "Chapter 1 · Harbour and vessels",
-      "summary": "Fishing pier, freighter hull, and in-harbour search. The chapter sign-off is the Grade 2 pilot exam."
+      "title": "Chapter 1 · Harbours and ships",
+      "summary": "Fishing pier, freighter hull, and in-harbour search. The chapter sign-off is the Class II pilot exam."
     },
     "ch2": {
-      "title": "Chapter 2 · Fish farm",
-      "summary": "Offshore pen nets: nets, morts, and moorings. Requires a Grade 2 pilot licence."
+      "title": "Chapter 2 · Fish farms",
+      "summary": "Qingwan pens: net inspection, mort recovery and a torn-net escape emergency. Requires a Class II pilot licence."
     }
   },
   "contracts": {
     "p0_induction": {
-      "title": "New-hire induction: pool ops class",
+      "title": "Harbour shallows induction",
       "clientName": "YX Marine Services · Training",
-      "summary": "Ma Li flies alongside. Observe depth drift at the north wall, then photograph three plates.",
-      "brief": "Qingyu training pool. Fresh water, no current. Zhou tends the tether while Ma coaches. Bring Lin one photo from each of the north, east and south walls.",
+      "summary": "Ma Li flies alongside. Read pile 2, the crab pot and the pontoon shackle; learn depth hold when you drift.",
+      "brief": "Sheltered harbour shallows, overcast morning, slack water. Zhou Kai on the tether, Ma Li beside you. We train in the harbour and stay inside. Bring back photos of the pile plate, crab pot and chain shackle for Lin Cen.",
       "radio": {
         "speaker": "Lin Cen",
-        "start": "Control calling R-1. First watch together. Check in.",
+        "start": "R-One, Tide Control. We train in the harbour today. No trip outside.",
         "done": "Secure the deck. Procedure complete."
       }
     },
@@ -60,7 +61,7 @@
       "title": "Pool checkout dive",
       "clientName": "YX Marine Services · Training",
       "summary": "Arm, hover, photograph three pool walls and return to launch. About 15–20 min.",
-      "brief": "YX-TR-001, Model R. Complete the pre-dive check, arm in water, hover for 20 seconds, photograph three walls and return to launch. Keep thrusters locked on deck.",
+      "brief": "YX-TR-001 · YX Model R. Complete the pre-dive checklist and launch. Arm the thrusters — you are already inside the circle — hover for 6 seconds, photograph the north, east and south walls in that order, then return to the launch point. Do not arm out of the water.",
       "radio": {
         "speaker": "Lin Cen",
         "start": "In water. Arm when the platform is clear.",
@@ -69,7 +70,7 @@
       },
       "deliverables": {
         "unlock": "Arm thrusters",
-        "hover": "Hover mid-pool 20 s (drift < 0.6 m)",
+        "hover": "Hover in place for 6 s (already inside the circle)",
         "photo_north": "North wall photo",
         "photo_east": "East wall photo",
         "photo_south": "South wall photo",
@@ -78,10 +79,10 @@
       }
     },
     "p2_open_water": {
-      "title": "Open-water familiarization (trainee exam)",
+      "title": "Open-water trainee exam",
       "clientName": "YX Marine Services · Training",
-      "summary": "Four buoys, depth hold, and a drift check with sticks released. Real mode, 15–20 min.",
-      "brief": "YX-TR-002. In sheltered water outside Qingyu harbour, visit four checkpoints, hold depth, release the sticks to observe drift, then steady up and return. Mild current. Real mode is required for the trainee licence exam.",
+      "summary": "Trainee exam: four checkpoints, depth hold, ease off and watch the drift. Real mode throughout. About 15–20 min.",
+      "brief": "YX-TR-002. In sheltered water outside Qingyu Harbour, pass four checkpoints in order with depth hold engaged. Release the sticks to see how the vehicle drifts in the light current. Steady it, then return to launch. Stick input controls thrust, not speed. Pass in Real mode to earn your trainee pilot licence.",
       "radio": {
         "speaker": "Lin Cen",
         "start": "R-1, four buoy checkpoints, in order.",
@@ -93,7 +94,7 @@
         "cp1": "Checkpoint 1",
         "depth_hold": "Engage depth hold",
         "cp2": "Checkpoint 2",
-        "drift": "Hover 15 s, observe drift",
+        "drift": "Hold at checkpoint 2 for 3 s and watch the drift",
         "cp3": "Checkpoint 3",
         "cp4": "Checkpoint 4",
         "recover": "Return to launch and surface"
@@ -102,8 +103,8 @@
     "c1_pier_level1": {
       "title": "First work order outside the dock",
       "clientName": "North Quay Fishing Harbour Authority",
-      "summary": "Level I walkthrough: one pile-body photo per six jetty piles; keep the tether clear of piles.",
-      "brief": "Authority wants a Level I walkthrough before typhoon season—coverage only, no measurements. Six piles under the jetty in rows A and B; one pile-body photo per pile at about 6 m depth. If you can see the pile, it counts. Cross-current sets east—plan your exit before you wrap a pile. Don't snag the tether on recovery. Grab a quay-wall overview if you have slack; they'll appreciate it (they won't pay extra).",
+      "summary": "Level I inspection. Photograph each of the six jetty piles and keep the tether clear.",
+      "brief": "The harbour office wants a Level I look before typhoon season: coverage, not measurements. You are already facing A1. Photograph three piles going north along the outside of row A, cross between the bays to row B, photograph south along the outside of row B, and surface outside row B. Do not fly through a pile or retrace the route, or the tether wraps. A quay photo is welcome and unpaid.",
       "radio": {
         "speaker": "Supervisor Lin",
         "start": "First outdoor ticket. A-He's on deck watching the line—you watch the piles.",
@@ -111,6 +112,7 @@
         "partial": "Hand these in. I'll tell the authority the rest wait for another day."
       },
       "deliverables": {
+        "lane_a1": "Outside lane, A1 is ahead",
         "pile_a1": "Row A pile 1",
         "pile_a2": "Row A pile 2",
         "pile_a3": "Row A pile 3",
@@ -118,14 +120,24 @@
         "pile_b2": "Row B pile 2",
         "pile_b3": "Row B pile 3",
         "quay": "Quay wall overview (bonus)",
-        "recover": "Return to launch for recovery"
+        "recover": "Surface outside row B",
+        "lane_a2": "Along the outside to A2",
+        "lane_a3": "Along the outside to A3",
+        "gap_b": "Outside row B",
+        "lane_b2": "Along the outside to B2",
+        "lane_b1": "Along the outside to B1",
+        "mid_a12": "Halfway along the outside to A2",
+        "mid_a23": "Halfway along the outside to A3",
+        "bay_out": "Turn into the bay",
+        "bay_mid": "Mid-bay",
+        "bay_in": "North of the bay"
       }
     },
     "c1_pier_level2": {
       "title": "Pier Level II sample: marine growth",
       "clientName": "North Quay Fishing Harbour Authority",
       "summary": "Three nominated piles, two elevations each: measure growth thickness with the laser scaler.",
-      "brief": "Authority reviewed last job's photos and wants to know how thick the growth really is. Level II sample: piles A1, A3, B2 at 4 m and 12 m depth. Close to about 1 m, square to the face, steady—put the laser dots on the growth layer and wait for a stable reading. Then back to launch as usual.",
+      "brief": "The office wants the growth thickness. You are already outside A3. Measure that pile at 4 m and 12 m, go along the outside to A1 and measure both depths, cross between the bays to B2, then surface on the crossing side. Face the pile and hold so the laser sits on the growth. Do not fly through a pile.",
       "radio": {
         "speaker": "Supervisor Lin",
         "start": "Laser dots on the barnacles—not on the fish.",
@@ -140,17 +152,22 @@
         "b2_upper": "Pile B2 · 4 m depth",
         "b2_lower": "Pile B2 · 12 m depth",
         "b2_photo": "Pile B2 growth close-up (bonus)",
-        "recover": "Return to launch for recovery"
+        "recover": "Surface at the crossing",
+        "lane_a1": "Along the outside to A1",
+        "bay_south": "Turn into the bay",
+        "bay_mid": "Cross the bay",
+        "gap_b2": "Outside B2",
+        "bay_half": "Mid-bay, the next pile is ahead"
       }
     },
     "c1_hull_fouling": {
       "title": "Freighter hull fouling rating",
       "clientName": "Seagull Shipping — Fleet Ops",
       "summary": "80 m freighter: one rating photo each of both bilge keels, propeller, and rudder. Confirm LOTO before the prop.",
-      "brief": "Fleet ops need to decide whether to clean the bottom this call. One photo each of port and starboard bilge keels, propeller blades, and rudder for fouling rating. At the prop, confirm main engine stopped and shaft locked out (LOTO) with the ship before you close in—inside three metres without confirmation is a safety fail. Under the hull there's no surface reference; watch your depth and tether.",
+      "brief": "The ship manager needs photos to rate the fouling. You are at the stern. Photograph the starboard bilge keel, pass astern of the rudder to the port side and photograph that keel, then return to the stern for the propeller and the rudder. Do not cross under the hull. Confirm the engine is stopped and the shaft is locked (LOTO) before the propeller; inside three metres before that is a safety breach.",
       "radio": {
         "speaker": "A-He",
-        "start": "Chief says the main's stopped—but you still need him to say the lockout himself.",
+        "start": "The chief says the main engine is stopped. Get his confirmation that the shaft is locked out.",
         "done": "Ops says the rating's clear enough; they'll clean next week. You just saved the company money.",
         "partial": "Send what you've got. Prop area next time."
       },
@@ -160,14 +177,18 @@
         "loto": "Main stopped, shaft locked out (LOTO)",
         "propeller": "Propeller blades",
         "rudder": "Rudder",
-        "recover": "Return to launch for recovery"
+        "recover": "Surface at the stern",
+        "stern_gate": "Starboard quarter, ready to change sides",
+        "port_gate": "Port quarter",
+        "stern_return": "Back to the port quarter",
+        "prop_gate": "Dead astern"
       }
     },
     "c1_dropped_object": {
-      "title": "In-harbour dropped object",
+      "title": "Lost equipment in harbour",
       "clientName": "North Quay dredging crew",
-      "summary": "Visibility under a metre: find the dropped survey unit on sonar, then close for camera confirm.",
-      "brief": "The crew's survey unit went overboard from the workboat—likely within twenty metres northeast of launch. Water's thick; camera won't see a metre. Sit on bottom, sweep with imaging sonar, read bearing, turn, creep onto the return, then close for a clear confirm photo. Don't thrash silt with the thrusters—you'll blind yourself.",
+      "summary": "Visibility is less than a metre. Locate the lost survey instrument with sonar, then confirm it on camera.",
+      "brief": "The survey instrument fell off the workboat. You are already about eight metres in front of the echo, on the same line. The camera cannot see a metre. Sit on the bottom, read the imaging sonar, and creep in along this line until you can confirm it. Do not stir the mud with the thrusters.",
       "radio": {
         "speaker": "Works crew · Old Cai",
         "start": "That unit costs more than my car. Please.",
@@ -177,14 +198,14 @@
       "deliverables": {
         "contact": "Acquire sonar return and close",
         "confirm_photo": "Camera confirm: survey unit",
-        "recover": "Return to launch for recovery"
+        "recover": "Surface beside the echo"
       }
     },
     "c1_quay_cp": {
       "title": "Quay sheet-pile CP spot checks",
       "clientName": "North Quay Fishing Harbour Authority",
       "summary": "Side job: three wall points—seat the CP probe and read potential; flag under-protected spots.",
-      "brief": "Authority trusts us enough for a small add-on: three cathodic protection potential spot checks on the quay wall. Seat the probe gently, hold steady a few seconds for a reading; slamming in doesn't count and costs score. Anything more positive than −800 mV is under-protected—flag it in the report.",
+      "brief": "A short extra job: you are already at the south end of the quay. Measure cathodic protection at three points going north, and surface at the north end. Rest the probe near the wall and hold still; a bump does not count. Anywhere more positive than −800 mV is under-protected.",
       "radio": {
         "speaker": "Supervisor Lin",
         "start": "This time you touch it—gently.",
@@ -193,16 +214,16 @@
       },
       "deliverables": {
         "cp_west": "Quay wall south · 6 m depth",
-        "cp_mid": "Quay wall mid · 10 m depth",
+        "cp_mid": "Quay mid-span · 8 m depth",
         "cp_east": "Quay wall north · 6 m depth",
-        "recover": "Return to launch for recovery"
+        "recover": "Surface at the north end"
       }
     },
     "c1_hull_ut": {
       "title": "Hull thickness spot checks",
       "clientName": "Seagull Shipping — Fleet Ops",
-      "summary": "Side job: four side-shell UT points for class annual survey.",
-      "brief": "Fleet ops need side-shell spot thickness for the class annual. Port and starboard, forward and aft of midships—about 4 m depth. Gauge must seat on steel and hold steady or the reading's junk. Stay off the prop this time; under the hull you still have no surface reference.",
+      "summary": "Side job: four side-shell UT points for the annual class survey.",
+      "brief": "The class survey needs side-shell thickness. You are on the starboard side. Measure the two starboard points, round the stern in open water to the port side, finish those two, and surface on the port side. Do not cross under the hull. Hold the probe on the plate.",
       "radio": {
         "speaker": "A-He",
         "start": "Four points, then we're done. Deck lunch is pork chop today.",
@@ -214,76 +235,102 @@
         "ut_sb_aft": "Starboard · midships aft",
         "ut_ps_fwd": "Port · midships forward",
         "ut_ps_aft": "Port · midships aft",
-        "recover": "Return to launch for recovery"
+        "recover": "Surface on the port side",
+        "stern_aft": "Starboard stern",
+        "stern_quarter": "Outside the stern",
+        "stern_port": "Round the stern",
+        "stern_clear": "Port stern"
       }
     },
     "c1_signoff_exam": {
-      "title": "Chapter end: pre-handover recheck (Grade 2 exam)",
+      "title": "Chapter end: pre-handover recheck (Class II exam)",
       "clientName": "North Quay Fishing Harbour Authority",
-      "summary": "Grade 2 exam: revisit three prior anomalies, re-shoot from the original angles so the next shift can find them. Full realism.",
-      "brief": "Grade 2 pilot exam and a real ticket: authority wants to know if three logged anomalies got worse. Crack on pile A2 at 10 m, concrete spall on B3 at 14 m, chip on the south quay wall at 12 m—re-shoot square-on from the original stand-off (about 1–2.5 m); then a 6-second station-keep visual on mid quay wall. Keep the tether off the piles; finish everything before recovery.",
+      "summary": "Class II exam: revisit three prior anomalies, re-shoot from the original angles so the next shift can find them. Full realism.",
+      "brief": "This is the grade-2 exam and a real job: has the damage from last time got worse? You are outside A2. Photograph the crack at 10 m, cross outside the piles to B3 for the spall, then along the quay for the hold and the south chip, and surface at the end of the wall. Do not fly through a pile or go back the way you came.",
       "radio": {
         "speaker": "Supervisor Lin",
         "start": "Still me examining. Photos the next shift can read—that's the test.",
-        "done": "Pass. Grade 2 card ships to the company; next month you can take fish-farm work.",
+        "done": "Pass. Class II card ships to the company; next month you can take fish-farm work.",
         "partial": "Close. Work the camera angles; retest next week."
       },
       "deliverables": {
         "a2_crack": "Pile A2 · crack at 10 m",
-        "b3_spall": "Pile B3 · spall at 14 m",
-        "quay_chip": "South quay wall · chip at 12 m",
-        "quay_station": "Mid quay wall · 6 s station visual",
-        "recover": "Return to launch for recovery"
+        "b3_spall": "Pile B3 · spall at 12 m",
+        "quay_chip": "South quay · chip at 10 m",
+        "quay_station": "Quay mid-span · hold and look",
+        "recover": "Surface at the end of the wall",
+        "lane_north": "North along the outside",
+        "cross_bay": "Cross between the bays",
+        "gap_b": "Outside row B"
       }
     },
     "c2_net_inspection": {
       "title": "Net inspection",
-      "clientName": "East Cove offshore pen farm",
-      "summary": "On slack tide, orbit the pen exterior, find two net holes and photograph them. Too close and thrusters suck net.",
-      "brief": "Farm manager says fish are disappearing daily—suspects torn net. On slack tide, orbit outside the pen (east, north, west, south all required). Stop square-on for photos of any holes. Don't hug the net—thrusters will suck mesh in; keep your tether clear of mooring lines.",
+      "clientName": "Qingwan Pens / Weng Ci",
+      "summary": "Work order YX-AQ-001: photograph two holes, report each by clock bearing and depth, then run the downstream half of the net from outside. Keep the lamps low.",
+      "brief": "Client: Qingwan Pens / Weng Ci. Site: Zhefan Bay, pen 3. Vehicle: YX Model R, lamps dimmed. You start on the damaged side: photograph both holes and report clock bearing and depth, then run the downstream half of the net from outside, south round the east face to the north (scored on coverage), and come back the same way to recover. The tender is on the south side and the current sets east, so on the upstream (west) face the tether would be pressed onto the net: that half is left out of this dive and noted as not inspected. Conditions: 0.3–0.8 kn current; medium visibility; dense stock. Note: on the east, downstream face the current bellies the net out; give it room before you go round. Keep the thrusters off the net and the lamps low.",
       "radio": {
-        "speaker": "Farm manager · A-Mei",
-        "start": "Fish spook easy. Go slow and they won't scatter.",
-        "done": "Both holes found—we'll patch this afternoon. Thanks.",
-        "partial": "Patch what you found; check the rest next slack tide."
+        "speaker": "Weng Ci",
+        "start": "Pen deck, Weng. Pen three, routine net. Lamps low or the fish go wild.",
+        "done": "Positions received. Sending the net crew.",
+        "partial": "We patch what you found. The rest gets another day."
       },
       "deliverables": {
-        "ring_south": "South exterior (7 m depth)",
-        "ring_east": "East exterior",
-        "ring_north": "North exterior",
-        "ring_west": "West exterior",
-        "hole_upper": "Hole · ~7 m depth",
-        "hole_lower": "Hole · ~13 m depth",
-        "recover": "Return to launch for recovery"
+        "hole_upper": "Hole · about 7 m deep",
+        "hole_upper_report": "Report upper hole bearing and depth",
+        "hole_lower": "Hole · about 13 m deep",
+        "hole_lower_report": "Report lower hole bearing and depth",
+        "lap": "Downstream half of the net, outside (south → east → north, about 4–14 m)",
+        "recover": "Recover at the launch point"
       }
     },
     "c2_mort_recovery": {
-      "title": "Mort recovery (Model V)",
-      "clientName": "East Cove offshore pen farm",
-      "summary": "Launch Model V from the pen walkway into the net; gripper lifts morts off the bottom. Needs a manipulator—Model V only.",
-      "brief": "A few morts on the net floor will foul water quality if left. Launch straight into the pen from the walkway. Only Model V has a manipulator, so it goes. Descend to the floor, grip morts one by one and lift clear; trim shifts once you clamp—take it slow. Hitting the floor spooks the whole pen.",
+      "title": "Mort recovery",
+      "clientName": "Qingwan Pens / Weng Ci",
+      "summary": "Work order YX-AQ-002: lower the Model V into the net from the walkway and put dead fish in the collection basket.",
+      "brief": "Client: Qingwan Pens. Site: floor of pen 3. Vehicle: YX Model V with gripper; the collection basket sits at the handover point on the net floor. Task: pick up the marked morts and put them in the basket (at least three). Same site conditions; the floor silts up easily. Note: a dropped fish can be picked up again; touching the net costs points. The Model V is sent because the light work-class vehicle already carries an arm.",
       "radio": {
-        "speaker": "Farm manager · A-Mei",
-        "start": "Ugly job. Still matters.",
-        "done": "Floor looks cleaner. Next time, dinner—live fish.",
-        "partial": "Take these; we'll net the rest."
+        "speaker": "Weng Ci",
+        "start": "Morts on the bottom. Bring them up.",
+        "done": "That’s enough. Thanks.",
+        "partial": "Take these. The farm handles the rest."
       },
       "deliverables": {
-        "first_fish": "Grip one mort and lift clear of the floor",
-        "second_fish": "Recover a second (bonus)",
-        "recover": "Return to in-pen launch for recovery"
+        "lift_fish": "Grip morts and lift them off the floor (at least three)",
+        "basket_fish": "Put them in the floor basket (at least three)",
+        "extra_fish": "One more fish (bonus)",
+        "recover": "Recover at the in-net launch point"
+      }
+    },
+    "c2_escape_event": {
+      "title": "Event: net breach escape",
+      "clientName": "Qingwan Pens / Weng Ci",
+      "summary": "Work order YX-AQ-009 (urgent): stock density is dropping. Find and photograph the main breach, report it, check for nearby tears and keep watch until the farm crew is in place.",
+      "brief": "Client: Qingwan Pens / Weng Ci. Monitoring shows the density in pen 3 falling. Priority order: 1) find the main breach and photograph it with bearing and depth; 2) check round it for spreading or more tears; 3) report to the net crew and keep the vehicle on watch until they confirm, or abort safely. Current is rising; the stock is agitated. Position first, feelings later; do not chase fish; people, vehicle and net come first. About a twelve-minute window.",
+      "radio": {
+        "speaker": "Weng Ci",
+        "start": "Density’s dropping! Hurry! Lamps low!",
+        "done": "Patch is on. You can recover.",
+        "partial": "Position’s in. Plug it first, feel it later."
+      },
+      "deliverables": {
+        "priority_hole": "Photograph and fix the main breach",
+        "priority_report": "Report main breach bearing and depth",
+        "secondary_hole": "Photograph the nearby tear",
+        "watch": "Hold at the breach until the farm confirms (about 20 s)",
+        "recover": "Recover at the launch point"
       }
     },
     "c2_mooring_exam": {
-      "title": "Chapter end: post-typhoon ground lines (pen endorsement exam)",
+      "title": "Side job: ground lines after the typhoon",
       "clientName": "East Cove offshore pen farm",
-      "summary": "Follow the two southern ground lines from buoy to anchor; record line condition. Full realism.",
-      "brief": "Typhoon just passed; manager needs to know the mooring still holds. Drop at the southeast and southwest corner buoys, follow each ground line to the anchor, and shoot a condition photo mid-line. Keep your tether clear of the ground lines. This is the pen-ops endorsement exam.",
+      "summary": "Follow the two southern ground lines from buoy to anchor; record line condition.",
+      "brief": "Just after the typhoon, the manager wants the moorings checked. You are at the south-east buoy: follow that rope to the anchor, then use the south marks to change to the south-west rope. Do not cut across the pen. Do not lay your tether across a mooring.",
       "radio": {
         "speaker": "Supervisor Lin",
         "start": "Swell will bounce you up and down—that's normal, not you.",
-        "done": "Endorsement's in. Farms will ask for you by name now.",
-        "partial": "Almost. Retest on the next slack tide."
+        "done": "Both ground lines logged. The farm will plan repairs from your photos.",
+        "partial": "One stretch left. Finish it on the next slack tide."
       },
       "deliverables": {
         "east_buoy": "Below SE corner buoy",
@@ -292,7 +339,11 @@
         "west_buoy": "Below SW corner buoy",
         "west_line": "SW ground line mid-span",
         "west_anchor": "SW anchor",
-        "recover": "Return to launch for recovery"
+        "recover": "Surface at the SW buoy; the tender comes to you",
+        "south_near": "South mark, leaving the mooring",
+        "south_mid": "Mid-south mark",
+        "south_far": "South-west mark",
+        "south_west": "Outside the south-west mooring"
       }
     }
   },
@@ -308,13 +359,13 @@
       "opens": "Simple in-harbour jobs: pier Level I, hull, harbour search"
     },
     "grade2": {
-      "label": "Grade 2 pilot",
-      "short": "Grade 2",
+      "label": "Class II pilot",
+      "short": "Class II",
       "opens": "Detailed pier and hull work, fish farms"
     },
     "grade1": {
-      "label": "Grade 1 pilot",
-      "short": "Grade 1",
+      "label": "Class I pilot",
+      "short": "Class I",
       "opens": "SAR, reservoirs, offshore wind (later chapters)"
     },
     "senior": {

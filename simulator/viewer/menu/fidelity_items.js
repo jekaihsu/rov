@@ -17,4 +17,6 @@ import '../start_presentation.js';
 import '../input/keyboard_layout.js';
 import '../prefs/camera_items.js';
 import '../career/fidelity_item.js';
+import '../career/photo_compare.js';
 import '../brand/chapter_card.js';
+import '../photo_settings.js';
