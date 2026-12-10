@@ -35,8 +35,10 @@ from .flow import TIDE_STARTS, Tide
 from .rc import CHANNELS
 from .reel import MODES as REEL_MODES
 from .qirc import QircControls
+from .link_loss import LINK_LOSS_S
 from .room import Room
 from .start_point import apply_near_target_start
+from .weather import parse_weather
 from .state_wire import STATIC_ONCE, StaticOnceTracker, parse_caps
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -296,7 +298,7 @@ class SimHost:
                         room.check_timeouts(usb_vehicle="v1" if self.qirc_enabled and room is self.room else None)
                         for player in room.players.values():
                             bridge = self.bridges.get((room.id, player.id))
-                            if bridge and time.monotonic() - bridge["last_input"] >= .6:
+                            if bridge and time.monotonic() - bridge["last_input"] >= LINK_LOSS_S:
                                 room.lock(room.vehicles[player.vehicle_id])
                         if room is not self.room and not room.players:
                             del self.rooms[room_id]
@@ -720,7 +722,7 @@ class SimHost:
                     changed = {k: v for k, v in values.items() if button_values.get(k) != v}
                     button_values.update(values)
                     values = changed
-                if time.monotonic() - bridge["last_input"] >= .6:
+                if time.monotonic() - bridge["last_input"] >= LINK_LOSS_S:
                     values["rc_lock"] = 1
             if self.qirc_enabled and room is self.room and sim is self.sim:
                 # Browser heartbeat may update buttons, never overwrite USB axes.
@@ -761,7 +763,11 @@ class SimHost:
         elif t == "scenario":
             seed = msg.get("seed")
             tide_start = parse_tide_start(msg)
+            # Optional presentation weather (free dive's location card); validated before anything changes.
+            weather = parse_weather(msg["weather"]) if "weather" in msg else None
             room.reset(msg.get("key", "open_water"), int(seed) if seed not in (None, "") else None)
+            if weather is not None:
+                room.set_weather(weather)
             if tide_start is not None and room.primary.world.current.tide is not None:
                 room.primary.world.current.set_tide_start(tide_start)
             self.world_version += 1
@@ -883,6 +889,16 @@ def instructor_blocks(room, msg):
 class _Static(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(VIEWER_DIR), **k)
+
+    def do_GET(self):
+        from .campaign.editor_http import handle
+        if not handle(self):
+            super().do_GET()
+
+    def do_POST(self):
+        from .campaign.editor_http import handle
+        if not handle(self):
+            self.send_error(404)
 
     def translate_path(self, path):
         p = super().translate_path(path)

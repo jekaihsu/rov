@@ -1,7 +1,8 @@
-"""Optional compiled loops for ``flow.py``: turbulence synthesis and cylinder flow disturbance.
+"""Optional compiled loops for ``flow.py``: mean profile, turbulence, cylinder wakes, boxes, walls, pen, waves.
 
 Numba is optional (requirements-fast.txt). The reference NumPy implementations stay in flow.py
 and the tests compare both. Same equations, evaluated point by point without temporaries.
+Fast-math is off. Boxes and walls run in obstacle order, each seeing the velocity the previous one wrote.
 """
 import math
 
@@ -107,6 +108,161 @@ def _turbulence(X, mean, displacement, inv_ell, k, phase, amp, intensity, ratios
     return out
 
 
+def _boxes(points, velocity, centre, half, cosine, sine, solid, shoulder_gain, lee_shelter, front_blocking):
+    """Box lee shelter, front blocking and flank acceleration, in list order. ``velocity`` is not mutated."""
+    count = points.shape[0]
+    boxes = centre.shape[0]
+    out = velocity.copy()
+    for box in range(boxes):
+        yaw_c = cosine[box]
+        yaw_s = sine[box]
+        hx = half[box, 0]
+        hy = half[box, 1]
+        hz = half[box, 2]
+        cx = centre[box, 0]
+        cy = centre[box, 1]
+        cz = centre[box, 2]
+        is_solid = solid[box]
+        for point in range(count):
+            rel_x = points[point, 0] - cx
+            rel_y = points[point, 1] - cy
+            local_x = yaw_c * rel_x + yaw_s * rel_y
+            local_y = -yaw_s * rel_x + yaw_c * rel_y
+            local_z = points[point, 2] - cz
+            flow_x = out[point, 0]
+            flow_y = out[point, 1]
+            flow_z = out[point, 2]
+            speed = math.sqrt(flow_x * flow_x + flow_y * flow_y)
+            scale = speed if speed > 1e-9 else 1e-9
+            dir_x = yaw_c * (flow_x / scale) + yaw_s * (flow_y / scale)
+            dir_y = -yaw_s * (flow_x / scale) + yaw_c * (flow_y / scale)
+            along = local_x * dir_x + local_y * dir_y
+            across = -local_x * dir_y + local_y * dir_x
+            depth_half = abs(hx * dir_x) + abs(hy * dir_y)
+            width_half = abs(hx * dir_y) + abs(hy * dir_x)
+            size = 2.0 * width_half
+            height_span = 2.0 * hz
+            if height_span < size:
+                size = height_span
+            if size < 0.5:
+                size = 0.5
+            margin = 0.3 * width_half + 0.5
+            lateral = (width_half + margin - abs(across)) / margin
+            if lateral < 0.0:
+                lateral = 0.0
+            elif lateral > 1.0:
+                lateral = 1.0
+            vertical_span = 0.5 * hz + 0.5
+            vertical = (hz + vertical_span - abs(local_z)) / vertical_span
+            if vertical < 0.0:
+                vertical = 0.0
+            elif vertical > 1.0:
+                vertical = 1.0
+            behind = along - depth_half
+            if behind < 0.0:
+                behind = 0.0
+            ahead = -along - depth_half
+            if ahead < 0.0:
+                ahead = 0.0
+            lee = lee_shelter * math.exp(-behind / (3.0 * size))
+            if along <= 0.0:
+                lee = 0.0
+            block = front_blocking * math.exp(-ahead / size)
+            if along > 0.0:
+                block = 0.0
+            gate = 1.0 if speed > 1e-6 else 0.0
+            factor = 1.0 - (lee + block) * lateral * vertical * gate
+            gain = shoulder_gain[box]
+            if gain != 0.0:
+                offset = (abs(across) - width_half - margin) / margin
+                shoulder = math.exp(-offset * offset)
+                ratio = abs(along) / (depth_half if depth_half > 0.1 else 0.1)
+                if ratio > 1.0:
+                    ratio = 1.0
+                taper = 1.0 - ratio * ratio * (3.0 - 2.0 * ratio)
+                factor += gain * shoulder * vertical * taper * gate
+            out[point, 0] = flow_x * factor
+            out[point, 1] = flow_y * factor
+            out[point, 2] = flow_z * factor
+            inside = abs(local_x) <= hx and abs(local_y) <= hy and abs(local_z) <= hz
+            if inside:
+                if is_solid != 0:
+                    out[point, 0] = 0.0
+                    out[point, 1] = 0.0
+                    out[point, 2] = 0.0
+                else:
+                    out[point, 0] = flow_x * 0.2
+                    out[point, 1] = flow_y * 0.2
+                    out[point, 2] = flow_z * 0.2
+    return out
+
+
+def _walls(points, velocity, origin, normal, tangent, width, top):
+    """Quay-wall boundary layer. A wall with every sample at least 3 m away is skipped."""
+    count = points.shape[0]
+    walls = origin.shape[0]
+    out = velocity.copy()
+    for wall in range(walls):
+        near = 0
+        for point in range(count):
+            rel_x = points[point, 0] - origin[wall, 0]
+            rel_y = points[point, 1] - origin[wall, 1]
+            rel_z = points[point, 2] - origin[wall, 2]
+            signed = rel_x * normal[wall, 0] + rel_y * normal[wall, 1] + rel_z * normal[wall, 2]
+            along = rel_x * tangent[wall, 0] + rel_y * tangent[wall, 1] + rel_z * tangent[wall, 2]
+            if abs(along) > width[wall] * 0.5 or points[point, 2] < top[wall]:
+                signed = 1e3
+            if signed < 3.0:
+                near = 1
+                break
+        if near == 0:
+            continue
+        for point in range(count):
+            rel_x = points[point, 0] - origin[wall, 0]
+            rel_y = points[point, 1] - origin[wall, 1]
+            rel_z = points[point, 2] - origin[wall, 2]
+            signed = rel_x * normal[wall, 0] + rel_y * normal[wall, 1] + rel_z * normal[wall, 2]
+            along = rel_x * tangent[wall, 0] + rel_y * tangent[wall, 1] + rel_z * tangent[wall, 2]
+            if abs(along) > width[wall] * 0.5 or points[point, 2] < top[wall]:
+                signed = 1e3
+            if signed >= 3.0:
+                continue
+            nx = normal[wall, 0]
+            ny = normal[wall, 1]
+            nz = normal[wall, 2]
+            flow_x = out[point, 0]
+            flow_y = out[point, 1]
+            flow_z = out[point, 2]
+            inward = flow_x * nx + flow_y * ny + flow_z * nz
+            tangential_x = flow_x - inward * nx
+            tangential_y = flow_y - inward * ny
+            tangential_z = flow_z - inward * nz
+            height = signed if signed > 0.0 else 0.0
+            layer = height / 2.0
+            if layer < 1e-3:
+                layer = 1e-3
+            elif layer > 1.0:
+                layer = 1.0
+            layer = layer ** (1.0 / 7.0)
+            approach = signed / 3.0
+            if approach < 0.0:
+                approach = 0.0
+            elif approach > 1.0:
+                approach = 1.0
+            into = inward if inward < 0.0 else 0.0
+            into *= approach
+            away = inward if inward > 0.0 else 0.0
+            normal_part = into + away
+            out[point, 0] = tangential_x * layer + normal_part * nx
+            out[point, 1] = tangential_y * layer + normal_part * ny
+            out[point, 2] = tangential_z * layer + normal_part * nz
+            if signed <= 0.0:
+                out[point, 0] = 0.0
+                out[point, 1] = 0.0
+                out[point, 2] = 0.0
+    return out
+
+
 turbulence = njit(cache=True)(_turbulence) if njit is not None else None
 
 
@@ -128,61 +284,17 @@ def _mean_profile(depths, heights, layers, seabed, roughness, ref_height):
     return out
 
 
-def _box_flow(X, U, centre, half, yaw, solid, bypass, shelter, blocking):
-    V = U.copy()
-    c, s = math.cos(yaw), math.sin(yaw)
-    for i in range(len(X)):
-        z = abs(X[i, 2] - centre[2])
-        if z >= 1.5 * half[2] + 0.5:
-            continue
-        x, y = X[i, 0] - centre[0], X[i, 1] - centre[1]
-        lx, ly = c * x + s * y, -s * x + c * y
-        factor = 1.
-        if abs(lx) <= half[0] and abs(ly) <= half[1] and z <= half[2]:
-            factor = 0. if solid else 1. - 0.8
-        else:
-            speed = math.hypot(U[i, 0], U[i, 1])
-            if speed <= 1e-6:
-                continue
-            dx = (c * U[i, 0] + s * U[i, 1]) / speed
-            dy = (-s * U[i, 0] + c * U[i, 1]) / speed
-            along = lx * dx + ly * dy
-            across = abs(-lx * dy + ly * dx)
-            length = half[0] * abs(dx) + half[1] * abs(dy)
-            width = half[0] * abs(dy) + half[1] * abs(dx)
-            size = max(min(2 * width, 2 * half[2]), 0.5)
-            margin = 0.3 * width + 0.5
-            vertical = min(1., (1.5 * half[2] + 0.5 - z) / (0.5 * half[2] + 0.5))
-            lateral = max(0., min(1., (width + margin - across) / margin))
-            gap = max(0., abs(along) - length)
-            if lateral:
-                deficit = shelter * math.exp(-gap / (3 * size)) if along > 0 else blocking * math.exp(-gap / size)
-                factor -= deficit * lateral * vertical
-            if bypass and abs(along) < length:
-                u = min(1., abs(along) / max(length, 0.1))
-                shoulder = math.exp(-((across - width - margin) / margin) ** 2)
-                factor += 0.2 * shoulder * vertical * (1 - u * u * (3 - 2 * u))
-        for axis in range(3):
-            V[i, axis] *= factor
-    return V
-
-
-mean_profile = njit(cache=True)(_mean_profile) if njit is not None else None
-box_flow = njit(cache=True)(_box_flow) if njit is not None else None
-
-
 def _ramp(u):
     u = min(1., max(0., u))
     return u * u * (3 - 2 * u)
 
 
-# Single pointwise implementation also works as pure Python without Numba.
 if njit is not None:
     _ramp = njit(inline="always")(_ramp)
 
 
-def _pen_flow(X, U, centre, radius, depth):
-    """Porous net envelope: attenuate the through-flow and accelerate the shoulders."""
+def _pen_flow(X, U, centre, radius, depth, shelter_max, shoulder_max):
+    """Porous net envelope: attenuate the through-flow and lee, accelerate the flanks (``flow.StructureFlow._pen``)."""
     V = U.copy()
     for i in range(len(X)):
         x = (X[i, 0] - centre[0]) / radius
@@ -198,26 +310,30 @@ def _pen_flow(X, U, centre, radius, depth):
         shelter = (1 - _ramp((across - 0.8) / 0.25)) * _ramp((along + 1.2) / 0.4)
         shoulder = math.exp(-((across - 1.05) / 0.2) ** 2 - along ** 2)
         fade = (1 - _ramp(radial - 2)) * _ramp((depth + 2 - X[i, 2]) / 2)
-        factor = 1 + fade * (0.18 * shoulder - 0.3 * shelter)
+        factor = 1 + fade * (shoulder_max * shoulder - shelter_max * shelter)
         V[i, 0] *= factor
         V[i, 1] *= factor
     return V
 
 
-pen_flow = njit(cache=True)(_pen_flow) if njit is not None else _pen_flow
-
-
-def _wave_velocity(points, omega, k, north, east, amplitude, time_s):
-    """Particle velocity in NED at each submerged point on a deep-water Airy orbit."""
+def _wave_velocity(points, omega, k, north, east, amplitude, time_s, depth):
+    """Linear (Airy) orbital velocity in NED over water ``depth`` (``inf`` = deep water)."""
     out = np.empty((len(points), 3))
+    carry = math.exp(-2.0 * k * depth)
     for i in range(len(points)):
         phase = k * (north * points[i, 0] + east * points[i, 1]) - omega * time_s
-        speed = amplitude * math.exp(-k * max(points[i, 2], 0.))
-        horizontal = speed * math.cos(phase)
+        z = min(max(points[i, 2], 0.0), depth)
+        image = math.exp(-2.0 * k * (depth - z))
+        decay = amplitude * math.exp(-k * z) / (1.0 - carry)
+        horizontal = decay * (1.0 + image) * math.cos(phase)
         out[i, 0] = north * horizontal
         out[i, 1] = east * horizontal
-        out[i, 2] = -speed * math.sin(phase)
+        out[i, 2] = -decay * (1.0 - image) * math.sin(phase)
     return out
 
 
-wave_velocity = njit(cache=True)(_wave_velocity) if njit is not None else _wave_velocity
+boxes = njit(cache=True)(_boxes) if njit is not None else None
+walls = njit(cache=True)(_walls) if njit is not None else None
+mean_profile = njit(cache=True)(_mean_profile) if njit is not None else None
+pen_flow = njit(cache=True)(_pen_flow) if njit is not None else None
+wave_velocity = njit(cache=True)(_wave_velocity) if njit is not None else None

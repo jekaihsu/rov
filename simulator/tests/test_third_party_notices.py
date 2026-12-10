@@ -33,6 +33,7 @@ class TestCollectAndRender(unittest.TestCase):
         self.assertIn('three', names)
         self.assertIn('numpy', names)
         self.assertIn('worker.glb', names)
+        self.assertIn('crew/*.glb (derived from worker.glb)', names)
         self.assertIn('title_goldberg_aria.opus', names)
         self.assertTrue(report.disallowed, 'expected at least one outside-allow-list item')
         text = notices.render(report)

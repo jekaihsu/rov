@@ -4,6 +4,7 @@
 import { CONTROL_LAYOUTS, controlLayout, rememberControlLayout } from '../control_layout.js';
 
 import { localize } from '../i18n/index.js';
+import { setLaunchWeather } from './weather_choice.js';
 
 const STRINGS = localize('menu.preferences', {
   badServer: '請填寫有效的伺服器位址。',
@@ -162,6 +163,7 @@ export function launchUrl(href, choice, pageProtocol = 'http:') {
   for (const name of ['replay', 'menu', 'tab']) url.searchParams.delete(name);
   url.searchParams.delete('freeDive');
   if (choice.route === 'freeDive') url.searchParams.set('freeDive', '1');
+  setLaunchWeather(url, choice);
   url.searchParams.set('play', '1');
   url.searchParams.set('model', choice.model);
   url.searchParams.set('ws', normaliseServer(choice.server, pageProtocol));

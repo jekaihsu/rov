@@ -92,7 +92,7 @@ class Box:
         return dist, R @ nl
 
     def aabb(self) -> tuple[np.ndarray, np.ndarray]:
-        c, r = np.asarray(self.center, float), np.abs(self._rot()) @ self.half
+        c, r = np.asarray(self.center, float), float(np.linalg.norm(self.half))
         return c - r, c + r
 
     def sdf_many(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -116,7 +116,8 @@ class Box:
 
     def as_dict(self):
         return {"type": "box", "name": self.name, "center": list(self.center), "half": list(self.half),
-                "yaw_deg": self.yaw_deg, "kind": self.kind}
+                "yaw_deg": self.yaw_deg, "kind": self.kind,
+                **({"torn_edge": self.torn_edge} if getattr(self, "torn_edge", None) else {})}
 
 
 @dataclass
@@ -140,13 +141,7 @@ class Wall:
         return d, n
 
     def aabb(self) -> tuple[np.ndarray, np.ndarray]:
-        a = math.radians(self.normal_deg)
-        front = np.array([math.cos(a), math.sin(a)])
-        span = self.width / 2 * np.abs(front[::-1])
-        edge = np.asarray(self.point[:2])
-        lo = np.where(front > 1e-12, -np.inf, edge - span)
-        hi = np.where(front < -1e-12, np.inf, edge + span)
-        return np.append(lo, self.top), np.append(hi, np.inf)
+        return np.full(3, -1e9), np.full(3, 1e9)        # large face: never culled
 
     def sdf_many(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         a = math.radians(self.normal_deg)
@@ -156,23 +151,6 @@ class Wall:
         d = rel @ n
         off = (np.abs(rel @ t) > self.width / 2) | (X[:, 2] < self.top)
         return np.where(off, 1e3, d), np.tile(n, (len(X), 1))
-
-    def contact_sdf_many(self, points):
-        """Distance to the face, end caps and top of the finite-width half-space."""
-        a = math.radians(self.normal_deg)
-        front = np.array([math.cos(a), math.sin(a), 0.])
-        along = np.array([-front[1], front[0], 0.])
-        rel = points - self.point
-        lateral = rel @ along
-        gaps = np.column_stack((rel @ front, np.abs(lateral) - self.width / 2, self.top - points[:, 2]))
-        outside = np.maximum(gaps, 0.)
-        length = np.linalg.norm(outside, axis=1)
-        local = outside / np.maximum(length[:, None], 1e-12)
-        inside = length == 0.
-        local[inside, gaps[inside].argmax(axis=1)] = 1.
-        normal = local[:, :1] * front + (local[:, 1] * np.sign(lateral))[:, None] * along
-        normal[:, 2] = -local[:, 2]
-        return length + np.minimum(gaps.max(axis=1), 0.), normal
 
     def as_dict(self):
         return {"type": "wall", "name": self.name, "point": list(self.point), "normal_deg": self.normal_deg,
@@ -275,20 +253,6 @@ class ShipHull:
     def world_point(self, local) -> np.ndarray:
         return np.asarray(local, float) @ self.R.T + np.asarray(self.center, float)
 
-    def contact_sdf_many(self, points):
-        """Exact plane on the straight parallel midbody. Tapers, deck and bilge use the full field."""
-        local = self.to_local(points)
-        x, y, z = local.T
-        hp = self.hp
-        half = hp["length"] / 2
-        side = np.abs(y) - hp["beam"] / 2
-        if (x.min() > -half + hp["stern"] + .1 and x.max() < half - hp["bow"] - .1
-                and z.max() < hp["draft"] - hp["bilge"] - .1
-                and np.all(side > np.maximum(z - hp["draft"], hp["top"] - z) + .1)
-                and np.all(side > np.maximum(x - half + hp["rake"], -half + hp["aperture"] - x) + .1)):
-            return side, np.sign(y)[:, None] * self.R[:, 1]
-        return self.sdf_many(points)
-
     def sdf_many(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         L = self.to_local(X)
         d = ship_hull_local_sdf(L, self.hp)
@@ -297,10 +261,8 @@ class ShipHull:
         near = d < 0.6
         if np.any(near):
             Ln, e = L[near], 0.02
-            offsets = e * np.eye(3)[:, None, :]
-            pairs = np.concatenate((Ln + offsets, Ln - offsets))
-            samples = ship_hull_local_sdf(pairs.reshape(-1, 3), self.hp).reshape(6, -1)
-            grad = (samples[:3] - samples[3:]).T
+            grad = np.stack([ship_hull_local_sdf(Ln + off, self.hp) - ship_hull_local_sdf(Ln - off, self.hp)
+                             for off in (np.array([e, 0, 0]), np.array([0, e, 0]), np.array([0, 0, e]))], 1)
             n_local[near] = grad / np.maximum(np.linalg.norm(grad, axis=1), 1e-9)[:, None]
         return d, n_local @ self.R.T
 
@@ -312,7 +274,7 @@ class ShipHull:
         hp = self.hp
         r = math.hypot(hp["length"] / 2, hp["beam"] / 2)
         c = np.asarray(self.center, float)
-        return np.array([c[0] - r, c[1] - r, c[2] + hp["top"]]), np.array([c[0] + r, c[1] + r, c[2] + hp["draft"]])
+        return np.array([c[0] - r, c[1] - r, hp["top"]]), np.array([c[0] + r, c[1] + r, hp["draft"]])
 
     def as_dict(self):
         hp = self.hp
@@ -374,11 +336,6 @@ class FieldMesh:
         self.snag_hold = snag_hold
         self.F, self.lo, self.h = _load_field(str(field_path))
         self.shape = np.array(self.F.shape)
-        _, ny, nz = self.F.shape
-        self._flat_field = self.F.ravel()
-        self._strides = np.array([ny * nz, nz, 1])
-        self._cell_offsets = np.array([x * ny * nz + y * nz + z
-                                       for z in (0, 1) for y in (0, 1) for x in (0, 1)])
         self.hi = self.lo + self.h * (self.shape - 1)
         self.origin = np.asarray(origin, float)
         self.heading_deg = float(heading_deg)
@@ -396,39 +353,22 @@ class FieldMesh:
     def to_local(self, X: np.ndarray) -> np.ndarray:
         return (X - self.origin) @ self.R          # R is orthonormal: inverse = transpose
 
-    def _lookup(self, L: np.ndarray, gradient=False):
+    def _lookup(self, L: np.ndarray) -> np.ndarray:
         g = (L - self.lo) / self.h
         g = np.clip(g, 0.0, self.shape - 1.000001)
         i = np.floor(g).astype(int)
         f = g - i
-        # Gather each corner once. Distances and all three derivatives then
-        # use the same samples, including when a thin plate crosses a cell.
-        base = i @ self._strides
-        corners = self._flat_field[base[:, None] + self._cell_offsets]
-        v000, v100, v010, v110, v001, v101, v011, v111 = corners.T
-        fx, fy, fz = f.T
-        c00 = v000 * (1 - fx) + v100 * fx
-        c10 = v010 * (1 - fx) + v110 * fx
-        c01 = v001 * (1 - fx) + v101 * fx
-        c11 = v011 * (1 - fx) + v111 * fx
+        F = self.F
+        x0, y0, z0 = i[:, 0], i[:, 1], i[:, 2]
+        fx, fy, fz = f[:, 0], f[:, 1], f[:, 2]
+        c00 = F[x0, y0, z0] * (1 - fx) + F[x0 + 1, y0, z0] * fx
+        c10 = F[x0, y0 + 1, z0] * (1 - fx) + F[x0 + 1, y0 + 1, z0] * fx
+        c01 = F[x0, y0, z0 + 1] * (1 - fx) + F[x0 + 1, y0, z0 + 1] * fx
+        c11 = F[x0, y0 + 1, z0 + 1] * (1 - fx) + F[x0 + 1, y0 + 1, z0 + 1] * fx
         d = (c00 * (1 - fy) + c10 * fy) * (1 - fz) + (c01 * (1 - fy) + c11 * fy) * fz
         # outside the grid the field only bounds the distance from below: add the gap to the box
-        outside = L - np.clip(L, self.lo, self.hi)
-        gap = np.linalg.norm(outside, axis=1)
-        if not gradient:
-            return d + gap
-        # Differentiate the same trilinear interpolant used for distance.
-        dx0 = (v100 - v000) * (1 - fy) + (v110 - v010) * fy
-        dx1 = (v101 - v001) * (1 - fy) + (v111 - v011) * fy
-        grad = np.column_stack((dx0 * (1 - fz) + dx1 * fz, (c10 - c00) * (1 - fz) + (c11 - c01) * fz,
-                                (c01 - c00) * (1 - fy) + (c11 - c10) * fy)) / self.h
-        grad[outside != 0] = 0.
-        grad += outside / np.maximum(gap[:, None], 1e-12)
-        return d + gap, grad
-
-    def contact_sdf_many(self, points):
-        distance, grad = self._lookup(self.to_local(points), gradient=True)
-        return distance - self.thickness, grad @ self.R.T
+        gap = np.linalg.norm(np.maximum(self.lo - L, 0) + np.maximum(L - self.hi, 0), axis=1)
+        return d + gap
 
     def sdf_many(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         L = self.to_local(np.atleast_2d(X))
@@ -438,10 +378,8 @@ class FieldMesh:
         near = d < 0.5                        # normals only matter for points about to touch
         if np.any(near):
             Ln, e = L[near], 0.5 * self.h
-            offsets = e * np.eye(3)[:, None, :]
-            pairs = np.concatenate((Ln + offsets, Ln - offsets))
-            samples = self._lookup(pairs.reshape(-1, 3)).reshape(6, -1)
-            grad = (samples[:3] - samples[3:]).T
+            grad = np.stack([self._lookup(Ln + off) - self._lookup(Ln - off)
+                             for off in (np.array([e, 0, 0]), np.array([0, e, 0]), np.array([0, 0, e]))], 1)
             n_local[near] = grad / np.maximum(np.linalg.norm(grad, axis=1), 1e-9)[:, None]
         return d, n_local @ self.R.T
 
@@ -478,12 +416,12 @@ class ContactEvent:
     severity: str            # touch / hard / severe
     where: str               # body location label
     vehicle_id: str = "default"
-    material: str | None = None
-    impulse_ns: float | None = None
-    possible_damage: bool = False
 
 
 class World:
+    # Compiled sphere traces repeat the NumPy march. Contact queries stay on sdf_many.
+    use_accelerated_geom = True
+
     def __init__(self, seabed_depth: float = 30.0):
         self.seabed_depth = seabed_depth
         self.paint_marks: list[dict] = []
@@ -541,13 +479,55 @@ class World:
             self._structure_flow = cached
         return cached[1]
 
+    def bundle_currents(self, arrays) -> None:
+        """Sample many point blocks with one ``current_at_many``, keyed by ``id(array)``.
+
+        Each block is independent (the kernels do not mix points), so a later call with the same
+        array object receives the rows it would have been given on its own. The rows are copied,
+        because callers store the velocity and may write into it.
+        """
+        self._flow_bundle = None
+        ids = []
+        blocks = []
+        for array in arrays:
+            block = np.atleast_2d(np.asarray(array, dtype=np.float64))
+            if block.ndim != 2 or block.shape[1] != 3 or block.shape[0] == 0:
+                continue
+            ids.append(id(array))
+            blocks.append(block)
+        if not blocks:
+            return
+        stacked = np.vstack(blocks)
+        flow = self.current_at_many(stacked)
+        packed = {}
+        cursor = 0
+        for ident, block in zip(ids, blocks):
+            count = int(block.shape[0])
+            packed[ident] = np.array(flow[cursor:cursor + count], dtype=np.float64, copy=True)
+            cursor += count
+        self._flow_bundle = packed
+
+    def take_bundled_current(self, points):
+        """Return a previously bundled block for this array object, or None."""
+        packed = getattr(self, "_flow_bundle", None)
+        if not packed:
+            return None
+        flow = packed.pop(id(points), None)
+        if not packed:
+            self._flow_bundle = None
+        return flow
+
     def current_at_many(self, points, t: float | None = None) -> np.ndarray:
         """Full local water velocity (NED m/s) at points: ambient profile + turbulence + structures.
 
         This is the flow the vehicle, tether, silt, fish and work objects feel. ``t`` is accepted
         for API symmetry; the field is evaluated at the current simulation instant (the profile
         clock advanced once per tick by ``CurrentProfile.step_gust``). Zero inside solids.
+        A block prepared by ``bundle_currents`` is returned as-is so a room tick pays for one sample.
         """
+        bundled = self.take_bundled_current(points)
+        if bundled is not None:
+            return bundled
         P = np.atleast_2d(np.asarray(points, float))
         bed = None
         if self.terrain is not None and self.terrain.relief:
@@ -571,11 +551,57 @@ class World:
         return SEABED_Z0.get(self.silt_field.seabed_type, DEFAULT_Z0)
 
     def current_at(self, point, t: float | None = None) -> np.ndarray:
-        """Single-point ``current_at_many``."""
+        """Single-point ``current_at_many``. A bundled sample for this same array is reused."""
+        bundled = self.take_bundled_current(point)
+        if bundled is not None:
+            return bundled[0]
         return self.current_at_many(np.asarray(point, float)[None, :], t)[0]
 
     # ── queries ───────────────────────────────────────────────────────────
+    def _seabed_hit(self, x: np.ndarray) -> tuple[float, np.ndarray, str]:
+        if self.terrain is None or not self.terrain.relief:
+            return self.seabed_depth - x[2], WORLD_UP.copy(), "seabed"
+        depth, normal = self.terrain.sample_many(np.asarray(x)[None, :])
+        return float((depth[0] - x[2]) * -normal[0, 2]), normal[0], "seabed"
+
+    def sdf_pairs(self, points: np.ndarray) -> list:
+        """``(distance, normal)`` for each point, the same pair ``sdf`` returns.
+
+        The compiled query only picks the winning surface. The value is read back from that
+        shape's own ``sdf``, or from the seabed helper, so a batch does not change the bytes.
+        """
+        cloud = np.atleast_2d(np.asarray(points, dtype=np.float64))
+        if self.use_accelerated_geom and len(cloud):
+            geom = self._scene_geom()
+            if geom is not None:
+                _distance, _normal, index = geom.sdf(cloud, True, None)
+                pairs = []
+                for row in range(len(cloud)):
+                    chosen = int(index[row])
+                    if chosen < 0:
+                        distance, normal, _name = self._seabed_hit(cloud[row])
+                    else:
+                        distance, normal = self.obstacles[chosen].sdf(cloud[row])
+                    pairs.append((distance, normal))
+                return pairs
+        return [self.sdf(point)[:2] for point in cloud]
+
     def sdf(self, x: np.ndarray) -> tuple[float, np.ndarray, str]:
+        """Nearest surface. A compiled broad phase picks the winner; that shape's own query fills the value."""
+        if self.use_accelerated_geom:
+            geom = self._scene_geom()
+            if geom is not None:
+                point = np.asarray(x, float).reshape(1, 3)
+                _distance, _normal, index = geom.sdf(point, True, None)
+                chosen = int(index[0])
+                if chosen < 0:
+                    return self._seabed_hit(x)
+                obstacle = self.obstacles[chosen]
+                distance, normal = obstacle.sdf(x)
+                return distance, normal, obstacle.name
+        return self._sdf_unaccelerated(x)
+
+    def _sdf_unaccelerated(self, x: np.ndarray) -> tuple[float, np.ndarray, str]:
         if self.terrain is None or not self.terrain.relief:
             best, n_best = self.seabed_depth - x[2], WORLD_UP.copy()
         else:
@@ -601,6 +627,45 @@ class World:
             if d < best:
                 best, n_best, name = d, n, ob.name
         return best, n_best, name
+
+    def _scene_geom(self):
+        """Packed obstacle arrays for the compiled queries, rebuilt when the scene identity changes.
+
+        The key is the list object, its length, and the ids of the first, middle and last obstacle.
+        Scenes replace or append to the list; they do not swap an interior obstacle in place.
+        """
+        obstacles = self.obstacles
+        count = len(obstacles)
+        if count:
+            head = id(obstacles[0])
+            mid = id(obstacles[count // 2])
+            tail = id(obstacles[-1])
+        else:
+            head = 0
+            mid = 0
+            tail = 0
+        terrain = self.terrain
+        key = (id(obstacles), count, head, mid, tail, id(terrain), float(self.seabed_depth))
+        cached = getattr(self, "_scene_geom_cache", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        from ._geom_accel import SceneGeom, available
+        geom = None
+        if available():
+            built = SceneGeom(obstacles, terrain, self.seabed_depth)
+            if built.ok:
+                geom = built
+        self._scene_geom_cache = (key, geom)
+        return geom
+
+    def accelerated_raycast(self, origins, directions, max_range):
+        """Compiled sphere trace, or None so the caller uses the NumPy march."""
+        if not self.use_accelerated_geom:
+            return None
+        geom = self._scene_geom()
+        if geom is None:
+            return None
+        return geom.raycast(origins, directions, max_range)
 
     def raycast(self, origin: np.ndarray, direction: np.ndarray, max_range: float = 50.0,
                 step: float = 0.05) -> float:
@@ -665,8 +730,7 @@ class World:
 
     def _bounds(self):
         cached = getattr(self, "_obstacle_bounds", None)
-        if cached is None or self._bounds_list is not self.obstacles or len(cached[0]) != len(self.obstacles):
-            self._bounds_list = self.obstacles
+        if cached is None or len(cached[0]) != len(self.obstacles):
             bounds = [ob.aabb() for ob in self.obstacles]
             cached = (np.array([b[0] for b in bounds]).reshape(-1, 3),
                       np.array([b[1] for b in bounds]).reshape(-1, 3))
@@ -703,12 +767,51 @@ class World:
         a, b = cached
         return np.flatnonzero(np.all(a <= hi + margin, axis=1) & np.all(b >= lo - margin, axis=1)).tolist()
 
-    def sdf_many(self, X: np.ndarray, candidates: list[int] | None = None, include_seabed: bool = True,
-                 *, hull_contact=False
+    def sdf_many(self, X: np.ndarray, candidates: list[int] | None = None, include_seabed: bool = True
                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Vectorised nearest-surface query for many points. Returns (dist, normal, obstacle index; -1 = seabed).
 
-        ``include_seabed=False`` measures obstacles only (seabed distance reported as 1e9)."""
+        ``include_seabed=False`` measures obstacles only (seabed distance reported as 1e9).
+        The compiled query only chooses the winning obstacle. Distances are then read back from
+        the same NumPy formulas as the unaccelerated path, so the values stay bit for bit.
+        """
+        accelerated = self._sdf_many_accelerated(X, candidates, include_seabed)
+        if accelerated is not None:
+            return accelerated
+        return self._sdf_many_unaccelerated(X, candidates, include_seabed)
+
+    def _sdf_many_accelerated(self, X, candidates, include_seabed):
+        if not self.use_accelerated_geom or len(X) == 0:
+            return None
+        geom = self._scene_geom()
+        if geom is None:
+            return None
+        _distance, _normal, index = geom.sdf(X, include_seabed, candidates)
+        dist = np.empty(len(X))
+        normal = np.empty((len(X), 3))
+        seabed = index < 0
+        if np.any(seabed):
+            base_dist, base_normal, _base_index = self._sdf_many_unaccelerated(
+                X, candidates=[], include_seabed=include_seabed)
+            dist[seabed] = base_dist[seabed]
+            normal[seabed] = base_normal[seabed]
+        winners = np.unique(index[index >= 0])
+        for winner in winners:
+            slot = int(winner)
+            obstacle = self.obstacles[slot]
+            if isinstance(obstacle, Cylinder):
+                surface, direction, _chosen = self._sdf_many_unaccelerated(
+                    X, candidates=[slot], include_seabed=False)
+            else:
+                surface, direction = obstacle.sdf_many(X)
+            mask = index == winner
+            dist[mask] = surface[mask]
+            normal[mask] = direction[mask]
+        return dist, normal, index
+
+    def _sdf_many_unaccelerated(self, X: np.ndarray, candidates: list[int] | None = None,
+                                include_seabed: bool = True
+                                ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if not include_seabed:
             dist = np.full(len(X), 1e9)
             normal = np.tile(WORLD_UP, (len(X), 1))
@@ -752,8 +855,7 @@ class World:
             if i in far:
                 continue
             ob = self.obstacles[i]
-            query = getattr(ob, "contact_sdf_many", ob.sdf_many) if hull_contact else ob.sdf_many
-            d, n = query(X)
+            d, n = ob.sdf_many(X)
             closer = d < dist
             dist = np.where(closer, d, dist)
             normal[closer] = n[closer]
@@ -824,5 +926,7 @@ class World:
                 "biome": self.biome, "terrain": self.terrain.as_dict() if self.terrain is not None else None,
                 "habitat": {"entities": self.habitat_entities,
                             "fish_schools": [{"id": s["id"], "pos": s["pos"].round(4).tolist(),
-                                              "count": s["count"], "phase": s["phase"], "variant": s["variant"]}
+                                              "count": s["count"], "phase": s["phase"], "variant": s["variant"],
+                                              **({"wild": True} if s.get("wild") else {}),
+                                              **({"species": s["species"]} if s.get("species") else {})}
                                              for s in self.fish_schools]}}

@@ -16,6 +16,7 @@ Pieces
 
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import asdict, dataclass, field, fields
 from typing import ClassVar
@@ -23,11 +24,13 @@ from typing import ClassVar
 import numpy as np
 
 from .physics import G, KNOT
+from ._flow_accel import boxes as _compiled_boxes
 from ._flow_accel import mean_profile as _compiled_mean
+from ._flow_accel import pen_flow as _compiled_pen
 from ._flow_accel import turbulence as _compiled_turbulence
-from ._flow_accel import pen_flow, wave_velocity
-from ._flow_accel import box_flow as _compiled_box
+from ._flow_accel import wave_velocity as _compiled_wave
 from ._flow_accel import cylinders as _compiled_cylinders
+from ._flow_accel import walls as _compiled_walls
 
 M2_PERIOD_S = 12.4206012 * 3600.0    # principal lunar semidiurnal constituent
 S2_PERIOD_S = 12.0 * 3600.0          # principal solar semidiurnal constituent
@@ -251,9 +254,49 @@ class Tide:
         return {"factor": round(float(major), 3), "stage": stage, "minutes_to_slack": minutes}
 
 
+@functools.lru_cache(maxsize=64)
+def wave_number(omega: float, depth: float = math.inf) -> float:
+    """Linear dispersion ``omega^2 = g k tanh(k h)`` solved for k (rad/m); ``inf`` depth gives deep water."""
+    deep = omega * omega / G
+    if not math.isfinite(depth) or deep * depth > 20.0:
+        return deep
+    k = max(deep, omega / math.sqrt(G * depth))
+    for _ in range(50):
+        th = math.tanh(k * depth)
+        residual = G * k * th - omega * omega
+        slope = G * th + G * k * depth * (1.0 - th * th)
+        step = residual / slope
+        k -= step
+        if abs(step) < 1e-14 * k:
+            break
+    return k
+
+
+def wave_velocity_reference(points, omega, k, north, east, amplitude, time_s, depth):
+    """NumPy reference of ``_flow_accel.wave_velocity``: Airy orbital velocity in NED.
+
+    Horizontal amplitude a·omega·cosh k(h - z) / sinh kh and vertical a·omega·sinh k(h - z) / sinh kh, written
+    with decaying exponentials so deep water (h = inf) reduces to a·omega·exp(-kz). z is clamped to the
+    water column, so the vertical velocity vanishes at the bed and points above the mean surface read z = 0.
+    """
+    P = np.atleast_2d(np.asarray(points, float))
+    phase = k * (north * P[:, 0] + east * P[:, 1]) - omega * time_s
+    z = np.minimum(np.maximum(P[:, 2], 0.0), depth)
+    carry = math.exp(-2.0 * k * depth)
+    image = np.exp(-2.0 * k * (depth - z))
+    decay = amplitude * np.exp(-k * z) / (1.0 - carry)
+    horizontal = decay * (1.0 + image) * np.cos(phase)
+    return np.stack([north * horizontal, east * horizontal, -decay * (1.0 - image) * np.sin(phase)], axis=1)
+
+
 @dataclass(frozen=True)
 class AiryWave:
-    """Regular small-amplitude deep-water wave. Direction is propagation toward, clockwise from north."""
+    """Regular small-amplitude (linear Airy) wave. Direction is propagation toward, clockwise from north.
+
+    Height is crest to trough. The wave number follows the finite-depth dispersion relation for the
+    site's nominal water depth, which is the deep-water e^(-kz) decay when the depth exceeds half a wavelength
+    (research_notes/洋流與波浪對ROV作業/currents_and_waves_physics.md §5). Stokes drift is not included.
+    """
 
     height_m: float
     period_s: float
@@ -265,12 +308,18 @@ class AiryWave:
         if self.height_m < 0 or self.period_s <= 0:
             raise ValueError("wave requires nonnegative height and positive period")
 
-    def velocity(self, points, time_s):
+    def velocity(self, points, time_s, depth: float = math.inf, compiled: bool = True):
+        """NED orbital velocity (m/s) at points, at ``time_s`` on the profile clock, over ``depth`` metres of water."""
         omega = math.tau / self.period_s
-        k = omega ** 2 / G
+        depth = float(depth) if depth and depth > 0 else math.inf
+        k = wave_number(omega, depth)
         bearing = math.radians(self.direction_deg)
         north, east = math.cos(bearing), math.sin(bearing)
-        return wave_velocity(points, omega, k, north, east, 0.5 * self.height_m * omega, time_s)
+        amplitude = 0.5 * self.height_m * omega
+        P = np.ascontiguousarray(np.atleast_2d(np.asarray(points, float)))
+        if compiled and _compiled_wave is not None:
+            return _compiled_wave(P, omega, k, north, east, amplitude, float(time_s), depth)
+        return wave_velocity_reference(P, omega, k, north, east, amplitude, float(time_s), depth)
 
 
 # ── turbulence ───────────────────────────────────────────────────────────────
@@ -585,7 +634,7 @@ class CurrentProfile:
         mean = self.mean_many(p[:, 2], seabed, heights, z0)
         velocity = mean + self.fluctuation_many(p, mean, seabed)
         if self.wave is not None:
-            velocity += self.wave.velocity(p, self._clock)
+            velocity += self.wave.velocity(p, self._clock, seabed, self.use_compiled)
         return velocity
 
     def sample(self, position: np.ndarray, seabed: float, t: float = 0.0) -> np.ndarray:
@@ -615,8 +664,38 @@ class CurrentProfile:
 WAKE_DECAY_D = 3.0          # centreline deficit 1/(1 + x/(3D)): 0.75 at 1D, 0.38 at 5D, 0.13 at 20D (assumed)
 SHED_AMPLITUDE = 0.4        # peak transverse shedding velocity / U in the near wake (assumed)
 WAKE_RANGE_D = 40.0         # wake ignored beyond 40 D downstream
+# Scenario bypass flow (current.bypass_flow). Scenario assumptions, not measurements.
+HULL_SHOULDER = 0.2         # peak speed-up beside a hull's flat side, fraction of the free stream (assumed)
+PEN_SHELTER = 0.3           # peak speed loss inside and behind a single-net pen (assumed; reports give 10-40%)
+PEN_SHOULDER = 0.18         # peak speed-up just outside the pen flanks (assumed)
 LEE_SHELTER = 0.7           # speed reduction right behind a box / wreck section (assumed)
 FRONT_BLOCKING = 0.5        # speed reduction at an upstream face (assumed)
+
+
+def pen_envelope(obstacles: list):
+    """(centre (N, E), radius m, net bottom depth m) of the ``pen_net`` panels, or None without a pen.
+
+    Taken from the panels' horizontal bounds so a moved, resized or billowed pen keeps its bypass flow in place.
+    One pen per scene: the bounds of several pens would merge into one envelope.
+    """
+    from .world import Box
+    panels = [o for o in obstacles if isinstance(o, Box) and o.kind == "pen_net"]
+    if not panels:
+        return None
+    lows = []
+    highs = []
+    for panel in panels:
+        c, s = math.cos(math.radians(panel.yaw_deg)), math.sin(math.radians(panel.yaw_deg))
+        hx, hy, hz = (float(v) for v in panel.half)
+        reach = np.array([abs(c) * hx + abs(s) * hy, abs(s) * hx + abs(c) * hy, hz])
+        centre = np.asarray(panel.center, float)
+        lows.append(centre - reach)
+        highs.append(centre + reach)
+    low = np.min(lows, axis=0)
+    high = np.max(highs, axis=0)
+    centre = np.array([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2])
+    radius = float(max(high[0] - low[0], high[1] - low[1]) / 2)
+    return centre, max(radius, 0.5), float(high[2])
 
 
 class StructureFlow:
@@ -648,10 +727,7 @@ class StructureFlow:
         self.cyl_r = np.array([o.radius for o in cyl], float)
         self.cyl_phase = np.arange(self.n_cyl) * 2.399963          # decorrelate neighbouring wakes
         self.bypass_flow = bypass_flow
-        self.pen = None
-        if bypass_flow and any(o.kind == "pen_net" for o in obstacles):
-            from .aquaculture import CENTER, RADIUS, DEPTH
-            self.pen = (CENTER, RADIUS, DEPTH)
+        self.pen = pen_envelope(obstacles) if bypass_flow else None
         self.boxes = []
         for o in obstacles:
             if isinstance(o, Box) and o.kind not in skip:
@@ -675,11 +751,46 @@ class StructureFlow:
         reach = [np.r_[self.cyl_r * 2 * WAKE_RANGE_D, 0.0].max()]
         for _, centre, half, _, _ in self.boxes:
             reach.append(float(np.linalg.norm(half)) * 8)
+        if self.pen is not None:
+            reach.append(3.0 * self.pen[1])
         self.reach = float(max(reach))
+        self._pack_compiled()
+
+    def _pack_compiled(self):
+        """Arrays for the compiled box and wall loops. The tuple list stays for the NumPy path."""
+        count = len(self.boxes)
+        self.box_c = np.zeros((count, 3))
+        self.box_h = np.zeros((count, 3))
+        self.box_cos = np.zeros(count)
+        self.box_sin = np.zeros(count)
+        self.box_solid = np.zeros(count, np.int64)
+        self.box_gain = np.zeros(count)
+        for row, (obstacle, centre, half, yaw, solid) in enumerate(self.boxes):
+            if self.bypass_flow and obstacle.kind == "hull":
+                self.box_gain[row] = HULL_SHOULDER
+            self.box_c[row] = centre
+            self.box_h[row] = half
+            self.box_cos[row] = math.cos(yaw)
+            self.box_sin[row] = math.sin(yaw)
+            self.box_solid[row] = 1 if solid else 0
+        count = len(self.walls)
+        self.wall_p = np.zeros((count, 3))
+        self.wall_n = np.zeros((count, 3))
+        self.wall_t = np.zeros((count, 3))
+        self.wall_w = np.zeros(count)
+        self.wall_top = np.zeros(count)
+        for row, wall in enumerate(self.walls):
+            angle = math.radians(wall.normal_deg)
+            normal = np.array([math.cos(angle), math.sin(angle), 0.0])
+            self.wall_p[row] = np.asarray(wall.point, dtype=float)
+            self.wall_n[row] = normal
+            self.wall_t[row] = np.array([-normal[1], normal[0], 0.0])
+            self.wall_w[row] = float(wall.width)
+            self.wall_top[row] = float(wall.top)
 
     @property
     def empty(self) -> bool:
-        return not (self.n_cyl or self.boxes or self.walls or self.pen)
+        return not (self.n_cyl or self.boxes or self.walls or self.pen is not None)
 
     def apply(self, X: np.ndarray, U: np.ndarray, travel: np.ndarray) -> np.ndarray:
         """Disturbed velocities for points ``X`` given ambient velocities ``U``.
@@ -693,13 +804,23 @@ class StructureFlow:
                                     STROUHAL, SHED_AMPLITUDE, WAKE_DECAY_D, WAKE_RANGE_D)
         elif self.n_cyl:
             V = self._cylinders(X, V, travel)
-        if self.pen:
-            centre, radius, depth = self.pen
-            V = pen_flow(X, V, centre, radius, depth)
-        for box in self.boxes:
-            V = self._box(X, V, *box)
-        for wall in self.walls:
-            V = self._wall(X, V, wall)
+        if self.pen is not None:
+            V = self._pen(X, V)
+        if self.boxes and self.use_compiled and _compiled_boxes is not None:
+            V = _compiled_boxes(
+                np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(V, dtype=np.float64),
+                self.box_c, self.box_h, self.box_cos, self.box_sin, self.box_solid, self.box_gain,
+                LEE_SHELTER, FRONT_BLOCKING)
+        else:
+            for box in self.boxes:
+                V = self._box(X, V, *box)
+        if self.walls and self.use_compiled and _compiled_walls is not None:
+            V = _compiled_walls(
+                np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(V, dtype=np.float64),
+                self.wall_p, self.wall_n, self.wall_t, self.wall_w, self.wall_top)
+        else:
+            for wall in self.walls:
+                V = self._wall(X, V, wall)
         return V
 
     def _cylinders(self, X, U, travel):
@@ -742,10 +863,35 @@ class StructureFlow:
         V[inside] = 0.0
         return V
 
+    def _pen(self, X, U):
+        """Porous net-pen shelter and flank acceleration (NumPy reference of ``_flow_accel.pen_flow``).
+
+        Lengths are in pen radii. Inside the net and in its lee the horizontal flow drops by up to
+        ``PEN_SHELTER``; just outside the flanks it rises by up to ``PEN_SHOULDER``. The lee starts at the
+        upstream net (a short porous-blocking ramp ahead of it) and fades out between two and three radii from
+        the centre and over 2 m below the net bottom. Vertical velocity is left unchanged.
+        """
+        centre, radius, depth = self.pen
+        if self.use_compiled and _compiled_pen is not None:
+            return _compiled_pen(np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(U, dtype=np.float64),
+                                 centre, radius, depth, PEN_SHELTER, PEN_SHOULDER)
+        x = (X[:, 0] - centre[0]) / radius
+        y = (X[:, 1] - centre[1]) / radius
+        radial = np.hypot(x, y)
+        speed = np.hypot(U[:, 0], U[:, 1])
+        active = (radial < 3) & (X[:, 2] < depth + 2) & (speed != 0)
+        safe = np.where(speed == 0, 1.0, speed)
+        along = (x * U[:, 0] + y * U[:, 1]) / safe
+        across = np.abs(x * U[:, 1] - y * U[:, 0]) / safe
+        shelter = (1 - smoothstep((across - 0.8) / 0.25)) * smoothstep((along + 1.2) / 0.4)
+        shoulder = np.exp(-((across - 1.05) / 0.2) ** 2 - along ** 2)
+        fade = (1 - smoothstep(radial - 2)) * smoothstep((depth + 2 - X[:, 2]) / 2)
+        factor = np.where(active, 1 + fade * (PEN_SHOULDER * shoulder - PEN_SHELTER * shelter), 1.0)
+        V = U.copy()
+        V[:, :2] *= factor[:, None]
+        return V
+
     def _box(self, X, U, ob, centre, half, yaw, solid):
-        if self.bypass_flow and self.use_compiled and _compiled_box is not None:
-            return _compiled_box(X, U, centre, half, yaw, solid, ob.kind == "hull",
-                                 LEE_SHELTER, FRONT_BLOCKING)
         c, s = math.cos(yaw), math.sin(yaw)
         rel = X - centre
         lx = c * rel[:, 0] + s * rel[:, 1]
@@ -772,7 +918,7 @@ class StructureFlow:
         if self.bypass_flow and ob.kind == "hull":
             shoulder = np.exp(-((np.abs(across) - width_half - margin) / margin) ** 2)
             taper = 1 - smoothstep(np.abs(along) / np.maximum(0.1, depth_half))
-            factor += 0.2 * shoulder * vertical * taper * (speed > 1e-6)
+            factor += HULL_SHOULDER * shoulder * vertical * taper * (speed > 1e-6)
         V = U * factor[:, None]
         if solid:
             V[inside] = 0.0

@@ -160,8 +160,14 @@ def stable_seed(seed, vehicle_id: str) -> list:
 def raycast_many(world, origins: np.ndarray, directions: np.ndarray, max_range):
     """Sphere-trace many rays at once against terrain and obstacles. Returns (range, hit, normal, index).
 
-    ``max_range`` is one distance or one per ray.
+    ``max_range`` is one distance or one per ray. The compiled march is the same loop; a world that
+    cannot pack its obstacles, or that has turned the kernel off, stays on the NumPy path below.
     """
+    accelerated = getattr(world, "accelerated_raycast", None)
+    if accelerated is not None:
+        traced = accelerated(origins, directions, max_range)
+        if traced is not None:
+            return traced
     d = directions / np.linalg.norm(directions, axis=1)[:, None]
     n = len(origins)
     max_range = np.broadcast_to(np.asarray(max_range, float), (n,))
@@ -185,10 +191,10 @@ def raycast_many(world, origins: np.ndarray, directions: np.ndarray, max_range):
     return t, hit, normal, index
 
 
-def cone_directions(axis: np.ndarray, cone_deg: float, count: int = 4) -> np.ndarray:
+def _cone_directions_py(axis: np.ndarray, cone_deg: float, count: int) -> np.ndarray:
     """Axis plus ``count`` rays on the half-power edge of a cone around it."""
     axis = axis / np.linalg.norm(axis)
-    helper = np.array([0.0, 0.0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    helper = np.array([0.0, 0.0, 1.0]) if abs(float(axis[2])) < 0.9 else np.array([1.0, 0.0, 0.0])
     u = np.cross(axis, helper)
     u /= np.linalg.norm(u)
     w = np.cross(axis, u)
@@ -198,6 +204,60 @@ def cone_directions(axis: np.ndarray, cone_deg: float, count: int = 4) -> np.nda
         a = 2 * math.pi * k / count
         rays.append(math.cos(half) * axis + math.sin(half) * (math.cos(a) * u + math.sin(a) * w))
     return np.array(rays)
+
+
+def _cone_directions_nb(axis, cone_deg, count):
+    """Same cone as ``_cone_directions_py``, one array, no Python loop of temporaries."""
+    scale = math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])
+    ax = axis[0] / scale
+    ay = axis[1] / scale
+    az = axis[2] / scale
+    if abs(az) < 0.9:
+        hx, hy, hz = 0.0, 0.0, 1.0
+    else:
+        hx, hy, hz = 1.0, 0.0, 0.0
+    ux = ay * hz - az * hy
+    uy = az * hx - ax * hz
+    uz = ax * hy - ay * hx
+    ulen = math.sqrt(ux * ux + uy * uy + uz * uz)
+    ux /= ulen
+    uy /= ulen
+    uz /= ulen
+    wx = ay * uz - az * uy
+    wy = az * ux - ax * uz
+    wz = ax * uy - ay * ux
+    half = math.radians(cone_deg / 2.0)
+    cosine = math.cos(half)
+    sine = math.sin(half)
+    out = np.empty((count + 1, 3))
+    out[0, 0] = ax
+    out[0, 1] = ay
+    out[0, 2] = az
+    for k in range(count):
+        angle = 2.0 * math.pi * k / count
+        ring = math.cos(angle)
+        side = math.sin(angle)
+        out[k + 1, 0] = cosine * ax + sine * (ring * ux + side * wx)
+        out[k + 1, 1] = cosine * ay + sine * (ring * uy + side * wy)
+        out[k + 1, 2] = cosine * az + sine * (ring * uz + side * wz)
+    return out
+
+
+try:
+    from numba import njit as _cone_njit
+except ImportError:
+    _cone_njit = None
+
+if _cone_njit is not None:
+    _cone_directions_nb = _cone_njit(cache=True)(_cone_directions_nb)
+
+
+def cone_directions(axis: np.ndarray, cone_deg: float, count: int = 4) -> np.ndarray:
+    """Axis plus ``count`` rays on the half-power edge of a cone around it."""
+    axis = np.asarray(axis, dtype=np.float64)
+    if _cone_njit is not None and axis.shape == (3,):
+        return _cone_directions_nb(np.ascontiguousarray(axis), float(cone_deg), int(count))
+    return _cone_directions_py(axis, cone_deg, count)
 
 
 class SteelField:

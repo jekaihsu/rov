@@ -21,7 +21,9 @@ const WIRE_OPACITY = 0.07;
 
 // A site-work mark is a ring and a wire sphere around its point. When the camera stands inside or right at the
 // ring (the first objectives of some sites sit on the start position) the ring crosses the picture as a broad
-// translucent band, so the mark fades out between 1.4 m and 0.4 m outside the ring. Presentation only.
+// translucent band, so the mark fades out between 1.4 m and 0.4 m outside the ring. Checkpoint rings face the camera
+// and get the same fade: a start pose next to a checkpoint (the hull site's starboard mark) otherwise draws the ring
+// as a pale arc across the onboard picture. Presentation only.
 // mark: {g, mat, wire} from the viewer's objective markers; mat.opacity must already hold this frame's value.
 export function objectiveNearFade(mark, radius, camera) {
   const outside = camera.position.distanceTo(mark.g.position) - radius;

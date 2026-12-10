@@ -1,7 +1,7 @@
 {
   "id": "prologue",
   "title": "序章｜見習之前",
-  "scenario": "tutorial_pool",
+  "scenario": "harbor_shallows",
   "mode": "free_explore",
   "category": "story",
   "order": 10,
@@ -228,9 +228,9 @@
   ],
   "strings": {
     "zh-TW": {
-      "callsign.text": "向潮－指揮呼叫 R-1。",
+      "callsign.text": "向潮－指揮呼叫 R-1。先在港裡練，不出港。",
       "callsign.speaker": "林岑",
-      "welcome.text": "今天池裡認識搭檔。先檢查。",
+      "welcome.text": "今天港裡認識搭檔。先檢查。",
       "welcome.speaker": "林岑",
       "deck_ready.text": "甲板淨空。尾板就緒。",
       "deck_ready.speaker": "方晴",
@@ -284,7 +284,7 @@
     },
     {
       "id": "establish",
-      "limit": 7,
+      "limit": 10,
       "radio": "establish",
       "speaker": "tender",
       "hud": [],
@@ -300,30 +300,12 @@
       "speaker": "ma",
       "hud": [],
       "hint": "lock",
-      "idle": 18,
+      "idle": 15,
       "reminder": "again",
       "condition": {
         "path": "locked",
         "op": "eq",
         "value": false
-      },
-      "next": "approach"
-    },
-    {
-      "id": "approach",
-      "limit": 85,
-      "radio": "approach",
-      "speaker": "ma",
-      "hud": [
-        "heading"
-      ],
-      "hint": "surge",
-      "idle": 18,
-      "reminder": "again",
-      "condition": {
-        "path": "pos.0",
-        "op": "gt",
-        "value": 2.5
       },
       "next": "descend"
     },
@@ -337,12 +319,31 @@
         "heading"
       ],
       "hint": "heave",
-      "idle": 18,
+      "idle": 15,
       "reminder": "again",
       "condition": {
         "path": "pos.2",
         "op": "gt",
         "value": 3.8
+      },
+      "next": "approach"
+    },
+    {
+      "id": "approach",
+      "limit": 85,
+      "radio": "approach",
+      "speaker": "ma",
+      "hud": [
+        "depth",
+        "heading"
+      ],
+      "hint": "surge",
+      "idle": 15,
+      "reminder": "again",
+      "condition": {
+        "path": "pos.0",
+        "op": "gt",
+        "value": 1.5
       },
       "next": "coast"
     },
@@ -357,7 +358,7 @@
       ],
       "timeout": "trim",
       "hint": "neutral",
-      "idle": 18,
+      "idle": 15,
       "reminder": "again",
       "condition": {
         "path": "drift",
@@ -376,7 +377,7 @@
         "heading"
       ],
       "hint": "depth",
-      "idle": 18,
+      "idle": 15,
       "reminder": "again",
       "condition": {
         "path": "keep_depth",
@@ -407,12 +408,12 @@
         "photo"
       ],
       "target": [
-        11.75,
-        0,
-        4
+        5.3,
+        0.0,
+        2.8
       ],
       "hint": "photo",
-      "idle": 18,
+      "idle": 15,
       "reminder": "again",
       "condition": {
         "path": "framedPhoto",
@@ -432,12 +433,12 @@
         "photo"
       ],
       "target": [
-        0,
-        11.75,
-        4
+        5.0,
+        1.9,
+        5.5
       ],
       "hint": "photo",
-      "idle": 18,
+      "idle": 15,
       "reminder": "again",
       "condition": {
         "path": "framedPhoto",
@@ -457,12 +458,12 @@
         "photo"
       ],
       "target": [
-        -11.75,
-        0,
-        4
+        7.0,
+        -2.8,
+        2.8
       ],
       "hint": "photo",
-      "idle": 18,
+      "idle": 15,
       "reminder": "again",
       "condition": {
         "path": "framedPhoto",
@@ -477,6 +478,17 @@
       "radio": "report",
       "speaker": "lin",
       "hud": [],
+      "next": "ais"
+    },
+    {
+      "id": "ais",
+      "limit": 8,
+      "radio": "ais",
+      "speaker": "fang",
+      "hud": [],
+      "cinematic": true,
+      "shot": "ais",
+      "cue": "cinematic",
       "next": "licence"
     },
     {
