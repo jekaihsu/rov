@@ -206,6 +206,9 @@ pos [n,e,d]      NED m                  q [w,x,y,z]   body→world
 euler [roll,pitch,yaw_0_360] deg        vel [u,v,w]   body m/s
 speed_kn         speed through water
 thrust [6]       -1..1 per thruster (order = world.thrusters)
+thrust_delivered [6]  optional. Hydrodynamic thrust / nominal forward bollard thrust, after
+                 inflow, hull and wake losses. `state.thrust` stays the lagged force demand
+                 and does not include those losses. Absent on older hosts.
 health [6]       0..1 thruster health (impact damage)
 rc {...}         active RC (SDK when remote_control) — same keys as the rc message, plus the
                  requested `assist` (0/1/2) and `profile` (optional additions; `state.assist`
@@ -1067,6 +1070,11 @@ snaggable). Every one starts with a short tether and no pile wrapped. Base keys 
 不採取改寫全房間文字的方案：同一房間可有不同語言玩家。若未來需要伺服器本地化，
 只能以選填、每連線的語言偏好協商，保留既有預設與 fallback，不可改共享狀態的語言。
 本 PR 尚未實作此選填欄位，因此不需要伺服器升級或能力探測。
+
+網箱側網障礙物的選填欄位 `torn_edge` 標出破洞邊緣，值為 `top` 或 `bottom`。省略時按完整網片繪製。
+網箱外的野生魚群在 `world.habitat.fish_schools[]` 附上選填的 `wild: true`。
+選填的 `species` 指定 kit 魚種識別碼（例如 `"aji"`）；前端有值才覆寫該場的預設魚種表。
+網箱內的魚群沿用原有資料格式。
 
 A host viewer can request directed presentation with optional `beats: true` on
 `campaign_start`. Chapters with a beat script expose `campaign.directed`,
