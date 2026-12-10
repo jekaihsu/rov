@@ -145,6 +145,8 @@ class Simulator:
             clear.extend(o.point for o in sc.objectives if o.point is not None)
             self.world.configure_habitat(getattr(sc, "biome", "temperate"), sc.seed or 0, keep_clear=clear,
                                          schools=getattr(sc, "fish_schools", None))
+            from .inspection_finds import populate
+            populate(self.world, sc.key)
             self.world.configure_silt(sc_mod.silt_seabed_type(sc.biome, sc.seabed_type), sc.bnl_height_m, sc.bnl_mg_l)
             self.world.visibility_m = sc.visibility_m
             # Optional escape-hole attractor for the torn-pen emergency (presentation; soft school bounds).

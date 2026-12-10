@@ -2,6 +2,10 @@
   "about": "Per-frame counts at the seed=1 start pose. Each ceiling is the highest SwiftShader observation plus 5%, rounded up and capped at the main limit (91dd6ba). Observations are the post-merge checks, earlier spikes already recorded on this branch, and for dive:open_water:medium:third triangles and textureMB the review measurements 147335 and 33.7. Counts round up to the next integer; textureMB rounds up to the next 0.1 MiB. textureMB is allocated texture memory in MiB. After merging V1 (scene look), three ceilings were re-based on its measured counts (87 and 96 draws for open_water third performance/medium, 35336 triangles for cold_open_jacket performance onboard, 55547 triangles for open_water performance onboard). After merging Y5 (level routes), open_water puts a fish school on each checkpoint, the first 9 m ahead of the start pose, so the low tier's distance level (within 8 m) draws kit fish with the 1024x640 model atlas (3.3 MiB with mips): textureMB for open_water performance onboard and third was re-based on three post-merge checks (13.9 each) to 14.6. cold_open_jacket performance onboard textureMB was re-based on the 22.6 spike of the first post-merge check (two species' atlases when moving fish come within 8 m) to 23.8, the ceiling its third view already has.",
   "viewport": [1280, 720],
   "scenes": {
+    "dive:hull_inspection:medium:onboard": {"draws": 84, "triangles": 115000, "passes": 5, "fullScreenPasses": 4,
+      "textureMB": 72},
+    "dive:aquaculture_pen:medium:onboard": {"draws": 56, "triangles": 140000, "passes": 5, "fullScreenPasses": 4,
+      "textureMB": 66},
     "menu:medium": {"draws": 54, "triangles": 103054, "passes": 1, "fullScreenPasses": 0, "textureMB": 9.3},
     "dive:open_water:performance:onboard": {"draws": 46, "triangles": 58325, "passes": 1, "fullScreenPasses": 0,
       "textureMB": 14.6},
