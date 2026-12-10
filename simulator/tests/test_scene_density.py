@@ -92,10 +92,10 @@ class WreckScatterTest(unittest.TestCase):
             mid = (np.array(ob.p0) + np.array(ob.p1)) / 2
             self.assertGreater(self.wreck.sdf(mid)[0], -0.3, ob.name)    # lies on, not inside, the hull
 
-    def test_lost_pot_rests_on_the_forecastle(self):
-        self.assertEqual(self.pot.item, "debris")
-        self.assertLess(abs(self.wreck.sdf(np.array(self.pot.point, float))[0]), 0.3)
-        self.assertGreater(math.dist(self.pot.point, self.site.start_pos), 3.0)
+    def test_lost_pot_rests_on_the_bed(self):
+        self.assertEqual(self.pot.snag_hold, (150.0, 400.0))
+        self.assertAlmostEqual(self.pot.p0[2], self.site.seabed_depth)
+        self.assertGreater(self.wreck.sdf(np.array(self.pot.p0, float))[0], 1.0)
 
     def test_launch_and_survey_points_stay_clear(self):
         start = np.array(self.site.start_pos, float)

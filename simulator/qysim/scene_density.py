@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 
 from .site_dressing import SNAG_HOLD_DEBRIS, snaggable
-from .world import Box, Cylinder, SnagFeature
+from .world import Box, Cylinder
 
 CHAIN_RADIUS = 0.09         # m, capsule round a stud-link chain of about 50 mm bar (same as the harbour chain)
 BUOY_RADIUS = 0.45          # m, 0.9 m diameter spar-shaped mooring buoy
@@ -63,8 +63,10 @@ WRECK_PLATES = (((12.0, -8.2), (1.1, 0.7, 0.03), 18.0), ((6.5, -9.4), (0.8, 0.55
                 ((16.5, -10.5), (0.7, 0.5, 0.03), -58.0))
 WRECK_BOOM = ((1.5, -7.0, 1.45), (8.2, -10.8, 1.38))
 WRECK_LOOSE_CHAIN = ((-6.0, -7.4, 1.29), (-7.8, -8.8, 1.29), (-9.0, -8.4, 1.29), (-10.4, -10.2, 1.29))
-# A lost crab pot caught against the windlass on the forecastle (the viewer draws the harbour crab-pot model).
-WRECK_LOST_POT = (20.4, -2.2, 4.5)
+# A lost crab pot fetched up against the anchor chain on the seabed (the viewer draws the harbour crab-pot model
+# inside this capsule, as for the harbour's mooring block).
+WRECK_LOST_POT = (21.2, -8.6, 1.2)
+POT_RADIUS = 0.5
 
 
 def wreck_scatter(wreck) -> list:
@@ -80,5 +82,6 @@ def wreck_scatter(wreck) -> list:
         out.append(Box(f"Wreck fallen plate {i + 1}", _round(centre), half, round(heading - yaw, 2), "wreck_plate"))
     out.append(Cylinder("Wreck derrick boom", world(WRECK_BOOM[0]), world(WRECK_BOOM[1]), 0.16, "debris_pipe"))
     out += _chain("Wreck loose chain", [world(p) for p in WRECK_LOOSE_CHAIN])
-    pot = SnagFeature("Wreck lost pot", world(WRECK_LOST_POT), 0.38, 0.62, hold_n=SNAG_HOLD_DEBRIS, item="debris")
-    return snaggable(out, SNAG_HOLD_DEBRIS) + [pot]
+    x, y, z = WRECK_LOST_POT
+    out.append(Cylinder("Wreck lost pot", world((x, y, z)), world((x, y, z + 0.1)), POT_RADIUS, "debris_block"))
+    return snaggable(out, SNAG_HOLD_DEBRIS)
