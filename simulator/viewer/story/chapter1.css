@@ -1,0 +1,84 @@
+/* Chapter 1 directed dives (story/chapter1.js) on top of the cold-open stage (cold_open.css): the report card, the
+   K1 paper beats, and the reveal rules for the instruments a twist brings in (sonar fan, laser dots). Same flight
+   HUD vocabulary: thin cyan rule, translucent glass, ice-white text; orange only for warnings. */
+
+/* ── instruments revealed by a twist; the soft/hard picker never competes with the one hint ── */
+body.chapter1 .laser-scaler-panel, body.chapter1 #sonarToggle { display: none !important; }
+body.chapter1:not([data-cold-reveal~=laser]) .laser-scaler { display: none !important; }
+body.chapter1:not([data-cold-reveal~=sonar]) .sonar-panel,
+body.chapter1 .sonar-panel label, body.chapter1 .sonar-panel select { display: none !important; }
+body.chapter1 .sonar-panel { right: 6vw; bottom: 30vh; }
+
+/* ── report card: photos, readings, medal and the crew's word ── */
+.chapter1-report { position: absolute; left: 50%; top: 50%; width: min(820px, 82vw); transform: translate(-50%, -46%);
+  display: grid; gap: 14px; padding: 22px 26px 20px; background: rgba(4, 14, 20, .78);
+  border-top: 2px solid var(--accent, #4fd1e0); box-shadow: 0 18px 60px rgba(0, 0, 0, .55);
+  opacity: 0; transition: opacity .6s ease-out, transform .6s ease-out; zoom: var(--rov-ui-scale, 1); }
+.chapter1-report.visible { opacity: 1; transform: translate(-50%, -50%); }
+.chapter1-report header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.chapter1-report h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: .08em; }
+.chapter1-report header small { font-size: 12px; letter-spacing: .2em; color: var(--text-dim, #a9bcc4); }
+.chapter1-report h3 { margin: 0 0 6px; font-size: 11px; font-weight: 500; letter-spacing: .22em;
+  color: var(--accent, #4fd1e0); }
+.chapter1-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.chapter1-photos figure { margin: 0; display: grid; gap: 4px; }
+.chapter1-photos img, .chapter1-photos i { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block;
+  background: rgba(234, 244, 247, .06); border: 1px solid rgba(234, 244, 247, .18); }
+.chapter1-photos figcaption { font-size: 12px; color: var(--text-dim, #a9bcc4); }
+.chapter1-readings { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr;
+  gap: 4px 28px; font-size: 14px; }
+.chapter1-readings li { display: flex; justify-content: space-between; gap: 18px;
+  border-bottom: 1px solid rgba(234, 244, 247, .08); padding-bottom: 3px; }
+.chapter1-readings li span:last-child { font-family: var(--f-mono, "JetBrains Mono", ui-monospace, monospace);
+  font-size: 13px; text-align: right; }
+.chapter1-readings li[data-missing=true] span:last-child { color: var(--warn, #ff9a3c); }
+.chapter1-verdict { display: flex; align-items: center; gap: 18px; }
+.chapter1-medal { flex: none; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 15px; font-weight: 700; letter-spacing: .08em; color: #10181c;
+  background: radial-gradient(circle at 35% 30%, #fff8, transparent 45%), var(--medal, #c98d4d);
+  box-shadow: 0 0 0 3px rgba(4, 14, 20, .8), 0 0 0 4px var(--medal, #c98d4d); transform: scale(.6); opacity: 0;
+  transition: transform .5s cubic-bezier(.2, 1.6, .4, 1) .5s, opacity .3s ease-out .5s; }
+.chapter1-report.visible .chapter1-medal { transform: none; opacity: 1; }
+.chapter1-medal[data-medal=gold] { --medal: #e2bd5a; }
+.chapter1-medal[data-medal=silver] { --medal: #c3ccd2; }
+.chapter1-medal[data-medal=bronze] { --medal: #c98d4d; }
+.chapter1-medal[data-medal=none] { --medal: #6d7c84; }
+.chapter1-verdict blockquote { margin: 0; font-size: 19px; line-height: 1.4; }
+.chapter1-verdict cite { display: block; margin-top: 4px; font-size: 12px; font-style: normal; letter-spacing: .2em;
+  color: var(--accent, #4fd1e0); }
+/* The card owns the frame: the last radio line and the hint step back while it is up. */
+.cold-open-layer:has(.chapter1-report.visible) .cold-open-radio,
+.cold-open-layer:has(.chapter1-report.visible) .cold-open-hint { visibility: hidden; }
+.chapter1-report footer { font-size: 11px; letter-spacing: .2em; color: var(--text-dim, #a9bcc4); text-align: right; }
+
+/* ── K1 paper beats: two carbon copies, the dropped port line, the night desk ── */
+.chapter1-paper { position: absolute; inset: 0 0 24vh; display: grid; place-items: center; opacity: 0;
+  transition: opacity .6s ease-out; }
+.chapter1-paper.visible { opacity: 1; }
+.chapter1-sheets { position: relative; width: min(640px, 60vw); aspect-ratio: 4 / 3; }
+/* The carbon copies sit above the subtitle line and under it in the layer order (chapter1.js), so the radio stays
+   readable over the paper beats. */
+.chapter1-sheet { position: absolute; inset: 0; padding: 30px 36px; background: #ece6d6; color: #2a3a52;
+  font: 18px/1.6 "Noto Serif TC", serif; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); transition: transform 1.4s ease; }
+.chapter1-sheet + .chapter1-sheet { background: #d8dbe7; color: #2b3f7a;
+  transform: rotate(-3deg) translate(-18px, 10px); }
+.chapter1-paper[data-shot="0"] .chapter1-sheet + .chapter1-sheet { transform: rotate(-1deg) translate(-4px, 3px); }
+.chapter1-sheet-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 10px;
+  margin-bottom: 14px; border-bottom: 2px solid currentColor; }
+.chapter1-sheet-head b { font-size: 24px; letter-spacing: .24em; }
+.chapter1-sheet-head span { font-size: 16px; letter-spacing: .12em; }
+.chapter1-sheet-rows { display: grid; grid-template-columns: max-content 1fr; gap: 0 18px; margin: 0; }
+.chapter1-sheet-rows dt { font-size: 15px; letter-spacing: .2em; opacity: .7; padding: 8px 0; }
+.chapter1-sheet-rows dd { margin: 0; padding: 8px 0; border-bottom: 1px solid rgba(42, 58, 82, .25); }
+.chapter1-ink { position: absolute; right: 34px; bottom: 34px; width: 86px; height: 86px; border-radius: 50%;
+  border: 3px solid #2848a8; color: #2848a8; display: grid; place-items: center; font-size: 26px; font-weight: 700;
+  transform: rotate(-12deg) scale(1.4); opacity: 0; transition: opacity .2s, transform .25s ease-in; }
+.chapter1-paper[data-shot="2"] .chapter1-ink { opacity: .85; transform: rotate(-12deg); }
+.chapter1-link { position: absolute; left: 50%; top: 4vh; transform: translateX(-50%); padding: 6px 16px;
+  font: 600 13px/1.4 var(--f-mono, "JetBrains Mono", ui-monospace, monospace); letter-spacing: .16em;
+  color: var(--warn, #ff9a3c); border: 1px solid var(--warn, #ff9a3c); opacity: 0; transition: opacity .4s; }
+.chapter1-paper[data-shot="1"] .chapter1-link { opacity: 1; animation: chapter1-blink 1.1s steps(2) infinite; }
+.chapter1-desk { position: absolute; left: 50%; bottom: 2vh; transform: translateX(-50%); font-size: 12px;
+  letter-spacing: .3em; color: var(--text-dim, #a9bcc4); opacity: 0; transition: opacity .4s; }
+.chapter1-paper[data-shot="2"] .chapter1-desk { opacity: 1; }
+@keyframes chapter1-blink { 50% { opacity: .35; } }

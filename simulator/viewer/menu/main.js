@@ -25,7 +25,7 @@ import { steamEdition } from './edition.js';
 import { buildTraining } from './training.js';
 import { buildMultiplayer } from './multiplayer.js';
 import { buildLaunchSettings } from './launch_settings.js';
-import { SHOWCASE, createStage } from './stage.js';
+import { SHOWCASE, createStage, staticStage } from './stage.js';
 import { createBackdrop } from './big_picture.js';
 import { previewKey } from './cards.js';
 import { installDisplayPrefs } from '../prefs/display.js';
@@ -41,6 +41,7 @@ import { localize } from '../i18n/index.js';
 
 const STRINGS = localize('menu.main', {
   brand: 'ROV Solution',
+  standardLayout: '已使用標準配置，可在設定中改鍵。',
   loading: {
     data: '讀取海域與載具資料…',
     scene: '建立水下場景…',
@@ -127,7 +128,9 @@ prompts.id = 'menuPrompts';
 const status = element('p', 'menu-status');
 status.id = 'menuStatus';
 status.setAttribute('role', 'status');
-footer.append(prompts, status);
+const controllerHint = element('p', 'menu-status', STRINGS.standardLayout);
+controllerHint.hidden = true;
+footer.append(prompts, controllerHint, status);
 menu.append(shade, header, stack, footer);
 document.body.append(menu);
 
@@ -149,7 +152,8 @@ try {
   throw error;
 }
 setLoading(0.35, STRINGS.loading.scene);
-const stage = createStage(menu, { quality: choice.quality });
+const safeStage = new URLSearchParams(location.search).has('safe');
+const stage = safeStage ? staticStage() : createStage(menu, { quality: choice.quality });
 // The game-rendered site picture that covers the stage while it switches site (big_picture.js).
 const backdrop = createBackdrop(menu, shade);
 // Player-facing YX fleet names come from fleet_names.js; ?assets=generic keeps the name of the art variant
@@ -244,6 +248,7 @@ const navigator = createMenuNavigator({
     },
     family: renderPromptsFor,
     frame(frame) {
+      controllerHint.hidden = frame.snapshot?.known !== false;
       screens.settings?.frame?.(frame);
     },
   },
@@ -342,7 +347,7 @@ function launch({ replay = false } = {}) {
   if (menu.classList.contains('departing')) return;
   let url;
   try {
-    const prologue = { mission: 'campaign', chapter: 'prologue', scenario: 'tutorial_pool' };
+    const prologue = { mission: 'campaign', chapter: 'prologue', scenario: 'harbor_shallows' };
     const launched = replay ? { ...choice, ...prologue } : choice;
     url = routeLaunch(launchUrl(location.href, launched, location.protocol), launched, { replay });
   } catch (error) {
@@ -516,12 +521,10 @@ installBrandMenu({ menu, getModel: () => choice.model });
 stage.setScene(sceneFor(SHOWCASE.scene) || sceneFor(choice.scenario) || data.sites[0], { showcase: true });
 stage.setSticker(choice.sticker);
 setLoading(0.6, STRINGS.loading.model);
-try {
-  await stage.setModel(choice.model);
-} catch (error) {
+stage.setModel(choice.model).catch(function previewFailed(error) {
   setStatus(STRINGS.modelFailed);
   console.error(error);
-}
+});
 setLoading(1, STRINGS.loading.ready);
 ready = true;
 finishLoading();
@@ -529,6 +532,7 @@ show('title');
 openRequestedScreen();
 navigator.setActive(true);
 navigator.start();
+performance.mark('rov-menu-interactive');
 
 // ?menu=training&tab=courses|scenarios|drills|story opens a list directly;
 // ?menu=board opens the YX contract board (the results screen's 下一張委託).

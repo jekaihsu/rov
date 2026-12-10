@@ -59,6 +59,7 @@ class LegacySimulator(Simulator):
                     pilot["heave"] = 0.0
                 mode = "A"
 
+        self._hold_spawn_framing(locked, keep_depth, pilot, heading)
         self.last_pilot = pilot                    # final command (pilot or autopilot), for recordings
         if update_world:
             self.world.current.step_gust(dt, self.current_rng)
@@ -81,6 +82,7 @@ class LegacySimulator(Simulator):
                                                              for centre in self.vehicle.definition.hull_centres])
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
         v.step(dt, thr, w_tether + w_contact + self.tool_wrench + operation_wrench)
+        self._freeze_spawn_pose(locked, keep_depth)
         if update_world:
             self.world.step(dt, vehicles=[self.world_source()])
             from qysim.operations import step_objects
@@ -238,7 +240,8 @@ class LegacySimulator(Simulator):
             "euler": [round(math.degrees(roll), 1), round(math.degrees(pitch), 1), round(math.degrees(yaw) % 360, 1)],
             "vel": [round(float(x), 3) for x in s.vel],
             "speed_kn": round(float(np.linalg.norm(s.vel - q_rot(np.array([s.q[0], -s.q[1], -s.q[2], -s.q[3]]), cur))) / KNOT, 2),
-            "thrust": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
+            "thrust": [round(float(x), 3) for x in self.vehicle.command_fraction()],
+            "thrust_delivered": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
             "health": [round(float(h), 2) for h in self.health],
             "rc": rc.as_dict(), "remote_control": self.remote_control, "operation_mode": self.operation_mode,
             "ctrl_mode": ctrl_mode(rc), "locked": bool(rc.rc_lock), "keep_depth": bool(rc.keep_depth),

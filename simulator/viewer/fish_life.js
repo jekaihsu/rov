@@ -116,6 +116,7 @@ export const SPECIES = Object.freeze({
 });
 // Rings along the body and vertices round each ring per render tier. Low keeps the old fish's triangle budget.
 const DETAIL = {
+  silhouette: {rings: 3, around: 4, fins: false, eyes: false},
   low: {rings: 6, around: 6, fins: false, eyes: false},
   medium: {rings: 10, around: 8, fins: true, eyes: true},
   high: {rings: 13, around: 10, fins: true, eyes: true},

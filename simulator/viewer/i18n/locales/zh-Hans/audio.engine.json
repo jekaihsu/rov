@@ -1,0 +1,20 @@
+{
+  "title": "音效",
+  "master": "主音量",
+  "vehicle": "载具",
+  "environment": "环境",
+  "ui": "界面",
+  "warning": "警告",
+  "music": "音乐",
+  "voice": "语音",
+  "mute": "静音",
+  "radioScene": "无线电场景",
+  "radioUnderwater": "水下无线电",
+  "radioDeck": "甲板对讲",
+  "radioDry": "干净原音",
+  "radioCustom": "自定义",
+  "radioBandwidth": "频宽限制",
+  "radioCompression": "压缩",
+  "radioNoise": "杂讯",
+  "radioClicks": "按键喀声"
+}

@@ -18,6 +18,7 @@ import {PROCEDURE_ITEM} from './fidelity_item.js';
 import {createSurfaceWatch, recoveryReadiness} from './recovery.js';
 import {beginFields, createEventWatch} from './deck_flow.js';
 import {deckSignature, renderDeckChecks, renderDeckLaunch} from './deck_steps.js';
+import {renderTrimPhase, trimWaterLink} from './trim_step.js';
 import {createDeckStage} from './deck_stage.js';
 import {callFor, createCrewRadio, faultText} from './crew_radio.js';
 import { checklistNavigable } from './navigable.js';
@@ -221,6 +222,14 @@ export function installProcedure({send, readOnly = false, deck = null}) {
     node.id = 'procedurePrimary';
     return node;
   }
+  function choice(text, plan, selected) {
+    const node = actionButton('pp-choice', text, `plan-${plan}`, function pick() {
+      command('ballast', {plan});
+    });
+    node.dataset.plan = plan;
+    if (selected) node.dataset.selected = 'true';
+    return node;
+  }
   function link(text, key, run) {
     return actionButton('pp-link', text, key, run);
   }
@@ -269,6 +278,7 @@ export function installProcedure({send, readOnly = false, deck = null}) {
     header,
     note,
     primary,
+    choice,
     link,
     command,
     warnings,
@@ -352,9 +362,12 @@ export function installProcedure({send, readOnly = false, deck = null}) {
     if (p.phase === 'launch') return renderLaunch(p);
     if (p.phase === 'water_check') {
       const count = progress(LAUNCH_STEPS, LAUNCH_STEPS);
-      return [...header(STRINGS.kickers.launch, count, STRINGS.waterTitle), note(STRINGS.water), ...warnings(p),
-        primary(STRINGS.waterAction, 'water_confirm')];
+      const parts = [...header(STRINGS.kickers.launch, count, STRINGS.waterTitle), note(STRINGS.water),
+        ...warnings(p), primary(STRINGS.waterAction, 'water_confirm')];
+      if (p.trim) parts.push(trimWaterLink(deckUi));
+      return parts;
     }
+    if (p.phase === 'trim_test' || p.phase === 'trim_adjust') return renderTrimPhase(p, deckUi);
     if (p.phase === 'recovering') {
       return [...header(STRINGS.kickers.recovering, '', STRINGS.recoveringTitle), note(STRINGS.recovering),
         ...warnings(p)];

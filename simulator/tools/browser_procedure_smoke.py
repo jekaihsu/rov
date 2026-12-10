@@ -91,6 +91,12 @@ def walk(page, panel, report, shots):
 
 
 def run_checks(page, panel):
+    # The trim step sits between the walk-around and power. Keel in salt water is the published residual.
+    title = panel.locator('.pp-title').first
+    title.wait_for(state='visible')
+    if '配平' in (title.text_content() or ''):
+        panel.locator('[data-plan=keel]').click()
+        page.wait_for_function(f'{P}.checked.includes("trim")')
     assert_title(panel, '載具上電')
     assert not stage(page)['leds']
     page.keyboard.press('Enter')                      # Enter on the focused primary powers the vehicle
@@ -100,7 +106,7 @@ def run_checks(page, panel):
     page.screenshot(path=str(OUT / 'power.png'))
     page.wait_for_function(f'{P}.checked.includes("power")', timeout=timeout(30000))
     # Routine items come over the radio, not as clicks.
-    page.wait_for_function(f'["trim", "instruments", "communication"].every((k) => {P}.crew.includes(k))',
+    page.wait_for_function(f'["instruments", "communication"].every((k) => {P}.crew.includes(k))',
                            timeout=timeout(30000))
     assert_title(panel, '推進器短測')
     thrusters = page.evaluate(f'{P}.thrusters')
@@ -171,7 +177,6 @@ def found_run(page):
     page.screenshot(path=str(OUT / 'checks.png'))
     box = panel.bounding_box()
     assert box['x'] + box['width'] <= 1600 / 3, ('the column keeps clear of the middle third', box)
-    page.wait_for_function('window.__procedure().radio.text.includes("配重")', timeout=timeout(30000))
     walk(page, panel, True, {'defect': 'walkaround-defect.png', 'found': 'walkaround-found.png',
                              'clean': 'walkaround.png'})
     run_checks(page, panel)

@@ -301,6 +301,7 @@ export function createDeckStage({getIntro, rov, getRotors}) {
     }
     if (shot.key === 'power') return orbitShot(V(0, half.y, -half.z * .55), Math.PI - .7, .62, .8);
     if (shot.key === 'lights') return orbitShot(V(0, -half.y * .2, half.z + .3), Math.PI / 2 + .55, .5, 1.5);
+    if (shot.key === 'trim') return orbitShot(V(0, half.y, 0), Math.PI * .8, 1.15, .85);
     if (shot.key === 'launch') return orbitShot(V(0, .1, 0), .9, .55, 2.3);
     if (shot.key === 'onboard') return {onboard: true};
     return orbitShot(V(0, 0, 0), .9, .45, 2.2);
