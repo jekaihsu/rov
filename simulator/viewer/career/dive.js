@@ -14,8 +14,10 @@ import { blockFor } from '../fleet_names.js';
 import { localize } from '../i18n/index.js';
 import { formatTime } from '../play/results_model.js';
 import { loadCareerData } from './data.js';
+import { installChapter2Radio } from './chapter2_radio.js';
 import { createTracker } from './deliverables.js';
 import { PHOTO_VERDICT_ITEM } from './fidelity_item.js';
+import { createHoleReport } from './hole_report.js';
 import { installFoulingRating } from './fouling_rating.js';
 import { installLaserScaler } from './laser_scaler.js';
 import { installPhotoCompareOverlay } from './photo_compare.js';
@@ -33,6 +35,7 @@ const STRINGS = localize('career.dive', {
   submitPartial: '再按一次：部分交件（約 {pay} 元）',
   submitAbort: '再按一次：中止作業（不支付報酬）',
   confirm: '確認：{label}',
+  report: '回報：{label}',
   penaltiesOne: '扣分項目 {n}',
   penaltiesMany: '扣分項目 {n}',
   examOn: '執照考核中 · 真實模式',
@@ -122,7 +125,13 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
   const actions = element('div', 'career-card-actions');
   const note = element('p', 'objective-feedback');
   note.setAttribute('role', 'status');
-  node.append(careerRadio.element, subhead, list, status, actions, note);
+  const holeReport = createHoleReport({
+    onSubmit(id, values) {
+      submitReport(id, values);
+    },
+  });
+  node.append(careerRadio.element, subhead, list, status, actions, holeReport.root, note);
+  let cueRadio = { observe() {}, dispose() {} };
 
   loadCareerData().then(function ready(loaded) {
     data = loaded;
@@ -157,14 +166,23 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     if (CHAPTER1_MISSIONS.includes(contract?.id)) return;
     careerRadio.play(id);
   }
-  // A directed dive may hold the results screen for its report card: it cancels the event and calls show() later.
+  // A directed dive may hold the results screen: the Chapter 1 report card cancels 'career-report', the Chapter 2
+  // wrap-up (story/chapter2.js) cancels 'rov-career-result'; either then calls show() later.
   function presentResult(outcome, snapshot) {
+    let shown = false;
     const show = function show() {
+      if (shown) return;
+      shown = true;
       showResult?.(outcome);
     };
     const detail = { contract, outcome, snapshot, show };
-    const event = new CustomEvent('career-report', { cancelable: true, detail });
-    if (globalThis.document?.dispatchEvent?.(event) !== false) show();
+    const report = new CustomEvent('career-report', { cancelable: true, detail });
+    if (globalThis.document?.dispatchEvent?.(report) === false) return;
+    const result = new CustomEvent('rov-career-result', {
+      cancelable: true,
+      detail: {contract: contract.id, outcome, show},
+    });
+    if (globalThis.document?.dispatchEvent?.(result) !== false) show();
   }
   function applyLaserReading(result) {
     if (!tracker || !result?.id) return;
@@ -206,6 +224,9 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     dive = null;
     doneIds = new Set();
     careerRadio.bind(contract.radio || null);
+    cueRadio.dispose?.();
+    cueRadio = installChapter2Radio(contract.radio?.cues || []);
+    holeReport.hide();
     if (contract.runtime !== 'chapter') playRadio('start');
     openChapterCard();
   }
@@ -291,9 +312,10 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     const before = tracker.snapshot();
     syncTools(state, before);
     tracker.observe(state, dt);
+    const snapshot = tracker.snapshot();
+    cueRadio.observe(state, snapshot);
     persist();
     if (contract.runtime === 'chapter') return;
-    const snapshot = tracker.snapshot();
     announceProgress(snapshot);
     syncTools(state, snapshot);
     if (snapshot.tetherBroken) settle(true);
@@ -415,6 +437,17 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
   function confirmItem(id) {
     tracker?.confirm(id);
   }
+  function submitReport(id, values) {
+    if (!tracker || settled) return null;
+    const result = tracker.report(id, values);
+    feedback = result.message;
+    holeReport.status(result.ok ? '' : result.message);
+    if (result.ok) {
+      holeReport.hide();
+      careerRadio.play(id);
+    }
+    return result;
+  }
   function distanceText(item, state) {
     const pos = state?.pos;
     if (!item.point || item.done || !Array.isArray(pos)) return '';
@@ -457,6 +490,21 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
       });
       return button;
     });
+    const reporting = snapshot.items.find(function reportable(item) {
+      return item.reportable;
+    });
+    if (reporting) {
+      holeReport.show(reporting);
+      const button = element('button', 'objective-accept', STRINGS.report.replace('{label}', reporting.label));
+      button.type = 'button';
+      button.dataset.report = reporting.id;
+      button.addEventListener('click', function openReport() {
+        holeReport.show(reporting);
+      });
+      buttons.push(button);
+    } else {
+      holeReport.hide();
+    }
     if (contract.runtime !== 'chapter') {
       const button = element('button', 'objective-link', submitLabel(snapshot));
       button.type = 'button';
@@ -554,6 +602,7 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
       return tracker?.snapshot() || null;
     },
     submit,
+    report: submitReport,
     get settled() {
       return settled;
     },

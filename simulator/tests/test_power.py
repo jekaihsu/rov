@@ -130,6 +130,22 @@ class SimulatorPowerTests(unittest.TestCase):
         run(sim, 1)
         self.assertAlmostEqual(sim.battery, 100.0 - 0.004, places=6)
 
+    def test_thruster_map_reads_bus_voltage_not_open_circuit(self):
+        sim = Simulator(model_id="bluerov2_heavy")
+        sim.rc_physical.rc_lock = 0
+        sim.rc_physical.right_ud = 2000
+        sim.step()
+        # Full pack open-circuit estimate. The map stays on the 16 V sheet until a loaded bus exists.
+        self.assertAlmostEqual(sim.power.voltage(sim), 16.8, places=2)
+        self.assertAlmostEqual(sim.vehicle.supply_voltage, 16.0, places=6)
+        self.assertEqual(sim.power.scale, 1.0)
+        self.assertEqual(sim.viewer_state()["power"]["voltage_v"], 16.8)
+        sim.power.bus_v = 12.0
+        sim.step()
+        self.assertAlmostEqual(sim.vehicle.supply_voltage, 12.0, places=6)
+        self.assertEqual(sim.power.scale, 1.0)
+        self.assertEqual(sim.viewer_state()["power"]["voltage_v"], 16.8)
+
 
 if __name__ == "__main__":
     unittest.main()

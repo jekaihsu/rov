@@ -206,6 +206,9 @@ pos [n,e,d]      NED m                  q [w,x,y,z]   body→world
 euler [roll,pitch,yaw_0_360] deg        vel [u,v,w]   body m/s
 speed_kn         speed through water
 thrust [6]       -1..1 per thruster (order = world.thrusters)
+thrust_delivered [6]  optional. Hydrodynamic thrust / nominal forward bollard thrust, after
+                 inflow, hull and wake losses. `state.thrust` stays the lagged force demand
+                 and does not include those losses. Absent on older hosts.
 health [6]       0..1 thruster health (impact damage)
 rc {...}         active RC (SDK when remote_control) — same keys as the rc message, plus the
                  requested `assist` (0/1/2) and `profile` (optional additions; `state.assist`
@@ -1013,14 +1016,17 @@ feature tangent; small sphere capsules sample angled features without changing t
 ### Aquaculture scene metadata (optional)
 
 `world.scenario.aquaculture` only appears for `aquaculture_pen` and its site variants `aquaculture_pen_slack`
-(slack-water current) and `aquaculture_pen_inside` (vehicle and spool start inside the net, slack water; only the
-`pen_recover` objective): `center` (N/E metres),
-`radius`, `net_depth`, `holes` (`id`, NED `pos`, metre `size`, `panel`) and
-`dead_fish` (`id`, initial NED `pos`). Live fish recovery positions come from existing
-`state.operations.objects`; `kind: "dead_fish"` is optional. Existing arm ownership,
-load and release semantics apply. New scenario objective kinds are `pen_lap`,
-`pen_photo`, `pen_recover`; ordinary photo commands capture hole evidence.
-Net visual motion is bounded to 0.05 m and never changes server collision shapes.
+(slack-water current), `aquaculture_pen_inside` (vehicle and spool start inside the net, slack water; only the
+`pen_recover` objective) and `aquaculture_pen_escape` (rising current, torn-net emergency): `center` (N/E metres),
+`radius`, `net_depth`, `holes` (`id`, NED `pos`, metre `size`, `panel`, optional `truth` with `clock` /
+`depth` for report UI), `dead_fish` (`id`, initial NED `pos`) and optional `basket` (`id`, NED `pos`,
+`radius`). The escape variant also may include optional `escape` (`hole_id`, `priority`, `window_s`, `truth`).
+Live fish and basket positions come from existing `state.operations.objects`; `kind: "dead_fish"` and
+`kind: "collection_basket"` (with `graspable: false`) are optional. Existing arm ownership, load and release
+semantics apply. Scenario objective kinds remain `pen_lap`, `pen_photo`, `pen_recover`; ordinary photo
+commands capture hole evidence. Net visual motion is bounded to 0.05 m and never changes server collision
+shapes. When `escape` is present the server may soften pen-school bounds toward the priority hole
+(presentation only; not a stock / economics model).
 
 ### Chapter-1 site variants (optional catalogue keys)
 
@@ -1078,6 +1084,8 @@ neutral sticks), `framedPhoto` (this beat has a usable shutter pose) and
 `accepted` (accepted plates this run). Result entries for plate surveys add
 optional `photos_accepted` and `photos_required` counts. The host rechecks
 the condition or deadline before advancing and retains the count across reconnects.
+A beat may carry an optional `shot` string naming a scripted camera shot that the viewer
+plays while the beat lasts (the prologue's `ais` long shot). Viewers that do not know it ignore it.
 
 季末 directed campaign 的節點可附 `onBreak`（主機確認斷纜後優先跳往的節點），
 `outcome`（signed 或 aborted）與 `reward`（完成該節點才獲得）。

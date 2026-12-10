@@ -29,13 +29,14 @@
     "ut": "超音波測厚（UT）",
     "net": "網衣巡檢",
     "recovery": "回收作業",
+    "escape": "破網逃魚",
     "mooring": "繫泊檢查"
   },
   "chapters": [
     {
       "id": "prologue",
       "title": "序章 · 見習之前",
-      "summary": "青嶼港訓練水池與港外避風水域：走完程序，拿下見習駕駛員執照。"
+      "summary": "青嶼港內淺水區與港外避風水域：走完程序，拿下見習駕駛員執照。"
     },
     {
       "id": "ch1",
@@ -45,7 +46,7 @@
     {
       "id": "ch2",
       "title": "第二章 · 養殖場",
-      "summary": "外海箱網：網衣、死魚與繫泊。需要二級駕駛員執照。",
+      "summary": "青灣箱網：網衣巡檢、死魚回收，與破網逃魚緊急處理。需要二級駕駛員執照。",
       "scenario": "aquaculture_pen"
     }
   ],
@@ -54,11 +55,11 @@
       "id": "p0_induction",
       "chapter": "prologue",
       "order": 0,
-      "title": "新人內訓：水池操作課",
+      "title": "新人內訓：港內淺水操作課",
       "client": "yx",
       "clientName": "YX 海事服務 · 訓練",
       "job": "training",
-      "scenario": "tutorial_pool",
+      "scenario": "harbor_shallows",
       "runtime": "chapter",
       "campaignChapter": "prologue",
       "vehicles": [
@@ -70,11 +71,11 @@
       "pay": 1500,
       "reputation": 5,
       "optional": true,
-      "summary": "馬力陪飛。到北牆觀察鬆桿時的深度變化，再拍三面標板。",
-      "brief": "青嶼港訓練池，淡水、無流。周楷看纜，馬力帶飛。依次帶回北、東、南三面標板的照片，由林岑點收。",
+      "summary": "馬力陪飛。港內平潮認 2 號樁、蟹籠與浮碼頭卸扣，鬆桿時學定深微調。",
+      "brief": "青嶼港內避風淺水區，陰天上午、平潮。周楷看纜，馬力帶飛。先在港裡練，不出港。依次帶回樁牌、蟹籠與錨鏈卸扣的照片，由林岑點收。",
       "radio": {
         "speaker": "林岑",
-        "start": "向潮－指揮呼叫 R-1。今天池裡認識搭檔。先檢查。",
+        "start": "向潮－指揮呼叫 R-1。先在港裡練，不出港。",
         "done": "收工。程序過了。",
         "lines": [
           {
@@ -85,7 +86,7 @@
           {
             "when": "start",
             "speaker": "林岑",
-            "text": "今天池裡認識搭檔。先檢查。"
+            "text": "先在港裡練，不出港。"
           },
           {
             "when": "start",
@@ -200,7 +201,11 @@
           "id": "hover",
           "kind": "station_keep",
           "label": "原地懸停 6 秒（人已經在圈裡）",
-          "point": [2, -1.7, 4.2],
+          "point": [
+            2,
+            -1.7,
+            4.2
+          ],
           "radius": 2.2,
           "hold_s": 6
         },
@@ -1569,7 +1574,7 @@
       "order": 10,
       "title": "網衣巡檢",
       "client": "aquaculture",
-      "clientName": "東澳外海箱網場",
+      "clientName": "青灣箱網／翁慈",
       "job": "net",
       "scenario": "aquaculture_pen",
       "launchScenario": "aquaculture_pen_net",
@@ -1584,14 +1589,70 @@
       "pay": 16000,
       "reputation": 12,
       "partial": 0.5,
-      "summary": "平潮時沿箱網外側繞一圈，找出兩個網衣破洞並拍照。靠太近推進器會吸網。",
-      "brief": "場長說最近每天少魚，懷疑網衣破了。人已經在破洞這一側：先拍兩個洞，再順時針每四十五度停一次，繞回同一側。不要貼網太近，推進器會把網衣吸過來；纜線也別跨過繫泊纜。",
+      "summary": "工單 YX-AQ-001：找出兩處破洞拍照，以時鐘方位與深度回報，再沿網外側巡下游半圈。燈勿過亮。",
+      "brief": "客戶：青灣箱網／翁慈。地點：折帆灣箱網 3 號圈。載具：YX Model R（燈調暗）。人已經在破洞這一側：先拍兩個洞並回報時鐘方位與深度，再從南側往東，沿網外側巡下游半圈到北側（覆蓋率計分），原路回到同一側回收。纜盤在南側、流往東，上流面（西側）的纜會被流壓上網，這趟不巡，留白註明。海況：流 0.3–0.8 kn；能見度中等；魚群密集。注意：東側下流面的網衣被流吹鼓，繞過去前先讓出距離；推進器勿吸網；燈勿過亮嚇魚。",
       "conditions": "平潮時段：表層流約 0.3 kn（本工單的場址條件，非機型能力值）。",
       "radio": {
-        "speaker": "場長 阿美",
-        "start": "魚很怕生，你慢一點，牠們就不會亂跑。",
-        "done": "兩個洞都找到了，今天下午就補。謝謝你們。",
-        "partial": "先補找到的這個，剩下的明天平潮再看。"
+        "speaker": "翁慈",
+        "start": "網台－翁。三號圈，例行網衣。燈別太亮，魚會瘋。",
+        "done": "座標收到。安排補網。",
+        "partial": "先補找到的洞，剩下改期再查。",
+        "cues": [
+          {
+            "id": "c2_net_enter",
+            "speaker": "林岑",
+            "text": "R-1，貼網但不吸網。",
+            "when": {
+              "deliverable": "lap",
+              "done": false
+            }
+          },
+          {
+            "id": "c2_net_hole",
+            "speaker": "翁慈",
+            "text": "方位報出來。",
+            "when": {
+              "deliverable": "hole_upper",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_net_report",
+            "speaker": "林岑",
+            "text": "指揮代記。繼續找。",
+            "when": {
+              "deliverable": "hole_upper_report",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_net_second",
+            "speaker": "周楷",
+            "text": "第二個。深度也報。",
+            "when": {
+              "deliverable": "hole_lower",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_net_lamps",
+            "speaker": "翁慈",
+            "text": "燈別太亮，魚會瘋。",
+            "urgent": true,
+            "when": {
+              "lamps": true
+            }
+          },
+          {
+            "id": "c2_net_speed",
+            "speaker": "翁慈",
+            "text": "慢點！魚在撞網。",
+            "urgent": true,
+            "when": {
+              "speed_gt": 1.2
+            }
+          }
+        ]
       },
       "deliverables": [
         {
@@ -1604,10 +1665,22 @@
             7
           ],
           "standoff": [
-            1.0,
-            5.0
+            0.8,
+            4
           ],
           "reading": "破洞約 2.3 × 2.0 m，需換網片"
+        },
+        {
+          "id": "hole_upper_report",
+          "kind": "report",
+          "label": "回報上破洞方位與深度",
+          "after": "hole_upper",
+          "truth": {
+            "clock": 6,
+            "depth": 7
+          },
+          "clock_tol": 1,
+          "depth_tol": 2
         },
         {
           "id": "hole_lower",
@@ -1619,105 +1692,52 @@
             13
           ],
           "standoff": [
-            1.0,
-            5.0
+            0.8,
+            4
           ],
           "reading": "破洞約 2.3 × 2.0 m，邊緣磨損"
         },
         {
-          "id": "ring_south",
-          "kind": "checkpoint",
-          "label": "南側網外",
-          "point": [
-            0,
-            0,
-            8
-          ],
-          "radius": 2.6
+          "id": "hole_lower_report",
+          "kind": "report",
+          "label": "回報下破洞方位與深度",
+          "after": "hole_lower",
+          "truth": {
+            "clock": 6,
+            "depth": 13
+          },
+          "clock_tol": 1,
+          "depth_tol": 2
         },
         {
-          "id": "ring_se",
-          "kind": "checkpoint",
-          "label": "東南網外",
-          "point": [
-            7.03,
-            16.97,
-            8
-          ],
-          "radius": 2.6
-        },
-        {
-          "id": "ring_east",
-          "kind": "checkpoint",
-          "label": "東側網外",
-          "point": [
+          "id": "lap",
+          "kind": "lap",
+          "label": "沿網外側巡下游半圈（南→東→北，約 4–14 m）",
+          "center": [
             24,
-            24,
-            8
-          ],
-          "radius": 2.6
-        },
-        {
-          "id": "ring_ne",
-          "kind": "checkpoint",
-          "label": "東北網外",
-          "point": [
-            40.97,
-            16.97,
-            8
-          ],
-          "radius": 2.6
-        },
-        {
-          "id": "ring_north",
-          "kind": "checkpoint",
-          "label": "北側網外",
-          "point": [
-            48,
             0,
-            8
+            0
           ],
-          "radius": 2.6
-        },
-        {
-          "id": "ring_nw",
-          "kind": "checkpoint",
-          "label": "西北網外",
-          "point": [
-            40.97,
-            -16.97,
-            8
+          "radius_range": [
+            19.2,
+            24.5
           ],
-          "radius": 2.6
-        },
-        {
-          "id": "ring_west",
-          "kind": "checkpoint",
-          "label": "西側網外",
-          "point": [
-            24,
-            -24,
-            8
+          "depth_range": [
+            4,
+            14
           ],
-          "radius": 2.6
-        },
-        {
-          "id": "ring_sw",
-          "kind": "checkpoint",
-          "label": "西南網外",
-          "point": [
-            7.03,
-            -16.97,
-            8
-          ],
-          "radius": 2.6
+          "sectors": 24,
+          "arc": [
+            0,
+            180
+          ]
         },
         {
           "id": "recover",
           "kind": "surface",
           "label": "回投放點回收",
           "point": [
-            0,
+            1.2,
             0,
             0.8
           ],
@@ -1729,9 +1749,9 @@
       "id": "c2_mort_recovery",
       "chapter": "ch2",
       "order": 20,
-      "title": "死魚回收（Model V）",
+      "title": "死魚回收",
       "client": "aquaculture",
-      "clientName": "東澳外海箱網場",
+      "clientName": "青灣箱網／翁慈",
       "job": "recovery",
       "scenario": "aquaculture_pen",
       "launchScenario": "aquaculture_pen_inside",
@@ -1750,50 +1770,315 @@
       "pay": 18000,
       "reputation": 12,
       "partial": 0.5,
-      "summary": "從網邊走道把 Model V 放進網內，用夾爪把網底的死魚夾起來。需要機械臂，只能派 Model V。",
-      "brief": "網底積了幾尾死魚，放著會壞水質。這次從箱網走道直接把機子放進網內，只有 Model V 有機械臂，所以派它。下到網底，一尾一尾夾起來提離網底；夾住以後配平會變，慢慢來，碰網底會驚動整箱魚。",
+      "summary": "工單 YX-AQ-002：從走道放 Model V 進網內，夾取死魚放入收集籃。",
+      "brief": "客戶：青灣箱網。地點：三號圈網底。載具：YX Model V＋夾爪；收集籃在網底交接點。工作內容：夾取指定死魚放入收集籃（至少三尾）。海況同場；網底易揚沙。注意：掉落可重夾；碰網過多扣分。派 Model V：輕作業型已有機械臂，不必在觀測型 R 上另掛輕夾爪。",
       "conditions": "網內下水、平潮時段：表層流約 0.3 kn（本工單的場址條件）。",
       "radio": {
-        "speaker": "場長 阿美",
-        "start": "這工作不好看，但很重要。",
-        "done": "網底乾淨多了。下次請你吃魚，活的那種。",
-        "partial": "先收這些，剩下的我們用撈網。"
+        "speaker": "翁慈",
+        "start": "底層有死魚。夾上來。",
+        "done": "數量夠。謝謝。",
+        "partial": "先收這些，剩下場方自行。",
+        "cues": [
+          {
+            "id": "c2_mort_grip",
+            "speaker": "林岑",
+            "text": "夾穩再抬。配平會變。",
+            "when": {
+              "deliverable": "lift_fish",
+              "done": false
+            }
+          },
+          {
+            "id": "c2_mort_lift",
+            "speaker": "周楷",
+            "text": "離底。送到籃。",
+            "when": {
+              "deliverable": "lift_fish",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_mort_basket",
+            "speaker": "方晴",
+            "text": "一尾進。",
+            "when": {
+              "deliverable": "basket_fish",
+              "done": false
+            }
+          },
+          {
+            "id": "c2_mort_done",
+            "speaker": "翁慈",
+            "text": "數量夠。謝謝。",
+            "when": {
+              "deliverable": "basket_fish",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_mort_lamps",
+            "speaker": "翁慈",
+            "text": "燈再暗。等魚散。",
+            "urgent": true,
+            "when": {
+              "lamps": true
+            }
+          }
+        ]
       },
       "deliverables": [
         {
-          "id": "first_fish",
+          "id": "lift_fish",
           "kind": "lift",
-          "label": "夾起一尾死魚並提離網底",
+          "label": "夾起死魚並提離網底（至少三尾）",
           "object_kind": "dead_fish",
           "below": 15.3,
-          "count": 1,
-          "point": [
-            9,
-            1,
-            15.8
-          ]
-        },
-        {
-          "id": "second_fish",
-          "kind": "lift",
-          "label": "再回收一尾（加分）",
-          "required": false,
-          "object_kind": "dead_fish",
-          "below": 15.3,
-          "count": 2,
+          "count": 3,
           "point": [
             13,
             -3,
-            15.8
+            14.8
           ]
+        },
+        {
+          "id": "basket_fish",
+          "kind": "deposit",
+          "label": "放入網底收集籃（至少三尾）",
+          "object_kind": "dead_fish",
+          "point": [
+            16,
+            0,
+            15.2
+          ],
+          "radius": 1.2,
+          "count": 3,
+          "after": "lift_fish"
+        },
+        {
+          "id": "extra_fish",
+          "kind": "deposit",
+          "label": "再多收一尾（加分）",
+          "required": false,
+          "object_kind": "dead_fish",
+          "point": [
+            16,
+            0,
+            15.2
+          ],
+          "radius": 1.2,
+          "count": 4
         },
         {
           "id": "recover",
           "kind": "surface",
           "label": "回到網內下水點回收",
           "point": [
-            11,
-            0.4,
+            16,
+            0,
+            0.8
+          ],
+          "radius": 3.5
+        }
+      ]
+    },
+    {
+      "id": "c2_escape_event",
+      "chapter": "ch2",
+      "order": 90,
+      "title": "大事件：破網逃魚",
+      "client": "aquaculture",
+      "clientName": "青灣箱網／翁慈",
+      "job": "escape",
+      "scenario": "aquaculture_pen",
+      "launchScenario": "aquaculture_pen_escape",
+      "currentKn": 0.7,
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "bluerov2_heavy",
+        "falcon"
+      ],
+      "licence": "grade2",
+      "requires": [
+        "c2_net_inspection",
+        "c2_mort_recovery"
+      ],
+      "pay": 22000,
+      "reputation": 18,
+      "exam": {
+        "endorsement": "aquaculture"
+      },
+      "partial": 0.5,
+      "summary": "工單 YX-AQ-009（緊急）：密度異常下降。先找優先破洞拍照回報，確認周邊裂縫，監看至場方到位。",
+      "brief": "客戶：青灣箱網／翁慈。監測發現三號圈密度異常下降。緊急順序：1) 找到主要破洞並拍照定位（方位／深度）；2) 沿破洞周邊確認是否擴大或多處；3) 回報場方補網隊，ROV 監看至場方確認或安全中止。流轉強；魚群躁動。先定位再情緒；勿高速追魚；人機與網衣安全優先。窗口約十二分鐘級。",
+      "conditions": "緊急窗口：表層流約 0.7 kn；場景時限約 15 分。",
+      "radio": {
+        "speaker": "翁慈",
+        "start": "密度掉了！快！燈別太亮！",
+        "done": "補網到位。你們可收。",
+        "partial": "座標已交。先堵住再說情緒。",
+        "cues": [
+          {
+            "id": "c2_esc_start",
+            "speaker": "林岑",
+            "text": "R-1，先找洞，別追魚。",
+            "urgent": true,
+            "when": {
+              "deliverable": "priority_hole",
+              "done": false
+            }
+          },
+          {
+            "id": "c2_esc_fish",
+            "speaker": "周楷",
+            "text": "魚在往外擠。",
+            "urgent": true,
+            "when": {
+              "deliverable": "priority_hole",
+              "done": false
+            }
+          },
+          {
+            "id": "c2_esc_hole",
+            "speaker": "林岑",
+            "text": "方位報。深度報。",
+            "urgent": true,
+            "when": {
+              "deliverable": "priority_hole",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_esc_report",
+            "speaker": "翁慈",
+            "text": "補網組出動。你盯著。",
+            "urgent": true,
+            "when": {
+              "deliverable": "priority_report",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_esc_second",
+            "speaker": "周楷",
+            "text": "小裂。也拍。",
+            "when": {
+              "deliverable": "secondary_hole",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_esc_watch",
+            "speaker": "林岑",
+            "text": "周圍還有沒有裂。",
+            "when": {
+              "deliverable": "watch",
+              "done": false
+            }
+          },
+          {
+            "id": "c2_esc_window",
+            "speaker": "方晴",
+            "text": "流在升。十二分窗口。",
+            "urgent": true,
+            "when": {
+              "deliverable": "watch",
+              "done": false
+            }
+          },
+          {
+            "id": "c2_esc_ok",
+            "speaker": "馬力",
+            "text": "這趟你做得對。",
+            "when": {
+              "deliverable": "watch",
+              "done": true
+            }
+          },
+          {
+            "id": "c2_esc_lamps",
+            "speaker": "翁慈",
+            "text": "燈別太亮！",
+            "urgent": true,
+            "when": {
+              "lamps": true
+            }
+          },
+          {
+            "id": "c2_esc_chase",
+            "speaker": "翁慈",
+            "text": "別追魚！找洞！",
+            "urgent": true,
+            "when": {
+              "speed_gt": 1.0
+            }
+          }
+        ]
+      },
+      "deliverables": [
+        {
+          "id": "priority_hole",
+          "kind": "photo",
+          "label": "優先破洞拍照定位",
+          "point": [
+            6.08,
+            1.17,
+            7
+          ],
+          "standoff": [
+            0.8,
+            4
+          ],
+          "reading": "主破洞約 2.3 × 2.0 m，魚群外逃"
+        },
+        {
+          "id": "priority_report",
+          "kind": "report",
+          "label": "回報主破洞方位與深度",
+          "after": "priority_hole",
+          "truth": {
+            "clock": 6,
+            "depth": 7
+          },
+          "clock_tol": 1,
+          "depth_tol": 2
+        },
+        {
+          "id": "secondary_hole",
+          "kind": "photo",
+          "label": "周邊小裂確認拍照",
+          "point": [
+            6.08,
+            -1.17,
+            13
+          ],
+          "standoff": [
+            0.8,
+            4
+          ],
+          "reading": "次破洞／小裂，建議一併修補",
+          "after": "priority_report"
+        },
+        {
+          "id": "watch",
+          "kind": "station_keep",
+          "label": "破洞前監看至場方確認（約 20 秒）",
+          "point": [
+            4.5,
+            1.2,
+            7
+          ],
+          "radius": 2.5,
+          "hold_s": 20,
+          "after": "secondary_hole"
+        },
+        {
+          "id": "recover",
+          "kind": "surface",
+          "label": "回投放點回收",
+          "point": [
+            1.5,
+            -3,
             0.8
           ],
           "radius": 3.5
@@ -1803,8 +2088,8 @@
     {
       "id": "c2_mooring_exam",
       "chapter": "ch2",
-      "order": 90,
-      "title": "章末：颱風過後的錨繩（箱網簽注考核）",
+      "order": 95,
+      "title": "支線：颱風過後的錨繩",
       "client": "aquaculture",
       "clientName": "東澳外海箱網場",
       "job": "mooring",
@@ -1819,22 +2104,19 @@
       ],
       "licence": "grade2",
       "requires": [
-        "c2_net_inspection"
+        "c2_escape_event"
       ],
       "pay": 20000,
       "reputation": 15,
-      "exam": {
-        "endorsement": "aquaculture"
-      },
       "partial": 0.5,
-      "summary": "沿南側兩條錨繩從浮標看到錨，記錄錨繩狀況。全程真實模式。",
-      "brief": "颱風剛過，場長要確認繫泊還撐得住。人在東南浮標：沿這一條錨繩看到錨，再經南側導標換到西南錨繩，不要橫穿網箱。自己的纜線不要跨過錨繩。這是箱網作業簽注的考核。",
+      "summary": "沿南側兩條錨繩從浮標看到錨，記錄錨繩狀況。",
+      "brief": "颱風剛過，場長要確認繫泊還撐得住。人在東南浮標：沿這一條錨繩看到錨，再經南側導標換到西南錨繩，不要橫穿網箱。自己的纜線不要跨過錨繩。",
       "conditions": "平潮時段：表層流約 0.3 kn；錨在水深約 25 m。",
       "radio": {
         "speaker": "林督導",
         "start": "湧浪會讓你上下晃，那是正常的，不是你的錯。",
-        "done": "簽注下來了。你現在是養殖場會指名的駕駛員。",
-        "partial": "還差一點，等下一個平潮再考。"
+        "done": "兩條錨繩都記下了。場方照你的照片排檢修。",
+        "partial": "還差一段，等下一個平潮再補看。"
       },
       "deliverables": [
         {
