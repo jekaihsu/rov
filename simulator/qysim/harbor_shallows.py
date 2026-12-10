@@ -6,7 +6,8 @@ scenario data for the existing physics (AGENTS.md): piles and debris reuse the s
 
 Layout (NED metres, origin at the launch lane):
 
-* seabed 6 m (within the 4–8 m training band), clear morning, slack tide, visibility 8 m;
+* seabed 6 m (within the 4–8 m training band), overcast morning, slack tide, visibility 7 m as in
+  ``harbor_inspection`` (the same harbour water);
 * the vehicle starts just after the splash, settling at 3.5 m below the transom about 9 m short of pile 2. It is
   slightly buoyant and rises about 0.05 m/s while locked, so it is still under water when the pilot takes over
   (the waterline view is not a place to hand over control);
@@ -32,7 +33,7 @@ from .world import Box, CurrentProfile, Cylinder, SnagFeature, Wall
 
 STRINGS = {
     "name": "港內避風淺水區",
-    "brief": "晴天上午、平潮的港內淺水訓練：先認樁、蟹籠與浮碼頭錨鏈，不出港。",
+    "brief": "陰天上午、平潮的港內淺水訓練：先認樁、蟹籠與浮碼頭錨鏈，不出港。",
     "pile_2": "2 號樁編號牌",
     "crab_pot": "海底蟹籠",
     "shackle": "浮碼頭錨鏈卸扣",
@@ -40,7 +41,7 @@ STRINGS = {
 }
 
 SEABED = 6.0
-VISIBILITY_M = 8.0
+VISIBILITY_M = 7.0
 START = (-3.5, 0.0, 3.5)
 START_HEADING = 0.0
 SPOOL = (-9.0, 0.0, 0.0)

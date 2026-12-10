@@ -23,10 +23,9 @@ const AIS_SHOT = Object.freeze({eye: [.6, 2.3, -6.2], from: [22, 4.5, -130], to:
 // The ship of the AIS line: K2's cable-ship hull (no name, no livery) under way out of the harbour mouth. It comes
 // out past the breakwater head, bow first, during the long-lens shot. Three.js metres; heading turns its bow to +x.
 const AIS_SHIP = Object.freeze({from: [28, 0, -186], to: [48, 0, -186], heading: Math.PI / 2});
-// The establishing shot cuts below the surface for its last part: the vehicle hangs under the boat with its lamps
-// on, the piles fade into the harbour water beyond it. Offsets from the vehicle (three.js metres).
-// Low and behind the vehicle, looking ahead: its lamps, the tether rising to the boat, the mud bed under
-// it with the beautified look's caustics (cutscene exception) and the fish over the piles fading into the water.
+// The establishing shot cuts below the surface for its last part: low and behind the vehicle hanging under the
+// boat, the tether rising to it and the mud bed below (the beautified look of the cutscene exception). Offsets from
+// the vehicle (three.js metres).
 const UNDER_SHOT = Object.freeze({
   cut: .55,
   eye: [[1.4, -.5, -2.6], [1.0, -.6, -2.1]],
@@ -86,7 +85,7 @@ function aisShot(camera, progress) {
   camera.updateProjectionMatrix();
 }
 
-/** Below the surface behind the vehicle: lamps, the tether and the piles fading into the water ahead. */
+/** Below the surface behind the vehicle: the tether and the bed fading into the water ahead. */
 function underShot(camera, rovG, progress) {
   const k = Math.min(1, Math.max(0, progress));
   const lerp = ([a, b]) => new THREE.Vector3(...a).lerp(new THREE.Vector3(...b), k);
@@ -153,7 +152,6 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
   let radioUntil = 0;
   let spool = [-6, 0, 0];
   let ship = null;
-  let lampsSet = false;
   // Built the first time its shot comes up, and shown only in that shot: nothing else in the watch can see it.
   function stageShip() {
     if (!ship) {
@@ -177,13 +175,6 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
       }
     });
     ship = null;
-  }
-  // The crew launched with the lamps on, as for any harbour job in murky water: asserted until the host echoes
-  // it once, then the switch is the pilot's.
-  function lampsOn(s) {
-    if (lampsSet || !input?.rc) return;
-    if ((s.rc?.right_switch || 0) >= 2) lampsSet = true;
-    else input.rc.right_switch = 2;
   }
   document.addEventListener('rov-input-device', function device(event) {
     family = deviceFamily(event.detail === 'touch' ? '' : event.detail);
@@ -277,7 +268,6 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
     }
     plates = [];
     dropShip();
-    lampsSet = false;
     stage.body.classList.remove('cold-open', 'cold-open-cinematic');
     delete stage.body.dataset.coldReveal;
     delete stage.body.dataset.coldHint;
@@ -299,7 +289,6 @@ export function installPrologue({input, send, camera, scene, rovG, setCam, music
       if (plates.length) scene.add(...plates);
     }
     if (beat?.id !== c.node.id || s.t < entered) enter(c.node, s);
-    lampsOn(s);
     if (beat.storyboard && !filmEnded) return;
     const presented = performance.now() / 1000 - shotStart;
     hostAge = s.t - entered;

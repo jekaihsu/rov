@@ -25,7 +25,25 @@ RECORD_BEATS = """() => {
     // The report card is short. Keep its words: the radio line is set in the same step as the beat.
     if (root.dataset.beat === 'report') window.__prologueReport = root.querySelector('.cold-open-words').textContent;
   }).observe(root, {attributes: true, attributeFilter: ['data-beat']});
+  // The licence award and the chapter card are DOM overlays: record each one that reaches the page.
+  window.__prologueCards = [];
+  new MutationObserver(function cards(changes) {
+    for (const change of changes) {
+      for (const node of change.addedNodes) {
+        if (node.classList?.contains('brand-licence-award')) window.__prologueCards.push('licence');
+        if (node.classList?.contains('brand-card-overlay')) window.__prologueCards.push(node.dataset.card || 'card');
+      }
+    }
+  }).observe(document.body, {childList: true});
 }"""
+
+
+def assert_not_dark(path):
+    """A card frame must show the card: not a black or nearly black page."""
+    from PIL import Image, ImageStat
+    stats = ImageStat.Stat(Image.open(path).convert('L'))
+    mean, spread = stats.mean[0], stats.stddev[0]
+    assert mean > CARD_MIN_MEAN and spread > CARD_MIN_SPREAD, (path.name, round(mean, 1), round(spread, 1))
 
 
 def pause(page, paused):
@@ -72,6 +90,11 @@ def flight_keys(page):
       return pairs;
     }""")
 
+# Card beats and the overlay each must show. A captured card frame must have a mean grey above CARD_MIN_MEAN and a
+# spread above CARD_MIN_SPREAD (0-255): a black or fading-in card fails.
+CARDS = {'licence': '.brand-licence-award:not(.leaving)', 'harbor': '.brand-card-overlay:not(.leaving)'}
+CARD_MIN_MEAN = 30
+CARD_MIN_SPREAD = 20
 # Time the underwater part of the establishing shot settles after the cut before it is captured.
 UNDER_SETTLE_MS = 1200
 UNDER_AT_S = 6.2
@@ -184,9 +207,16 @@ def play_prologue(page, shots=None, keys=None):
                 # A slow capture must not leave a stick held: the vehicle would spin or run on while the page waits.
                 held = release(page, held)
                 path = shots / f'{EXPECTED.index(beat) + 1:02}-{beat}.jpg'
-                if beat in ('black', 'harbor'):
-                    # Both cards are DOM over the canvas: no frame needs drawing. The establishing shot after the
-                    # black card is short, and the chapter card leaves after 3.5 s; neither may wait on a render.
+                if beat in CARDS:
+                    # The licence award and the chapter card leave on the page clock (8 s and 3.5 s), which a slow
+                    # canvas render can outlast. Take the DOM card as soon as it is up, its entry animation finished.
+                    page.wait_for_selector(CARDS[beat], state='visible', timeout=timeout(5000))
+                    page.screenshot(path=str(path), type='jpeg', quality=82, animations='disabled',
+                                    timeout=timeout(30000))
+                    assert_not_dark(path)
+                elif beat == 'black':
+                    # The black card is DOM over the canvas: no frame needs drawing, and the establishing shot after it
+                    # is short.
                     page.screenshot(path=str(path), type='jpeg', quality=82, timeout=timeout(30000))
                 elif beat in ('establish', 'ais'):
                     # Live frames so the scripted shot and the letterbox settle, but not so many that a slow machine
@@ -286,6 +316,8 @@ def play_prologue(page, shots=None, keys=None):
     assert seen == expected, seen
     words = page.evaluate('window.__prologueReport')
     assert '3/3' in words, words
+    cards = page.evaluate('window.__prologueCards')
+    assert 'licence' in cards and 'harbor' in cards, cards
     if shots:
         contact_sheet(frames, shots / 'contact-sheet.jpg')
 
