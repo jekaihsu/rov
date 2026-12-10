@@ -6,7 +6,7 @@ import {installAudio} from '../../audio/engine.js';
 import {installMusic} from '../../audio/music.js';
 import {createFrameGate} from '../../prefs/display.js';
 import {createDevices} from '../../input/devices.js';
-import {drawFrame, filmDuration, HEIGHT, WIDTH} from './frame.js';
+import {boardWords, drawFrame, filmDuration, HEIGHT, WIDTH} from './frame.js';
 import {createFilmStage} from './stage3d.js';
 import {loadBoard} from './board.js';
 import {STRINGS} from './copy.js';
@@ -28,10 +28,11 @@ export function filmQuality() {
   return QUALITIES.includes(mode) ? mode : 'medium';
 }
 
-function buildDialog(id) {
+function buildDialog(id, title) {
   const dialog = document.createElement('dialog');
   dialog.id = 'cinematicPlayer';
-  dialog.setAttribute('aria-label', STRINGS[id] || STRINGS.harbor);
+  dialog.dataset.film = id;
+  dialog.setAttribute('aria-label', title || STRINGS[id] || STRINGS.harbor);
   dialog.style.cssText = 'position:fixed;inset:0;margin:0;padding:0;width:100vw;height:100vh;max-width:none;'
     + 'max-height:none;border:0;background:#000;color:white;overflow:hidden;';
   const canvas = document.createElement('canvas');
@@ -46,6 +47,7 @@ function buildDialog(id) {
   const skip = document.createElement('button');
   pause.textContent = STRINGS.pause;
   skip.textContent = STRINGS.skip;
+  skip.id = 'cinematicSkip';
   controls.append(pause, skip);
   dialog.append(canvas, controls);
   return {dialog, canvas, pause, skip};
@@ -61,19 +63,22 @@ function drawLoading(ctx) {
   ctx.textAlign = 'left';
 }
 
-function shotLabel(shot) {
+function shotLabel(shot, words) {
   const keys = [shot.card?.location, shot.card?.date, shot.news?.headline, shot.map?.title,
-    shot.subtitle?.speaker, shot.subtitle?.line];
-  return keys.filter(Boolean).map(key => STRINGS[key]).filter(Boolean).join(' · ');
+    shot.subtitle?.speaker, shot.subtitle?.line, shot.phone?.from, shot.phone?.text, shot.sheet?.title,
+    shot.sheet?.note];
+  return keys.filter(Boolean).map(key => words[key]).filter(Boolean).join(' · ');
 }
 
 /**
  * Plays storyboard `id` full screen. `variant` picks the log-book page ('photo' or 'unchecked'); `quality`
- * overrides the game's render quality. Returns a function that ends the film early.
+ * overrides the game's render quality. `board` plays a board built in code instead of loading `id`.json, with
+ * `title` as its accessible name; `onShot(index, shot)` hears each cut. Returns a function that ends the film early.
  */
-export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', quality = filmQuality()} = {}) {
+export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', quality = filmQuality(),
+  board: given = null, title = '', onShot = null} = {}) {
   const abort = new AbortController();
-  const {dialog, canvas, pause, skip} = buildDialog(id);
+  const {dialog, canvas, pause, skip} = buildDialog(id, title);
   const ctx = canvas.getContext('2d');
   document.body.append(dialog);
   dialog.showModal();
@@ -146,8 +151,9 @@ export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', q
     if (index === current) return;
     current = index;
     dialog.dataset.shot = String(index);
-    canvas.setAttribute('aria-label', shotLabel(shot) || STRINGS[id] || '');
+    canvas.setAttribute('aria-label', shotLabel(shot, boardWords(board)) || title || STRINGS[id] || '');
     sound(shot);
+    onShot?.(index, shot);
     if (paused && ambience) ambience.level.gain.value = 0;
   }
   function advance(now) {
@@ -177,7 +183,7 @@ export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', q
   signal?.addEventListener('abort', finish, {once: true, signal: abort.signal});
   window.addEventListener('pagehide', finish, {once: true, signal: abort.signal});
   async function prepare() {
-    board = await loadBoard(id, abort.signal);
+    board = given || await loadBoard(id, abort.signal);
     duration = filmDuration(board);
     try {
       stage = await createFilmStage(board, {quality});

@@ -364,8 +364,7 @@ def run_predive(page, run, limit_s=600):
         if info['skip']:
             page.click('#skipIntro')
         elif info['plans']:
-            gear = json.dumps((info.get('trim') or {}).get('gear') or [], ensure_ascii=False)
-            plan = 'block' if '夾爪：已' in gear or 'gripper' in gear else 'keel'
+            plan = pilot.deck_trim_plan(info.get('trim'))
             if plan not in info['plans']:
                 plan = info['plans'][0]
             page.click(f'#procedurePanel [data-plan={plan}]')
