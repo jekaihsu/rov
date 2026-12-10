@@ -1,5 +1,5 @@
 {
-  "basis": "task/PB-tether-physics e0c405d9 (main ec6e684c merged), regenerated 2026-12-10. Simulation regression only.",
+  "basis": "task/PE-sensors 4f758e39 (main 24ced038 merged), regenerated 2026-12-10. Simulation regression only.",
   "curve_peak_fraction": 0.05,
   "curve_abs_floor": 1e-08,
   "statistics_only_columns": {
@@ -240,32 +240,32 @@
     },
     "coupled_stability": {
       "peak_J": [
-        0.130717569,
-        0.144477314
+        0.151084969,
+        0.166988649
       ],
       "max_excursion_m": [
-        0.57382371,
-        0.634226205
+        0.683925315,
+        0.755917454
       ],
       "peak_N": [
-        3.717253872,
-        4.108543753
+        4.495628933,
+        4.968853031
       ],
       "mean_J": [
-        0.020176157,
-        0.022299963
+        0.020489313,
+        0.022646083
       ],
       "mean_N": [
-        0.376211012,
-        0.415812171
+        0.386385205,
+        0.427057332
       ],
       "rms_N": [
-        0.477936071,
-        0.528245132
+        0.497220278,
+        0.549559254
       ],
       "peak_time_s": [
-        7.353,
-        8.127
+        114.798,
+        126.882
       ]
     }
   }
