@@ -439,8 +439,9 @@ def coral_reef() -> Scenario:
     return Scenario("coral_reef", "珊瑚礁生態觀察", "沿珊瑚礁觀測帶拍攝珊瑚與魚群，保持離底距離，避免接觸生物。",
                     seabed_depth=14, biome="reef", visibility_m=18,
                     current=CurrentProfile(.55, 60, .35, 75, .12, 90, TI_OFFSHORE),
-                    # Launch over the reef edge, nose down at a bommie field on the way to the west transect.
-                    start_pos=(0, 0, 8.5), start_heading_deg=340, start_pitch_deg=-14, start_depth_hold=True,
+                    # Launch over the reef edge, nose down at a bommie field on the way to the west transect. No
+                    # depth-hold launch: this is the default free dive, where the pilot unlocks the motors themself.
+                    start_pos=(0, 0, 8.5), start_heading_deg=340, start_pitch_deg=-14,
                     habitat_origin=(0, 0, 3), near_from=(0.0, 0.0, 3.0), tether_length=70,
                     habitat_patches=[{"centre": (8.5, -3.0), "radius": 5.5,
                                       "counts": {"coral": 30, "rock": 6, "seastar": 8}}],
@@ -454,7 +455,7 @@ def seagrass_meadow() -> Scenario:
                     seabed_depth=9, biome="seagrass", visibility_m=12,
                     current=CurrentProfile(.4, 110, .3, 100, .10, 95, TI_SHELTERED),
                     # Launch above the meadow edge, nose down over a dense bed with a few rocks and sea stars.
-                    start_pos=(0, 0, 5.0), start_heading_deg=10, start_pitch_deg=-16, start_depth_hold=True,
+                    start_pos=(0, 0, 5.0), start_heading_deg=10, start_pitch_deg=-16,
                     habitat_origin=(0, 0, 2), near_from=(0.0, 0.0, 2.0), tether_length=60,
                     habitat_patches=[{"centre": (8.0, 1.5), "radius": 6.0,
                                       "counts": {"seagrass": 320, "rock": 4, "seastar": 10}}],
