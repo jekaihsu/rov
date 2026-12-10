@@ -40,6 +40,10 @@ class EvidenceTests(unittest.TestCase):
         item = {'value': 1.0, 'level': 'estimated', 'source': '暫定工程估算；非 X1 實測'}
         self.assertEqual(validate_entry('example', item)['level'], 'estimated')
 
+    def test_published_literature_default_is_accepted(self):
+        item = {'value': 1.25, 'level': 'published', 'source': '公開文獻的纜線法向阻力係數；非 X1 實測'}
+        self.assertEqual(validate_entry('cd_normal', item)['level'], 'published')
+
     def test_catalog_copy_does_not_mutate_the_shipped_tables(self):
         before = deepcopy(X1_TETHER_PARAMETERS['diameter'])
         validate_catalog('X1_TETHER_PARAMETERS', X1_TETHER_PARAMETERS)

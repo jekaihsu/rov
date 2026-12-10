@@ -128,7 +128,8 @@ class Chapter2NetSnagTests(unittest.TestCase):
         held = {"since": None}
 
         def caught():
-            if not sim.tether.snags.hooks:
+            # A hook already counting down to release (slack and unwound) is not a catch.
+            if not any(hook.slack_clock == 0.0 for hook in sim.tether.snags.hooks):
                 held["since"] = None
                 return False
             if held["since"] is None:
