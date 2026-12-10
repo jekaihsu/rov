@@ -13,9 +13,10 @@
 //
 //   const daylight = createDaylight(scene, {base: 'models/'});
 //   each frame: daylight.update({camera, world, dt, view: camMode, surface, renderer});
-import { weatherPreset } from './weather.js';
 import * as THREE from 'three';
 import { renderQualityState } from '../render_quality.js';
+import { underwaterWeather, refractedCosine, weatherPreset } from './weather.js';
+import { waterUniforms } from './water_optics.js';
 
 // Light rig the underwater optics were calibrated against (fx/water_optics.js LAMP_SCALE, SURFACE_DAYLIGHT).
 export const UNDERWATER_DAYLIGHT = Object.freeze({
@@ -83,6 +84,13 @@ const SKY_RADIUS = 2000;
 const SEA_SIZE = 5200;
 const SHADOW_HALF = 26;
 const SHADOW_SCAN_FRAMES = 60;
+// The calibrated underwater sun direction, split into its zenith cosine and horizontal heading.
+const CALIBRATED_DISTANCE = Math.hypot(...UNDERWATER_DAYLIGHT.sunPosition);
+const CALIBRATED_UP = UNDERWATER_DAYLIGHT.sunPosition[1] / CALIBRATED_DISTANCE;
+const CALIBRATED_ACROSS = new THREE.Vector3(UNDERWATER_DAYLIGHT.sunPosition[0], 0, UNDERWATER_DAYLIGHT.sunPosition[2])
+  .normalize();
+// The calibration stands for a clear morning sun (fx/weather.js).
+const REFERENCE_REFRACTED = refractedCosine(38);
 const OVERCAST_BIOMES = new Set(['harbor', 'harbour']);
 const OVERCAST_WATER = new Set(['harbour', 'fresh_clear']);
 
@@ -481,7 +489,9 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
   const surfaceColours = new WeakMap();
   const reviewSky = new URLSearchParams(globalThis.location?.search || '').get('sky');
   let appliedWeather;
-  const waterTint = new THREE.Color();
+  let flickerTime = 0;
+  const waterTint = new THREE.Color(1, 1, 1);
+  const scratchColour = new THREE.Color();
   const direction = new THREE.Vector3();
   const focus = new THREE.Vector3();
   const forward = new THREE.Vector3();
@@ -509,7 +519,6 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
     const skyWeather = weather && Object.hasOwn(table, reviewSky)
       ? {...weather, cloud_cover: table[reviewSky].overcast} : weather;
     preset = weatherPreset(table, name, skyWeather);
-    waterTint.fromArray(preset.underwater ?? [1, 1, 1]);
     scene.userData.weatherLight = weather ? waterTint : null;
     sea.material.uniforms.uWave.value = (Math.min(9, Math.max(0, weather?.sea_state ?? 0)) / 5) ** 2;
     sea.material.uniforms.uRain.value = Math.max(0, Math.min(1, weather?.rain ?? 0));
@@ -546,13 +555,42 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
   }
 
   function lightUnderWater() {
-    hemi.color.set(UNDERWATER_DAYLIGHT.sky).multiply(waterTint);
-    hemi.groundColor.set(UNDERWATER_DAYLIGHT.ground).multiply(waterTint);
+    hemi.color.set(UNDERWATER_DAYLIGHT.sky);
+    hemi.groundColor.set(UNDERWATER_DAYLIGHT.ground);
     hemi.intensity = UNDERWATER_DAYLIGHT.hemisphere;
-    sun.color.set(UNDERWATER_DAYLIGHT.sun).multiply(waterTint);
+    sun.color.set(UNDERWATER_DAYLIGHT.sun);
     sun.intensity = UNDERWATER_DAYLIGHT.sunIntensity;
     sun.position.fromArray(UNDERWATER_DAYLIGHT.sunPosition);
     sun.target.position.set(0, 0, 0);
+  }
+
+  // Scenario weather on top of the calibrated rig: direct and sky light by cloud, time, rain and sea state, and
+  // the extra loss of a slanted sun path with depth (fx/weather.js underwaterWeather). The sun flickers with
+  // wave focusing. Without weather the rig keeps its calibration exactly.
+  function weatherUnderWater(weather, depth, dt) {
+    lightUnderWater();
+    const kd = waterUniforms.uWaterKd.value;
+    const light = underwaterWeather(weather, depth, [kd.x, kd.y, kd.z]);
+    scene.userData.weatherUnderwater = light;
+    if (!light) {
+      waterTint.setRGB(1, 1, 1);
+      return;
+    }
+    hemi.color.multiply(scratchColour.fromArray(light.diffuse));
+    hemi.groundColor.multiply(scratchColour);
+    sun.color.multiply(scratchColour.fromArray(light.direct));
+    flickerTime += dt * light.flickerRate;
+    const flicker = Math.sin(flickerTime * 6.1) * 0.6 + Math.sin(flickerTime * 9.7 + 1.3) * 0.4;
+    sun.intensity = UNDERWATER_DAYLIGHT.sunIntensity * Math.max(0, 1 + 0.5 * light.focusing * flicker);
+    // A low sun enters the water at a slant: tilt the calibrated beam by the change of the refracted angle.
+    const tilt = Math.acos(light.refracted) - Math.acos(REFERENCE_REFRACTED);
+    const zenith = Math.acos(CALIBRATED_UP) + tilt;
+    sun.position.set(CALIBRATED_ACROSS.x * Math.sin(zenith), Math.cos(zenith), CALIBRATED_ACROSS.z * Math.sin(zenith))
+      .multiplyScalar(CALIBRATED_DISTANCE);
+    // The window shows the sun where refraction puts it, independent of the calibrated beam's steeper tilt.
+    const sinZenith = Math.sqrt(Math.max(0, 1 - light.refracted * light.refracted));
+    light.sunDirection = [CALIBRATED_ACROSS.x * sinZenith, light.refracted, CALIBRATED_ACROSS.z * sinZenith];
+    waterTint.fromArray(light.total);
   }
 
   // Every mesh casts and receives sun shadows; only the shadow pass above water makes this visible.
@@ -627,7 +665,12 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
     if (nowAbove !== above) {
       above = nowAbove;
       if (nowAbove) lightAboveWater();
-      else lightUnderWater();
+    }
+    // Above water the scattered daylight seen in the sea is the light just below the surface.
+    if (!nowAbove) weatherUnderWater(weather, -camera.position.y, dt);
+    else {
+      scene.userData.weatherUnderwater = null;
+      if (weather) waterTint.fromArray(underwaterWeather(weather, 0).total);
     }
     if (nowAbove) aimSun(camera);
     updateShadows(renderer, nowAbove && preset.sun > 1 && !effectsSuppressed);

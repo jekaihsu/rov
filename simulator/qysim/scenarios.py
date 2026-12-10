@@ -20,6 +20,7 @@ from . import site_dressing as dressing
 from .fleet_names import WRECK_NAME
 from .flow import Tide
 from .silt import seabed_type_for as silt_seabed_type
+from .weather import story_weather
 from .wind_watch import wind_return, wind_set, wind_shadow
 from .world import Box, Cylinder, CurrentProfile, FieldMesh, SnagFeature, Wall
 
@@ -95,7 +96,7 @@ class Scenario:
     # Arm depth hold on the spawn depth once the motors are free, and keep the launch attitude until the
     # pilot moves heave, pitch or yaw. Presentation of the launch only: the depth loop itself is unchanged.
     start_depth_hold: bool = False
-    # Optional presentation weather (time_of_day, cloud_cover, sea_state, rain); None: site defaults.
+    # Optional presentation weather (qysim/weather.py). Story scenarios only; None: the viewer's clear morning.
     weather: dict | None = None
 
     def summary(self) -> dict:
@@ -739,6 +740,7 @@ def aquaculture_pen_escape() -> Scenario:
     sc.spool_pos = (1.5, -4.5, 0.)
     sc.tether_length = 60.
     sc.objectives = [o for o in sc.objectives if o.kind in ("pen_photo", "pen_lap")]
+    sc.weather = story_weather("day", 0.8, 4)
     return sc
 
 
@@ -768,6 +770,7 @@ def harbor_growth() -> Scenario:
 def harbor_quay() -> Scenario:
     """CP and sign-off launches: already on the quay face, heading along it, spool astern of the run."""
     sc = harbor_inspection()
+    sc.weather = story_weather("day", 0.6, 1)
     return _variant(sc, "harbor_quay", "碼頭壁抽測",
                     "人已經在碼頭壁南端，沿壁面往北，纜盤在身後。",
                     (38, -20, 6), 81, (34, -23, 0), 70, visibility=14)
@@ -794,6 +797,7 @@ def hull_sides() -> Scenario:
     """UT spots along the starboard side, around the stern in open water, then the port side. No path under the keel."""
     sc = hull_inspection()
     sc.obstacles = list(sc.obstacles) + [route_post("Stern quarter post", 16, 14, 5)]
+    sc.weather = story_weather("day", 0.6, 1)
     return _variant(sc, "hull_sides", "舷側測厚",
                     "右舷兩點、船尾開放水域繞到左舷兩點。不要從船底橫穿。",
                     (52, 15, 4), 215, (56, 18, 0), 90, visibility=16)
@@ -806,6 +810,7 @@ def aquaculture_pen_net() -> Scenario:
     from .chapter2 import billowed
     sc = aquaculture_pen_slack()
     sc.obstacles = billowed(sc.obstacles)
+    sc.weather = story_weather("day", 0.55, 3)
     return _variant(sc, "aquaculture_pen_net", "箱網外側巡檢",
                     "從破洞那一側下水，先拍洞，再順時針繞網，回到同一側回收。",
                     (1.2, 0, 6), 12, NET_SPOOL, NET_TETHER_M, visibility=20)
@@ -816,6 +821,7 @@ def aquaculture_pen_mooring() -> Scenario:
     sc = aquaculture_pen_slack()
     sc.obstacles = list(sc.obstacles) + [route_post("South lane post", -2, 0, 6),
                                          route_post("South-west post", -2, -16, 6)]
+    sc.weather = story_weather("morning", 0.45, 3)
     return _variant(sc, "aquaculture_pen_mooring", "錨繩巡檢",
                     "先沿東南錨繩看到錨，再經南側導標換到西南錨繩，不要橫穿網箱。",
                     (2, 18, 4), 100, (-2, 16, 0), 140, visibility=20)
@@ -899,10 +905,6 @@ LIBRARY = {
 }
 
 
-with (ASSETS / "scenario_weather.json").open(encoding="utf-8") as weather_file:
-    SITE_WEATHER = json.load(weather_file)
-
-
 def build(key: str, seed: int | None = None) -> Scenario:
     if key == "random":
         return random_scenario(seed)
@@ -914,8 +916,6 @@ def build(key: str, seed: int | None = None) -> Scenario:
     if key not in LIBRARY:
         raise KeyError(f"unknown scenario {key!r}; choose from {sorted(LIBRARY)} or 'random'")
     scenario = LIBRARY[key]()
-    if key in SITE_WEATHER:
-        scenario.weather = dict(SITE_WEATHER[key])
     scenario.seed = int(seed) if seed is not None else 0
     return scenario
 

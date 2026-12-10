@@ -52,6 +52,7 @@ import { applyVehicleSticker } from './vehicle_stickers.js';
 import { installSurfacePaint } from './surface_paint.js';
 import {updateRenderQuality, renderQualityInfo, canvasAntialias} from './render_quality.js';
 import {installFreeDive} from './free_dive.js';
+import {launchWeather} from './menu/weather_choice.js';
 import {installDirectedWatches} from './story/wind_watch.js';
 import {activeStoryboard, prologueControlsBlocked} from './story/prologue.js';
 import {installChapter2, chapter2ControlsBlocked} from './story/chapter2.js';
@@ -577,7 +578,7 @@ setInterval(() => {
 }, 250);
 
 function onWorld(m) {
-  if(launchScene&&!REPLAY){const chosen=launchScene;launchScene=null;const seed=Number(params.get('seed')||42);if(session?.is_host&&(m.scenario?.key!==chosen||m.scenario?.seed!==seed)){send({type:'scenario',key:chosen,seed});return;}}
+  if(launchScene&&!REPLAY){const chosen=launchScene;launchScene=null;const seed=Number(params.get('seed')||42);if(session?.is_host&&(m.scenario?.key!==chosen||m.scenario?.seed!==seed)){send({type:'scenario',key:chosen,seed,...launchWeather(params)});return;}}
   if(launchControl&&!REPLAY){send({type:'operation_mode',value:launchControl});launchControl=null;}
   if(launchSticker!==null&&!REPLAY){send({type:'operation',action:'appearance',sticker:launchSticker});launchSticker=null;}
   if(launchMission==='campaign')launchMission=null;

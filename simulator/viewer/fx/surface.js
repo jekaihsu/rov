@@ -2,7 +2,7 @@
 // moving normals, total internal reflection of the water below outside it, and the same water path to the
 // camera as every other surface, so the surface fades into the water colour without a hard horizon.
 // Beautify adds faint sun shafts in shallow water. Above water, or in the legacy look, the app's material
-// is restored unchanged.
+// is restored unchanged. Scenario weather adds the refracted sun and rain rings to the window.
 import * as THREE from 'three';
 import { WATER_COMMON, shareWaterUniforms, DAYLIGHT_PHASE, WATER_BACKGROUND_ORDER } from './water_optics.js';
 
@@ -37,11 +37,24 @@ function surfaceMaterial() {
             + 0.36 * vec2(-0.26, 0.61) * cos(dot(vWorld.xz, vec2(-0.26, 0.61)) - uWaterTime * 1.55);
           normal = normalize(normal - vec3(slope.x, 0.0, slope.y) * uWave);
         }
+        if (uWaterRain > 0.0) {
+          // Raindrop impacts: expanding rings that tilt the surface and break up the window.
+          vec2 cell = vWorld.xz * 4.0;
+          float seed = fract(sin(dot(floor(cell), vec2(12.9898, 78.233))) * 43758.5453);
+          float age = fract(uWaterTime * 1.7 + seed);
+          vec2 delta = fract(cell) - vec2(0.35 + seed * 0.3, 0.65 - seed * 0.3);
+          float ring = 1.0 - smoothstep(0.0, 0.08, abs(length(delta) - age * 0.4));
+          ring *= step(seed, uWaterRain) * (1.0 - age);
+          normal = normalize(normal + vec3(delta.x, 0.0, delta.y) * ring * 1.5);
+        }
         float incidence = clamp(dot(view, normal), 0.0, 1.0);
         float window = smoothstep(${CRITICAL_COS} - 0.02, ${CRITICAL_COS} + 0.02, incidence);
         float fresnel = 0.0204 + 0.9796 * pow(1.0 - incidence, 5.0);
         // Sky and sun through the window: radiance of the order of the surface irradiance over pi.
-        vec3 sky = uWaterSun / ${DAYLIGHT_PHASE.toFixed(4)} * (0.18 + 0.2 * incidence);
+        vec3 sky = uWaterSun / ${DAYLIGHT_PHASE.toFixed(4)} * (0.18 + 0.2 * incidence) * uWaterSky;
+        // The refracted sun in the window (weather only): a hot spot whose glitter spreads with the waves.
+        float facing = dot(normalize(view + vec3(normal.x, 0.0, normal.z) * 2.5), uWaterSunDir.xyz);
+        sky *= 1.0 + uWaterSunDir.w * (6.0 * exp((facing - 1.0) / 0.002) + 0.8 * exp((facing - 1.0) / 0.03));
         // Outside the window the surface mirrors the water below it.
         vec3 below = reflect(view, normal);
         vec3 mirrored = waterInscatter(vWorld - vec3(0.0, 0.01, 0.0), below, 1e4);
