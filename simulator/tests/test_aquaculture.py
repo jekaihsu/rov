@@ -22,6 +22,8 @@ class AquacultureTests(unittest.TestCase):
         obstacles, data = layout()
         self.assertEqual(len(data['holes']), 2)
         self.assertEqual(len(data['dead_fish']), 4)
+        edges = [ob.as_dict()["torn_edge"] for ob in obstacles if "torn_edge" in ob.as_dict()]
+        self.assertCountEqual(edges, ["top", "bottom"] * len(data["holes"]))
         self.assertEqual(data['basket']['id'], 'basket-0')
         for hole in data['holes']:
             self.assertGreater(self.world.sdf(np.array(hole['pos']))[0], .8)
@@ -29,6 +31,15 @@ class AquacultureTests(unittest.TestCase):
         self.assertLess(net.sdf(np.array(net.center))[0], 0)
         self.assertTrue(net.snag_hold)
         self.assertGreater(self.world.sdf(np.array(self.sc.start_pos))[0], .4)
+
+    def test_stanchion_spacers_bridge_the_float_pipes(self):
+        saddles = [ob for ob in self.sc.obstacles if ob.name.startswith('pen-saddle-')]
+        self.assertEqual(len(saddles), 24)
+        for saddle in saddles:
+            for radius in (18., 18.4, 18.8):
+                a = math.radians(saddle.as_dict()['yaw_deg'])
+                contact = np.array([24 + radius * math.cos(a), radius * math.sin(a), -.12])
+                self.assertLess(saddle.sdf(contact)[0], 0)
 
     def test_hole_clock_truth(self):
         from qysim.aquaculture import hole_truth, clock_bearing_ned
