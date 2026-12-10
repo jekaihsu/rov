@@ -107,7 +107,18 @@ export const waterUniforms = {
   uLampGlow: { value: new THREE.Vector3() },
   // Aerial haze for paths entirely above water (rgb horizon radiance, w = 1 / haze distance); set from
   // fx/daylight.js only while the camera is above water, zero otherwise.
-  uAirHaze: { value: new THREE.Vector4() }
+  uAirHaze: { value: new THREE.Vector4() },
+  // Scenario weather (fx/weather.js; zero without weather, so the calibrated look is unchanged): wave-focused
+  // sunlight on lit surfaces (x: contrast just below the surface, y: e-folding depth in m, z: time), the sun's
+  // direction in water (xyz, pointing up towards it) with its direct share (w), and rain on the surface.
+  uWaterCaustic: { value: new THREE.Vector3() },
+  uWaterSunDir: { value: new THREE.Vector4(0, 1, 0, 0) },
+  // Sky radiance in Snell's window relative to the calibrated window (a clear sky is darker than the sun-lit
+  // water suggests, an overcast one brighter), and rain on the surface.
+  uWaterSky: { value: new THREE.Vector3(1, 1, 1) },
+  uWaterRain: { value: 0 },
+  // Whitecap foam and bubble plumes under breaking waves, as seen from below (0 = none).
+  uWaterFoam: { value: 0 }
 };
 
 // Uniform declarations and the light-path functions. World space throughout; `cameraPosition` is three's.
@@ -127,6 +138,26 @@ export const WATER_COMMON = /* glsl */ `
   uniform vec2 uLampCone;
   uniform vec3 uLampGlow;
   uniform vec4 uAirHaze;
+  uniform vec3 uWaterCaustic;
+  uniform vec4 uWaterSunDir;
+  uniform vec3 uWaterSky;
+  uniform float uWaterRain;
+  uniform float uWaterFoam;
+
+  // Wave focusing of direct sunlight on a lit surface: a moving bright network around a mean of about one,
+  // fading with depth as the focal lines blur. 1.0 without weather.
+  float waterCaustic(vec3 world) {
+    if (uWaterCaustic.x <= 0.0 || world.y > 0.0) return 1.0;
+    // Project along the refracted sun onto the surface, so vertical faces carry the pattern too.
+    // Vertical faces also get a slow ripple with height, as focal lines sweep over them.
+    vec2 p = (world.xz - world.y * uWaterSunDir.xz / max(uWaterSunDir.y, 0.3)) * 1.9;
+    p += vec2(0.31, 0.17) * uWaterCaustic.z + vec2(sin(world.y * 2.3), cos(world.y * 1.9)) * 0.6;
+    float a = sin(p.x * 3.2 + sin(p.y * 2.7 + uWaterCaustic.z * 1.1));
+    float b = sin(p.y * 3.7 - sin(p.x * 2.2 - uWaterCaustic.z * 0.9));
+    float network = pow(max(0.0, 1.0 - abs(a + b)), 5.0);
+    float strength = uWaterCaustic.x * exp(-max(0.0, -world.y) / uWaterCaustic.y);
+    return max(0.0, 1.0 + strength * (network * 4.0 - 0.45));
+  }
 
   // Daylight left after travelling from the surface down to a world point.
   vec3 waterDaylight(vec3 world) {
@@ -320,12 +351,21 @@ export function updateWaterOptics(scene, { beauty = false, camera = null } = {})
   const visibility = baseVisibility(scene);
   const silt = scene.userData.waterSiltTint ?? scene.userData.waterState?.silt ?? 0;
   const base = waterCoefficients(visibility, silt, scene.userData.waterType);
-  const water = combineMedium(base, mediumContributions(scene, camera, base));
+  const contributions = mediumContributions(scene, camera, base);
+  const bubbles = scene.userData.weatherUnderwater?.bubbles || 0;
+  // Breaking waves mix a bubble layer into the top metres: nearly pure scattering, neutral in colour.
+  if (bubbles > 0) contributions.push({ extinction: bubbles, scattering: bubbles * 0.97, local: true });
+  const water = combineMedium(base, contributions);
   waterUniforms.uWaterC.value.fromArray(water.c);
   waterUniforms.uWaterKd.value.fromArray(water.kd);
   waterUniforms.uWaterB.value.fromArray(water.b);
   waterUniforms.uWaterSun.value.set(SURFACE_DAYLIGHT.r, SURFACE_DAYLIGHT.g, SURFACE_DAYLIGHT.b)
     .multiplyScalar(DAYLIGHT_PHASE);
+  const light = scene.userData.weatherLight;
+  if (light) {
+    const sun = waterUniforms.uWaterSun.value;
+    sun.set(sun.x * light.r, sun.y * light.g, sun.z * light.b);
+  }
   const depth = camera && camera.position.y < 0 ? -camera.position.y : 0;
   const spectrum = daylightScatter(scene.userData.waterType, depth);
   waterUniforms.uDayScatter.value.fromArray(spectrum).multiply(waterUniforms.uWaterSun.value).multiplyScalar(0.5);
@@ -334,9 +374,34 @@ export function updateWaterOptics(scene, { beauty = false, camera = null } = {})
   const haze = camera && camera.position.y > 0 ? scene.userData.daylightHaze : null;
   if (haze) waterUniforms.uAirHaze.value.set(haze.colour.x, haze.colour.y, haze.colour.z, haze.rate);
   else waterUniforms.uAirHaze.value.set(0, 0, 0, 0);
+  updateWeatherUniforms(scene.userData.weatherUnderwater);
   const lamps = updateLamps(scene);
   updateLampGlow(water);
   return { water, lamps };
+}
+
+let causticClock = 0;
+let causticStamp = 0;
+
+function updateWeatherUniforms(weather) {
+  const now = performance.now() / 1000;
+  const step = Math.min(0.25, Math.max(0, now - causticStamp));
+  causticStamp = now;
+  if (!weather) {
+    waterUniforms.uWaterCaustic.value.set(0, 1, 0);
+    waterUniforms.uWaterSunDir.value.set(0, 1, 0, 0);
+    waterUniforms.uWaterSky.value.set(1, 1, 1);
+    waterUniforms.uWaterRain.value = 0;
+    waterUniforms.uWaterFoam.value = 0;
+    return;
+  }
+  causticClock += step * weather.flickerRate;
+  waterUniforms.uWaterCaustic.value.set(weather.focusingSurface, weather.focusingDepth, causticClock);
+  const sun = weather.sunDirection || [0, 1, 0];
+  waterUniforms.uWaterSunDir.value.set(sun[0], sun[1], sun[2], weather.sunShare);
+  waterUniforms.uWaterSky.value.fromArray(weather.window);
+  waterUniforms.uWaterRain.value = weather.rain;
+  waterUniforms.uWaterFoam.value = Math.min(0.5, weather.whitecaps * 8);
 }
 
 function updateLampGlow(water) {

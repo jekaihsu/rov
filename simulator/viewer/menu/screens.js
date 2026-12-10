@@ -10,6 +10,7 @@ import { MODES, siteFacts, supportsMode, vehicleSpecs } from './catalogue.js';
 import { briefingTimeLimit } from '../play/mission_text.js';
 import { lengthIn, lengthUnit } from '../prefs/display.js';
 import { introForLaunch } from './preferences.js';
+import { createWeatherPicker } from './weather_choice.js';
 import {
   createDetailSheet,
   createHero,
@@ -445,6 +446,9 @@ export function buildSites(ctx) {
   let count;
   const { button: choose } = primaryButton('siteChoose', STRINGS.choose);
   hero.actions.append(choose);
+  // Free dive only: the player picks the weather on the site card (training and story never show it).
+  const weather = createWeatherPicker(ctx.choice);
+  hero.chips.after(weather.element);
   function showSite(card) {
     const scene = ctx.sceneFor(card.dataset.site);
     if (!scene) return;
@@ -462,6 +466,8 @@ export function buildSites(ctx) {
     const allowed = supportsMode(scene, ctx.choice.mission);
     const activities = freeDive ? [] : facts.activities.slice(0, MAX_CHIPS);
     hero.setChips(allowed ? activities : [[STRINGS.notForMode, 'warn']]);
+    weather.element.hidden = !freeDive;
+    weather.render();
     choose.disabled = !allowed;
     ctx.previewScene(scene.key);
   }
