@@ -137,3 +137,14 @@ def lap_angles(start, end, step=10):
     values = list(range(int(start), int(end), direction * step))
     values.append(int(end))
     return values
+
+
+def deck_trim_plan(trim):
+    """Ballast a pilot fits from the deck trim card (state.procedure.trim): the published keel trim in sea water
+    with nothing extra bolted on, otherwise the foam-and-lead block. The gear list always names the gripper, so a
+    row only counts when it is fitted or extra; a block in sea water on a bare vehicle is fresh-water foam."""
+    trim = trim or {}
+    added = any(row.get('state') in ('fitted', 'extra') for row in trim.get('gear') or ())
+    if trim.get('water', 'salt') != 'salt' or added:
+        return 'block'
+    return 'keel'
