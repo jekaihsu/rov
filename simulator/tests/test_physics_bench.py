@@ -32,12 +32,10 @@ class PhysicsBench(unittest.TestCase):
         self.assertEqual(spec["pitch_amp_deg"][1], PITCH_LIMIT_DEG)
         self.assertEqual(spec["yaw_rate"][1], YAW_RATE_LIMIT)
 
-    @unittest.expectedFailure
-    def test_full_speed_stability_pending_pa(self):
-        """全速 60 秒穩定性。待 PA 修正。
+    def test_full_speed_stability(self):
+        """全速 60 秒穩定性：俯仰振幅須小於 3 度，偏航率須小於 0.02 rad/s。
 
-        俯仰振幅須小於 3 度，偏航率須小於 0.02 rad/s。
-        目前 main 超出這兩個上限。標記為預期失敗，不放寬上限。
+        PA（#153）合併後改為一般測試，上限維持規格值。
         """
         from tools.physics_bench.cases import PITCH_LIMIT_DEG, YAW_RATE_LIMIT, full_speed
 

@@ -14,17 +14,16 @@ from .reference import scalar_response
 
 DT = 0.01
 SEED = 1947
-# Yaw rate on current main crosses 0.02 rad/s just after 7 s of full surge.
-# Reading the step response after that point follows the limit-cycle phase.
+# Before PA (#153) yaw rate crossed 0.02 rad/s just after 7 s of full surge, so the
+# step response is read in the first 4 s. The window is kept so the metrics stay comparable.
 SURGE_WINDOW_S = 4.0
 COAST_WINDOW_S = 2.0
 FULL_SPEED_S = 60.0
 PITCH_LIMIT_DEG = 3.0
 YAW_RATE_LIMIT = 0.02
-# Spec limits above stay in bands.json. Current main exceeds them until PA.
-EXPECTED_FAILURES = {
-    "full_speed": "待 PA 修正",
-}
+# Spec limits above stay in bands.json. PA (#153) brought full_speed inside them, so no case
+# is an expected failure. A future known failure is listed here with its note.
+EXPECTED_FAILURES = {}
 
 
 @dataclass
@@ -298,7 +297,7 @@ def full_speed():
 
     pitch_amp_deg is the maximum absolute pitch. yaw_rate is the maximum
     absolute yaw rate. Both must stay under PITCH_LIMIT_DEG and YAW_RATE_LIMIT.
-    Current main exceeds them; the limits are not widened.
+    The limits are spec values and are not widened.
     """
     vehicle = hull()
     motors = vehicle.allocate(np.eye(6)[0])

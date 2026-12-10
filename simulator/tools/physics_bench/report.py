@@ -34,8 +34,7 @@ def check(result):
         low, high = spec[key]
         if not low <= value <= high:
             failures.append(f"{key}={value:.8g} outside [{low}, {high}]")
-    # The full-speed limit cycle is not a curve baseline. Its pass/fail is the
-    # pitch and yaw limits, which current main misses until PA.
+    # A case listed as a known failure has no trustworthy curve, so only its limits are checked.
     if result.name != "timing" and not _known_failure(result.name):
         ref = np.loadtxt(REFERENCES / (result.name + ".csv"), delimiter=",", skiprows=1)
         samples = checkpoints(result)
