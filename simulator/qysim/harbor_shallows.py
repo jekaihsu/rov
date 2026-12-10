@@ -121,7 +121,8 @@ def harbor_shallows() -> Scenario:
         "harbor_shallows", STRINGS["name"], STRINGS["brief"],
         seabed_depth=sea, biome="harbor", visibility_m=VISIBILITY_M, seabed_type="mud",
         water_type="harbour",
-        bnl_height_m=1.0, bnl_mg_l=1.2,
+        # Same near-bed turbid layer as harbor_inspection: the same harbour water, no documented reason to differ.
+        bnl_height_m=2.0, bnl_mg_l=2.0,
         obstacles=harbor_obstacles_shallows(sea),
         current=CurrentProfile(
             SURFACE_KN, CURRENT_DIR,
