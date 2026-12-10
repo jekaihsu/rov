@@ -437,20 +437,21 @@ def lap_leg(run, angles, depth=9.0):
 
 
 def frame_billow(run, angle, depth):
-    """The C2-1 twist picture: stop off the top of the lee belly, turn square to the net and put the lamps on it so
-    the bulge reads (bright, close middle; darker, curving edges), then lamps off and on round."""
+    """The C2-1 twist picture: at the waypoint off the top of the lee belly, turn square to the net and put the lamps
+    on it so the bulge reads (bright, close middle; darker, curving edges), then lamps off and on round. Kept short in
+    sim time: while the vehicle sits still the current lays the slack tether over the south-east bridle."""
     spot = pilot.ring_point(angle, LEE_RADIUS, depth)
     face = pilot.bearing(spot, pilot.PEN_CENTER)
-    goal = {'point': spot, 'heading': face, 'tol': 0.6, 'speed': 0.3}
+    goal = {'point': spot, 'heading': face, 'tol': 1.2, 'speed': 0.3}
     try:
-        run.fly(goal, hold=1.0, still=0.2, limit=45, label='billow framing')
+        run.fly(goal, limit=15, label='billow framing')
     except AssertionError as error:
         print(f'  {error}', flush=True)
     while (run.state['rc'] or {}).get('right_switch', 0) != 2:
-        run.tap(9)
-    run.hold_still(spot, face, 2.0)
-    run.shot('billow-net', settle_ms=600)
-    run.tap(9)
+        run.tap(9, ticks=2)
+    # The host pause stops the sim; the page keeps rendering, so the camera exposure settles on the lit net.
+    run.shot('billow-net', settle_ms=1500)
+    run.tap(9, ticks=2)
 
 
 def fly_net(run):
