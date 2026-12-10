@@ -81,13 +81,13 @@ export function attachedKelp() {
   const positions = [];
   const colors = [];
   const indices = [];
-  for (let k = 0; k < 44; k++) {
+  for (let k = 0; k < 28; k++) {
     const blade = k < 6;
     weedRibbon(positions, colors, indices, {
       angle: k * 2.39996 + .2 * Math.sin(k), seed: k,
       length: blade ? .34 + .22 * (.5 + .5 * Math.sin(k * 1.7)) : .14 + .36 * (.5 + .5 * Math.sin(k * 3.7)),
       width: blade ? .035 : .004 + .004 * (.5 + .5 * Math.sin(k * 5.3)),
-      steps: blade ? 12 : 7, ruffle: blade ? .55 : .1,
+      steps: blade ? 9 : 5, ruffle: blade ? .55 : .1,
       tone: WEED_TONES[k % WEED_TONES.length],
     });
   }

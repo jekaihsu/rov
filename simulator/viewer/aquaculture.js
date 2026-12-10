@@ -242,8 +242,8 @@ export function buildPenPart(set, ob) {
       geometry.rotateX(-Math.PI / 2);
       geometry.rotateY(Math.PI / 2);
     } else if (ob.kind === 'pen_net') {
-      const rows = torn ? 48 : Math.ceil(ob.half[2] * 2);
-      geometry = new THREE.PlaneGeometry(ob.half[0] * 2, ob.half[2] * 2, torn ? 40 : 4, rows);
+      const rows = torn ? 32 : Math.ceil(ob.half[2] * 2);
+      geometry = new THREE.PlaneGeometry(ob.half[0] * 2, ob.half[2] * 2, torn ? 28 : 4, rows);
       geometry.rotateY(Math.PI / 2);
     } else {
       geometry = new THREE.BoxGeometry(ob.half[1] * 2, ob.half[2] * 2, ob.half[0] * 2);
@@ -255,7 +255,7 @@ export function buildPenPart(set, ob) {
     for (let i = 0; i < uv.count; i++) {
       // Torn panels crowd their rows toward the lip so the rolled edge is smooth.
       if (torn && ob.half[2] >= .1) pos.setY(i, lip + (pos.getY(i) - lip) * (Math.abs(pos.getY(i) - lip) /
-        (2 * ob.half[2])) ** 1.5);
+        (2 * ob.half[2])) ** 2);
       const y = pos.getY(i);
       // Wall U is metres across. V only drives lip fraying; a large constant disables it on intact walls.
       const edgeDistance = torn ? Math.abs(y - lip) : INTACT_EDGE_DISTANCE_M;
