@@ -298,7 +298,9 @@ export class Environment {
       if (onNet) {
         geo = attachedKelp();
         mat = kelpMaterial(this.uniforms);
-        mat.color.setHex(0xa3833f);
+        mat.color.setHex(0x4a4420);
+        mat.vertexColors = true;
+        mat.side = THREE.FrontSide;
       } else if (Object.hasOwn(FIND_COLORS, kind)) {
         geo = findGeometry(kind);
         mat = M(FIND_COLORS[kind]);

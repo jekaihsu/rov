@@ -683,15 +683,40 @@ function bilgeKeel(set, ob, hull) {
   const thick = local.across.clone().multiplyScalar(starboard * Math.SQRT1_2).addScaledVector(UP, Math.SQRT1_2)
     .cross(b.clone().sub(a).normalize()).normalize().multiplyScalar(0.015);
   const corners = [a.clone().add(inner), a.clone().add(outer), b.clone().add(outer), b.clone().add(inner)];
+  const length = a.distanceTo(b);
+  const height = inner.distanceTo(outer);
+  // metre UVs (along the keel, out from the shell) so the hull shader lays welds, growth and rust on it
+  const cornerUv = [[0, 0], [0, height], [length, height], [length, 0]];
   const positions = [];
+  const uvs = [];
   for (const sgn of [-1, 1]) {
     const c = corners.map((p) => p.clone().addScaledVector(thick, sgn));
-    positions.push(...c[0].toArray(), ...c[1].toArray(), ...c[2].toArray(), ...c[0].toArray(), ...c[2].toArray(),
-      ...c[3].toArray());
+    for (const k of [0, 1, 2, 0, 2, 3]) {
+      positions.push(...c[k].toArray());
+      uvs.push(...cornerUv[k]);
+    }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.computeVertexNormals();
+  const plate = new THREE.BufferGeometry();
+  plate.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  plate.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  plate.computeVertexNormals();
+  // flat-bar stiffened outer edge and a ground bar along the shell: the keel reads as a built-up plate
+  const edge = new THREE.CylinderGeometry(.03, .03, length, 8, 1, true);
+  const ground = new THREE.CylinderGeometry(.045, .045, length, 8, 1, true);
+  const along = b.clone().sub(a).normalize();
+  const turn = new THREE.Quaternion().setFromUnitVectors(UP, along);
+  for (const [bar, offset] of [[edge, outer.clone().multiplyScalar(.97)], [ground, inner.clone().multiplyScalar(.8)]]) {
+    bar.applyQuaternion(turn);
+    bar.translate(...a.clone().add(b).multiplyScalar(.5).add(offset).toArray());
+    const count = bar.attributes.position.count;
+    const barUv = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      barUv[i * 2] = bar.attributes.uv.getY(i) * length;
+      barUv[i * 2 + 1] = bar.attributes.uv.getX(i) * .2;
+    }
+    bar.setAttribute('uv', new THREE.BufferAttribute(barUv, 2));
+  }
+  const g = merged([plate, edge.toNonIndexed(), ground.toNonIndexed()]);
   const mesh = set.add(g, 'hull', [ob.name], 'solid', [ob]);
   mesh.material.side = THREE.DoubleSide;
   void rb;

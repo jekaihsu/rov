@@ -69,7 +69,7 @@ const NET_FRAGMENT_MAP = `
   vec2 penPoint = vec2(penAcross, penAlong + penSag) + 0.06 * penWander
     + 0.015 * vec2(penDetail - 0.5, penSoft - 0.5);
   // Cut ends lose tension: strands unravel and hang along a damaged lip (metres in penUv.y).
-  float penFray = penIsFloor ? 0.0 : 1.0 - smoothstep(0.04, 0.55, penUv.y);
+  float penFray = penIsFloor ? 0.0 : 1.0 - smoothstep(0.04, 0.85, penUv.y);
   penPoint.x += penFray * (0.05 * sin(penAcross * 19.0) + 0.08 * (penDetail - 0.5));
   penPoint.y += penFray * (0.07 * sin(penAcross * 13.0) + 0.05 * penSoft);
 
@@ -77,19 +77,52 @@ const NET_FRAGMENT_MAP = `
   vec2 diamonds = vec2(penPoint.x + penPoint.y, penPoint.x - penPoint.y) / 0.075;
   vec2 edge = abs(fract(diamonds + 0.5) - 0.5);
   vec2 aa = max(fwidth(diamonds), vec2(0.001));
-  vec2 strands = 1.0 - smoothstep(vec2(0.025), vec2(0.025) + aa, edge);
   float netRange = length(cameraPosition - penWorld);
-  // Fouling is strongest under the float collar and fades with depth (algae / mussels).
-  float penGrowth = penIsFloor ? 0.22 : mix(1.0, 0.08, smoothstep(0.35, 10.0, penDepth));
+  // Fouling is strongest under the float collar and fades with depth (algae / mussels). The bottom net
+  // collects settled silt and feed fines instead of growth.
+  float penGrowth = penIsFloor ? 0.0 : mix(1.0, 0.05, smoothstep(0.5, 9.0, penDepth));
   float algaeMask = smoothstep(0.28, 0.82, penSoft);
   float musselMask = smoothstep(0.48, 0.9, penMussel) * smoothstep(0.25, 0.7, penSoft);
   float penFoul = clamp(penGrowth * (0.25 + 0.55 * algaeMask + 0.4 * musselMask), 0.0, 1.0);
+  // Growth thickens the twine into uneven, hairy cords.
+  float penHair = penNoise(penPoint * 90.0) * 0.6 + penNoise(penPoint * 260.0) * 0.4;
+  float penWidth = 0.028 + penGrowth * (0.03 + 0.08 * algaeMask * penHair);
+  vec2 strands = 1.0 - smoothstep(vec2(penWidth), vec2(penWidth) + aa, edge);
+  // Mussel clumps hang from the knots: dense under the collar, rare below a few metres.
+  vec2 penKnot = floor(diamonds + 0.5);
+  vec2 penKnotOffset = fract(diamonds + 0.5) - 0.5;
+  vec2 penKnotMetric = vec2(penKnotOffset.x + penKnotOffset.y, penKnotOffset.x - penKnotOffset.y) * 0.5;
+  float penKnotPick = penHash(penKnot * 1.37 + 4.1);
+  float penMusselOn = step(penKnotPick, penGrowth * penGrowth * (0.15 + 0.65 * musselMask));
+  float penMusselSize = 0.09 + 0.06 * penHash(penKnot + 9.7);
+  // Two or three blue-black shells hang point-up from the knot (byssus at the twine), each a narrow teardrop.
+  float penShellDistance = 9.0;
+  for (int k = 0; k < 3; k++) {
+    float tilt = (float(k) - 1.0) * 0.55 + 0.3 * (penHash(penKnot + float(k) * 3.1) - 0.5);
+    vec2 axis = vec2(sin(tilt), cos(tilt));
+    vec2 rel = penKnotMetric - axis * penMusselSize * 0.95;
+    float along = dot(rel, axis);
+    float across = dot(rel, vec2(axis.y, -axis.x));
+    float taper = 0.32 + 0.22 * clamp(along / penMusselSize + 0.5, 0.0, 1.0);
+    float shell = length(vec2(across / taper, along)) - penMusselSize;
+    penShellDistance = min(penShellDistance, k == 2 && penKnotPick > 0.5 ? 9.0 : shell);
+  }
+  float penShell = penMusselOn * (1.0 - smoothstep(0.0, aa.x, penShellDistance));
+  // Filamentous weed hangs through the meshes in patches.
+  // Algae mats clog whole meshes near the surface: fibrous, hanging, thinning with depth.
+  float penWeedZone = penGrowth * penGrowth * smoothstep(0.45, 0.8, penFbm(penField * 1.8 + 31.0));
+  float penFibre = smoothstep(0.3, 0.75, penNoise(vec2(penPoint.x * 70.0, penPoint.y * 9.0)));
+  float penStrandId = floor(penPoint.x * 40.0);
+  float penWeed = penWeedZone * (0.45 + 0.55 * penFibre);
+  float penNear = 1.0 - smoothstep(3.0, 7.0, netRange);
 
   float penFar = clamp(penTex.a * (1.4 + 1.8 * penFoul), 0.0, 1.0);
   float penBars = max(strands.x, strands.y);
-  // Near a tear the diamond grid breaks into loose, discontinuous strands.
-  float penGap = step(0.62, fract(penAcross * 6.5 + penDetail * 2.0));
-  penBars *= mix(1.0, (0.08 + 0.55 * penDetail) * (1.0 - 0.85 * penGap), penFray);
+  // Near a tear whole meshes are broken out; a broken mesh keeps short stubs at its knots.
+  float penBroken = step(penHash(penKnot * 0.71 + 2.3), penFray * 0.95);
+  float penStub = 1.0 - smoothstep(0.16, 0.2, length(penKnotOffset) + 0.08 * penHash(penKnot + 1.9));
+  penBars *= mix(1.0, penStub, penBroken);
+  penBars = max(penBars, max(penShell, 0.85 * penWeed) * penNear * (1.0 - penFray));
   float penAlpha = mix(penBars, min(0.34, penFar), smoothstep(4.0, 9.0, netRange));
   // Soft film follows the low-frequency field only — no hard tuft cutouts.
   float penFilm = penFoul * algaeMask * mix(0.55, 0.2, smoothstep(4.0, 10.0, netRange));
@@ -101,16 +134,34 @@ const NET_FRAGMENT_MAP = `
   float penBand = abs(fract((penAlong + 0.6 * penSag) / 4.0 + 0.5) - 0.5) * 4.0;
   float penRopeDistance = penIsFloor ? penJoint : min(penJoint, penBand);
   float penRope = clamp((0.016 - penRopeDistance) / max(fwidth(penRopeDistance), 1e-4) + 0.5, 0.0, 1.0);
-  vec3 penAlgae = mix(vec3(0.12, 0.15, 0.06), vec3(0.09, 0.2, 0.07), clamp(1.0 - penDepth / 8.0, 0.0, 1.0));
+  vec3 penAlgae = mix(vec3(0.16, 0.14, 0.075), vec3(0.14, 0.19, 0.07), clamp(1.0 - penDepth / 6.0, 0.0, 1.0));
   vec3 penMusselTone = mix(vec3(0.16, 0.13, 0.09), vec3(0.28, 0.22, 0.13), musselMask);
   vec3 penTwine = mix(vec3(0.03, 0.035, 0.033), mix(penAlgae, penMusselTone, 0.55 * musselMask), penFoul);
   penTwine *= 0.55 + 0.45 * penTex.r;
+  // Fouled cord: olive-brown fuzz whose strength follows the growth gradient from the collar down.
+  vec3 penFuzz = mix(vec3(0.2, 0.18, 0.085), vec3(0.13, 0.19, 0.07), algaeMask) * (0.65 + 0.6 * penHair);
+  penTwine = mix(penTwine, penFuzz, clamp(penGrowth * 1.15, 0.0, 1.0) * (1.0 - penFray));
+  vec3 penWeedTone = mix(vec3(0.12, 0.17, 0.06), vec3(0.2, 0.16, 0.07), penHash(vec2(penStrandId, 5.0)));
+  penWeedTone *= 0.7 + 0.5 * penFibre;
+  penTwine = mix(penTwine, penWeedTone, penWeed * penNear * (1.0 - max(strands.x, strands.y)));
+  vec3 penShellTone = mix(vec3(0.05, 0.06, 0.08), vec3(0.018, 0.02, 0.028),
+    smoothstep(-0.05, 0.0, penShellDistance));
+  penTwine = mix(penTwine, penShellTone, penShell * penNear);
+  // Silt and feed fines settle on the bottom net: a low-contrast mud tone instead of bright cord.
+  // Seen from above the bottom net faces the daylight, so its cord is kept dark and the silt film soft.
+  float penSilt = penIsFloor ? smoothstep(0.4, 0.85, penSoft) * (0.6 + 0.4 * penDetail) : 0.0;
+  penTwine = penIsFloor ? mix(vec3(0.016, 0.016, 0.014), vec3(0.05, 0.045, 0.034), penSilt) : penTwine;
   penTwine = mix(penTwine, vec3(0.34, 0.28, 0.12), penLip);
   penTwine = mix(penTwine, vec3(0.22, 0.17, 0.08), penFray * (1.0 - penLip) * 0.5);
   vec3 penRopeColor = mix(vec3(0.2, 0.21, 0.18), penAlgae * 1.2, 0.65 * penFoul);
+  penRopeColor = penIsFloor ? vec3(0.02, 0.02, 0.017) : penRopeColor;
   diffuseColor.rgb *= mix(penTwine, penRopeColor, penRope);
   float penLoose = smoothstep(0.15, 0.8, penDetail + 0.25 * sin(70.0 * penAcross + 9.0 * penAlong));
-  diffuseColor.a *= max(penAlpha * mix(1.0, penLoose, penFray * (1.0 - penLip)), penRope);
+  penAlpha = max(penAlpha, 0.45 * penSilt);
+  // Looking down, every opaque cord shows the bright near-water veil against the dark seabed; the bottom
+  // net's thin cord is drawn part-transparent so it reads as netting, not a glowing grid.
+  float penFloorFade = penIsFloor ? 0.5 : 1.0;
+  diffuseColor.a *= max(penAlpha * mix(1.0, penLoose, penFray * (1.0 - penLip)), penRope) * penFloorFade;
 #endif
 `;
 
@@ -144,7 +195,25 @@ function dressNetMaterial(material) {
       .replace('#include <map_fragment>', NET_FRAGMENT_MAP)
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < 0.03) discard;');
   };
-  material.customProgramCacheKey = () => 'pen-net-v5';
+  material.customProgramCacheKey = () => 'pen-net-v6';
+}
+
+// A cut net loses tension and the lip rolls outward on itself. The roll stays inside SCENE_TOLERANCE (0.1 m) of
+// the panel's collider (radius under 5 cm) and within 0.25 m of the cut, so the collider edge is still drawn
+// (tests/test_scene_consistency.py).
+const TEAR_ROLL_M = 0.26;
+
+function curlLip(pos, i, edgeDistance, toward, lip) {
+  const across = pos.getZ(i);
+  const start = 0.13 + 0.1 * Math.abs(Math.sin(across * 3.1 + lip * 1.7)) + 0.02 * Math.sin(across * 23.0);
+  const rolled = start - edgeDistance;
+  if (rolled <= 0) return;
+  const radius = 0.03 + 0.012 * Math.sin(across * 5.3 + 0.8);
+  const angle = rolled / radius;
+  const shrink = Math.max(0.35, 1 - 0.07 * angle);
+  const base = lip - toward * start;
+  pos.setY(i, base + toward * radius * shrink * Math.sin(angle));
+  pos.setX(i, pos.getX(i) + radius * (1 - shrink * Math.cos(angle)));
 }
 
 // Rotationally moulded mooring float with rounded shoulders and a rope eye below the waterline.
@@ -170,7 +239,8 @@ export function buildPenPart(set, ob) {
       geometry.rotateX(-Math.PI / 2);
       geometry.rotateY(Math.PI / 2);
     } else if (ob.kind === 'pen_net') {
-      geometry = new THREE.PlaneGeometry(ob.half[0] * 2, ob.half[2] * 2, torn ? 32 : 4, Math.ceil(ob.half[2] * 2));
+      const rows = torn ? 48 : Math.ceil(ob.half[2] * 2);
+      geometry = new THREE.PlaneGeometry(ob.half[0] * 2, ob.half[2] * 2, torn ? 40 : 4, rows);
       geometry.rotateY(Math.PI / 2);
     } else {
       geometry = new THREE.BoxGeometry(ob.half[1] * 2, ob.half[2] * 2, ob.half[0] * 2);
@@ -180,19 +250,14 @@ export function buildPenPart(set, ob) {
     const upper = ob.torn_edge === 'bottom';
     const lip = upper ? -ob.half[2] : ob.half[2];
     for (let i = 0; i < uv.count; i++) {
+      // Torn panels crowd their rows toward the lip so the rolled edge is smooth.
+      if (torn && ob.half[2] >= .1) pos.setY(i, lip + (pos.getY(i) - lip) * (Math.abs(pos.getY(i) - lip) /
+        (2 * ob.half[2])) ** 1.5);
       const y = pos.getY(i);
       // Wall U is metres across. V only drives lip fraying; a large constant disables it on intact walls.
       const edgeDistance = torn ? Math.abs(y - lip) : INTACT_EDGE_DISTANCE_M;
       uv.setXY(i, pos.getZ(i), ob.half[2] < .1 ? pos.getX(i) : edgeDistance);
-      if (torn && edgeDistance < 0.55) {
-        const t = 1 - edgeDistance / 0.55;
-        const across = pos.getZ(i);
-        // Stay inside SCENE_TOLERANCE (0.1 m): irregular cut and outward peel of the lip.
-        const scallop = 0.09 * t * t * (0.4 + 0.6 * Math.abs(Math.sin(across * 14 + lip * 2.5)));
-        const peel = 0.09 * t * t * (0.5 + 0.5 * Math.sin(across * 9.0 + 1.7));
-        pos.setY(i, y + (upper ? scallop : -scallop));
-        pos.setX(i, pos.getX(i) + peel);
-      }
+      if (torn && edgeDistance < TEAR_ROLL_M) curlLip(pos, i, edgeDistance, upper ? -1 : 1, lip);
     }
     geometry.rotateY(-ob.yaw_deg * Math.PI / 180);
     geometry.translate(...P(ob.center).toArray());
@@ -235,14 +300,21 @@ export function buildPenPart(set, ob) {
 }
 
 // Net cloth motion is slow; 12 Hz is enough to read the current and keeps the pen site under the UHD 620 budget.
+// The throttle is kept per structure set and restarts when a different flow source is passed; a missing or
+// unready flow puts the cloth back at rest immediately.
 const PEN_NET_HZ = 12;
-let penNetLast = 0;
 
 export function updatePenNet(set, flow, time) {
-  if (!set || !flow?.ready) return;
+  if (!set) return;
   const wall = performance.now();
-  if (wall - penNetLast < 1000 / PEN_NET_HZ) return;
-  penNetLast = wall;
+  if (flow?.ready) {
+    const recent = wall - (set.penNetLast ?? -Infinity) < 1000 / PEN_NET_HZ;
+    if (recent && set.penNetFlow === flow) return;
+    set.penNetLast = wall;
+    set.penNetFlow = flow;
+  } else {
+    set.penNetFlow = null;
+  }
   const velocity = [0, 0, 0];
   for (const mesh of set.group.children) {
     if (mesh.material?.userData.structureKind !== 'pen_net') continue;

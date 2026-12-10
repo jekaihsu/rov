@@ -22,9 +22,10 @@ def populate(world, scenario):
         for n, e in ((12, -4), (37, -12)):
             place("shackle", (n, e, world.seabed_depth), .85)
         schools = placed_schools([dict(home=(2, 0, 4), count=16)], np.random.default_rng(world.world_seed))
-        # Between the vehicle and the port side so the first look shows fish against the plating.
-        schools[0].update(id="approach-school", home=np.array([30., -11.4, 6.0]),
-                          pos=np.array([30.2, -10.8, 6.0]), phase=0.)
+        # Between the starboard midships spawn and the side plating, off the centre of the first look, so the
+        # fish read against the hull without hiding the welds in front of the vehicle.
+        schools[0].update(id="approach-school", home=np.array([47.2, 11.3, 6.4]),
+                          pos=np.array([47.6, 11.2, 6.4]), phase=0.)
         if world.fish_schools:
             world.fish_schools[0].update(home=np.array([28., -10.6, 6.5]),
                                          pos=np.array([26., -10.2, 6.5]), phase=0.)
@@ -46,8 +47,8 @@ def populate(world, scenario):
         for n, e in ((8, 2), (18, -8), (30, -4)):
             place("feed", (n, e, world.seabed_depth), .8)
         schools = placed_schools([dict(home=(-2, 2, 7), count=16)], np.random.default_rng(world.world_seed))
-        # Outside the western net wall, between the spawn and the net under the float collar.
+        # Outside the western net wall, up and to the right of the spawn's first look at the netting.
         schools[0].update(id="wild-school-1", wild=True, species="aji",
-                          home=np.array([3.2, 1.5, 1.6]),
-                          pos=np.array([4.4, 1.6, 1.55]), phase=0.)
+                          home=np.array([4.6, 2.4, 2.8]),
+                          pos=np.array([4.9, 2.3, 2.8]), phase=0.)
         world.fish_schools.extend(schools)

@@ -13,6 +13,7 @@
 // zone) lets it; the fouling bands are applied on top.
 import * as THREE from 'three';
 import {SCAN_MEAN, SCAN_TILE, scanTexture} from './scan_materials.js';
+import {HULL_BUMP_GLSL, HULL_SURFACE_GLSL} from './hull_surface.js';
 
 const TEXTURE_SIZE = 256;
 let shared = null;
@@ -160,7 +161,8 @@ const PRESETS = {
     scan: 'concrete', scanColor: 0xd8d4ca},
   rubber: {color: 0xffffff, roughness: .85, metalness: 0, coat: 0x1d1e1f, cover: [.35, .25, .15], splash: 0,
     map: 'rubber'},
-  hull: {color: 0x7b2f25, roughness: .7, metalness: .15, coat: 0x23272c, cover: [.45, .3, .2], splash: .15,
+  // hull: growth, peel and weld relief come from hull_surface.js; the generic depth-band tint stays light
+  hull: {color: 0x7b2f25, roughness: .7, metalness: .15, coat: 0x23272c, cover: [.16, .1, .06], splash: .15,
     scan: 'coating', rustAt: .72, boot: 0x1b1c1e},
   intakeShadow: {color: 0x121814, roughness: 1, metalness: 0, coat: 0x121814, cover: [0, 0, 0], splash: 0},
   draftPaint: {color: 0xd7d5bb, roughness: .84, metalness: 0, coat: 0xd7d5bb, cover: [.1, .08, .05], splash: 0},
@@ -180,6 +182,8 @@ const PRESETS = {
 // Painted steel: paint (coat colour times the scanned paint luminance) or the scan's rust where the coating's rust
 // propensity exceeds uRustAt; the splash zone breaks down sooner. Other scan sets are plain colour maps.
 const SCAN_MAP = `
+  vec2 hullMetres = vec2(0.0);
+  vec2 hullSlope = vec2(0.0);
   #ifdef SCAN_COAT
   {
     vec4 coatTexel = texture2D(map, vMapUv);
@@ -189,15 +193,10 @@ const SCAN_MAP = `
     float coatShade = mix(coatTexel.g * ${(1 / SCAN_MEAN).toFixed(4)}, 1.0, smoothstep(0.02, 0.08, coatTexel.a));
     vec3 coatPaint = uCoat * coatShade;
     #ifdef HULL_PLATE
-    vec2 metres = vMapUv * ${SCAN_TILE.coating.toFixed(2)};
-    float strake = floor(metres.y / 1.8);
-    vec2 grid = vec2(metres.x + mod(strake, 3.0) * 2.7, metres.y) / vec2(8.2, 1.8);
-    vec2 seam = abs(fract(grid + .5) - .5) * vec2(8.2, 1.8);
-    float d = min(seam.x, seam.y);
-    float weld = 1.0 - smoothstep(.007, .016 + fwidth(d), d);
-    coatPaint = vec3(.27, .075, .046) * coatShade * (.96 + .08 * foulHash(strake));
-    coatPaint *= 1.0 - .42 * weld;
+    hullMetres = vMapUv * ${SCAN_TILE.coating.toFixed(2)};
     coatRust *= smoothstep(.32, .70, foulNoise(vFoulPos * .66));
+    coatPaint = hullSurface(hullMetres, coatShade, coatRust, coatTexel.rgb, hullSlope);
+    coatRust = 0.0;
     #endif
     diffuseColor.rgb = mix(coatPaint, coatTexel.rgb, coatRust);
   }
@@ -290,7 +289,11 @@ function foulingShader(params, textures) {
         vec2 uv = n.y > max(n.x, n.z) ? p.xz : (n.x > n.z ? p.zy : p.xy);
         return texture2D(uFouling, uv).rgb;
       }
+      #ifdef HULL_PLATE
+      ${HULL_SURFACE_GLSL}
+      #endif
       ` + shader.fragmentShader.replace('#include <roughnessmap_fragment>', SCAN_ROUGHNESS)
+      .replace('#include <normal_fragment_maps>', HULL_BUMP_GLSL)
       .replace('#include <map_fragment>', `${SCAN_MAP}
       #if FOUL_QUALITY < 2
       {
@@ -375,7 +378,7 @@ export function structureMaterial(kind, detail = 'medium') {
     if (kind === 'hull') material.defines.HULL_PLATE = 1;
     if (params.scan) addScanMaps(material, params, true, detail);
     material.customProgramCacheKey = function foulingProgramKey() {
-      return `structure-fouling-v6-${material.defines.FOUL_QUALITY}-${params.scan ? params.scan : '-'}`;
+      return `structure-fouling-v7-${material.defines.FOUL_QUALITY}-${params.scan ? params.scan : '-'}-${kind === 'hull'}`;
     };
   }
   if (params.alphaTest) {

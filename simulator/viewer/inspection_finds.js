@@ -49,35 +49,67 @@ export function findGeometry(kind) {
   return mergeGeometries(parts);
 }
 
-// A holdfast on a rope or net supports several soft, ribbon-like blades (not square patches).
+// A holdfast on a rope or net: a tuft of fine filaments with a few ruffled sheet blades, in mixed olive, brown and
+// green (vertex colours). Normals lean a little upward and both faces share them, so thin blades shade alike from
+// either side instead of flashing pale.
+// Relative tints; the material colour (environment.js) sets the olive base.
+const WEED_TONES = [[1, .96, .9], [.95, .72, .62], [.78, 1, .78], [1.1, .98, .95]];
+
+function weedRibbon(positions, colors, indices, spec) {
+  const {angle, length, width, steps, ruffle, tone, seed} = spec;
+  const base = positions.length / 3;
+  for (let step = 0; step <= steps; step++) {
+    const t = step / steps;
+    const curl = angle + .7 * t + .25 * Math.sin(3.1 * t + seed);
+    const reach = (.1 + .45 * length) * t;
+    const half = width * Math.sin(Math.PI * Math.min(1, .15 + t)) * (1 - .9 * t ** 5);
+    const shade = .75 + .35 * t;
+    for (const side of [-1, 1]) {
+      const wave = side * half * (1 + ruffle * Math.sin(19 * t + seed * 1.7));
+      positions.push(reach * Math.cos(curl) - wave * Math.sin(curl),
+        length * t * (1 - .45 * t) - .08 * length * t * t,
+        reach * Math.sin(curl) + wave * Math.cos(curl));
+      colors.push(tone[0] * shade, tone[1] * shade, tone[2] * shade);
+    }
+    if (!step) continue;
+    const i = base + step * 2;
+    indices.push(i - 2, i, i - 1, i, i + 1, i - 1);
+  }
+}
+
 export function attachedKelp() {
   const positions = [];
+  const colors = [];
   const indices = [];
-  for (let blade = 0; blade < 11; blade++) {
-    const angle = blade * 2.39996 + 0.15 * Math.sin(blade);
-    const length = .48 + .42 * (.5 + .5 * Math.sin(blade * 1.7));
-    const base = positions.length / 3;
-    for (let step = 0; step <= 14; step++) {
-      const t = step / 14;
-      const curl = angle + .55 * t + 0.2 * Math.sin(2.4 * t + blade);
-      const reach = (.15 + .38 * length) * t;
-      const width = (.03 + .08 * Math.sin(Math.PI * t)) * (1 - .92 * t ** 6);
-      for (const side of [-1, 0, 1]) {
-        const wave = side * width * (1 + .22 * Math.sin(9 * t + blade * 1.3));
-        positions.push(reach * Math.cos(curl) - wave * Math.sin(curl),
-          length * t * (1 - .32 * t) + (side === 0 ? width * .22 : 0),
-          reach * Math.sin(curl) + wave * Math.cos(curl));
-      }
-      if (!step) continue;
-      for (let j = 0; j < 2; j++) {
-        const i = base + step * 3 + j;
-        indices.push(i - 3, i, i - 2, i, i + 1, i - 2);
-      }
-    }
+  for (let k = 0; k < 44; k++) {
+    const blade = k < 6;
+    weedRibbon(positions, colors, indices, {
+      angle: k * 2.39996 + .2 * Math.sin(k), seed: k,
+      length: blade ? .34 + .22 * (.5 + .5 * Math.sin(k * 1.7)) : .14 + .36 * (.5 + .5 * Math.sin(k * 3.7)),
+      width: blade ? .035 : .004 + .004 * (.5 + .5 * Math.sin(k * 5.3)),
+      steps: blade ? 12 : 7, ruffle: blade ? .55 : .1,
+      tone: WEED_TONES[k % WEED_TONES.length],
+    });
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  const normal = geometry.attributes.normal;
+  for (let i = 0; i < normal.count; i++) {
+    const lean = new THREE.Vector3(normal.getX(i) * .5, normal.getY(i) * .5 + .35, normal.getZ(i) * .5).normalize();
+    normal.setXYZ(i, lean.x, lean.y, lean.z);
+  }
+  // Both faces carry the same leaning normals (drawn front-side only), so neither side flips dark or pale.
+  const front = geometry.index.array;
+  const both = new Uint32Array(front.length * 2);
+  both.set(front);
+  for (let i = 0; i < front.length; i += 3) {
+    both[front.length + i] = front[i];
+    both[front.length + i + 1] = front[i + 2];
+    both[front.length + i + 2] = front[i + 1];
+  }
+  geometry.setIndex(new THREE.BufferAttribute(both, 1));
   return geometry;
 }
