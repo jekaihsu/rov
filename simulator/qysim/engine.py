@@ -378,8 +378,8 @@ class Simulator:
         elif not locked and (self.nav.mode != "IDLE" or self.nav.hold is not None):
             if measured is None:
                 out = self.nav.step(dt, s.pos, self.yaw, v.world_velocity(), pilot, v.p.vmax[0])
-            elif not measured.dvl_valid and self.nav.mode != "VCCM":
-                out = None
+            elif not measured.dvl_valid and self.nav.mode != "VCCM" and not self.nav.paused:
+                out = self.nav.dvl_lost(pilot)
             else:
                 out = self.nav.step(dt, measured.pos, measured.yaw, measured.vel_world, pilot, v.p.vmax[0])
             if out is not None:

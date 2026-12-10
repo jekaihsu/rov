@@ -5,10 +5,12 @@ import unittest
 import numpy as np
 
 from qysim.engine import Simulator
+from qysim.navigation import Waypoint
 from qysim.physics import q_from_euler
-from qysim.sensors import SensorConfig
+from qysim.sensors import SENSOR_STREAMS, SensorConfig
 from qysim.sonar import scan
 from qysim.world import Box, World
+from tests.test_sensors import NAV, calm, hover, relocate
 
 
 class FeedbackTests(unittest.TestCase):
@@ -74,3 +76,74 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(frame["sidelobe_m"][132], distance)
         self.assertGreater(frame["sidelobe_intensity"][132], 0)
         self.assertNotIn("sidelobe_m", scan(*args, ideal=True))
+
+    def test_each_instrument_draws_from_its_own_stream(self):
+        # A DVL rule that skips every random dropout draw must not move gyro, compass or depth noise.
+        quiet = Simulator("jacket_inspection", 5)
+        silted = Simulator("jacket_inspection", 5, sensor_config=SensorConfig(dvl_silt_limit=0.0))
+        self.assertEqual(set(quiet.sensors.streams), set(SENSOR_STREAMS))
+        for sim in (quiet, silted):
+            relocate(sim, [0.0, -8.0, 26.0])
+            hover(sim)
+        for _ in range(400):
+            quiet.sensors.step(quiet.dt, quiet)
+            silted.sensors.step(silted.dt, silted)
+            self.assertEqual(quiet.sensors.gyro_bias, silted.sensors.gyro_bias)
+            self.assertEqual(quiet.sensors.yaw_est, silted.sensors.yaw_est)
+            self.assertEqual(quiet.sensors.frame.depth, silted.sensors.frame.depth)
+        self.assertEqual(quiet.sensors.frame.dvl_status, "locked")
+        self.assertEqual(silted.sensors.frame.dvl_reason, "silt")
+
+    def test_fixed_seed_feedback_is_repeatable(self):
+        runs = []
+        for _ in range(2):
+            sim = Simulator("jacket_inspection", 9)
+            relocate(sim, [0.0, -8.0, 26.0])
+            hover(sim)
+            sim.rc_physical.assist = 2
+            for _ in range(300):
+                sim.step()
+            f = sim.sensors.frame
+            runs.append((sim.vehicle.s.pos.tobytes(), f.q.tobytes(), f.omega.tobytes(), f.vz, f.pos.tobytes()))
+        self.assertEqual(runs[0], runs[1])
+
+    def test_lost_lock_pauses_sdk_guidance_but_keeps_depth_and_heading(self):
+        sim = Simulator("jacket_inspection", 3)
+        calm(sim)
+        relocate(sim, [0.0, -8.0, 26.0])
+        hover(sim, keep_depth=False)
+        sim.sdk_call(NAV, "init_dr", [], {})
+        lat, lng = sim.latlng()
+        sim.sdk_call(NAV, "start_h_navi", ["DVL", lat + 4e-5, lng + 2e-5, 24.0], {})
+        for _ in range(50):
+            sim.step()
+        target = sim.nav.target
+        sim.sensors.set_fault("dvl", 1.0)
+        for _ in range(200):
+            sim.step()
+            self.assertEqual(sim.last_pilot.get("surge", 0.0), 0.0)
+            self.assertEqual(sim.last_pilot.get("sway", 0.0), 0.0)
+        self.assertEqual(sim.nav.mode, "H_NAVI")
+        self.assertIs(sim.nav.target, target)
+        self.assertEqual(sim.controller.depth_hold, 24.0)
+        self.assertEqual(sim.controller.assist_level, 0)
+        sim.sensors.clear_fault("dvl")
+        for _ in range(200):
+            sim.step()
+        self.assertTrue(sim.sensors.frame.dvl_valid)
+        self.assertNotEqual(sim.last_pilot.get("surge", 0.0), 0.0)
+
+    def test_pilot_stick_cancels_station_hold_while_lock_is_lost(self):
+        sim = Simulator("jacket_inspection", 3)
+        calm(sim)
+        relocate(sim, [0.0, -8.0, 26.0])
+        hover(sim, keep_depth=False)
+        sim.nav.hold = Waypoint(0.0, -8.0, 25.5, 0.0)
+        sim.sensors.set_fault("dvl", 1.0)
+        for _ in range(20):
+            sim.step()
+        self.assertIsNotNone(sim.nav.hold)
+        self.assertEqual(sim.controller.depth_hold, 25.5)
+        sim.rc_physical.set_channel("right_ud", 1800)
+        sim.step()
+        self.assertIsNone(sim.nav.hold)

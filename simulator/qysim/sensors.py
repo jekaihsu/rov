@@ -157,6 +157,16 @@ def stable_seed(seed, vehicle_id: str) -> list:
     return [int(seed or 0), 0x5E45, zlib.crc32(str(vehicle_id).encode())]
 
 
+# One random stream per instrument, so a change in how often one sensor draws (a new dropout rule, a
+# different ping rate) cannot shift the noise of the others. "calibration" draws the per-dive offsets.
+SENSOR_STREAMS = ("calibration", "gyro", "mag", "depth", "echo", "dvl")
+
+
+def sensor_streams(seed, vehicle_id: str) -> dict:
+    base = stable_seed(seed, vehicle_id)
+    return {name: np.random.default_rng(base + [k]) for k, name in enumerate(SENSOR_STREAMS)}
+
+
 def raycast_many(world, origins: np.ndarray, directions: np.ndarray, max_range):
     """Sphere-trace many rays at once against terrain and obstacles. Returns (range, hit, normal, index).
 
@@ -401,7 +411,7 @@ class SensorSuite:
     def reset(self, sim) -> None:
         cfg = self.config
         s = sim.vehicle.s
-        self.rng = np.random.default_rng(stable_seed(sim.scenario.seed, sim.vehicle_id))
+        self.streams = sensor_streams(sim.scenario.seed, sim.vehicle_id)
         self.faults: dict[str, float] = {}
         self.fault_depth_offset = 0.0
         self.realigned_at: float | None = None
@@ -417,10 +427,11 @@ class SensorSuite:
             self.frame = None
             return
         low, high = cfg.gyro_drift_deg_min
-        drift = self.rng.uniform(low, high) * self.rng.choice((-1.0, 1.0))
+        calibration = self.streams["calibration"]
+        drift = calibration.uniform(low, high) * calibration.choice((-1.0, 1.0))
         self.gyro_bias = math.radians(drift) / 60.0
-        self.zero_offset = float(self.rng.normal(0.0, cfg.depth_zero_sigma_m))
-        self.dvl_scale = float(self.rng.uniform(-cfg.dvl_scale_error, cfg.dvl_scale_error))
+        self.zero_offset = float(calibration.normal(0.0, cfg.depth_zero_sigma_m))
+        self.dvl_scale = float(calibration.uniform(-cfg.dvl_scale_error, cfg.dvl_scale_error))
         self.steel = steel_field_for(sim.world, cfg)
         yaw = sim.vehicle.euler[2]
         self._last_yaw = yaw
@@ -479,7 +490,7 @@ class SensorSuite:
         value = float(sim.vehicle.s.pos[2]) * self.density_ratio + self.zero_offset + self.fault_depth_offset
         value += cfg.depth_temp_m_per_c * (water_temperature(sim.depth) - cfg.depth_reference_c)
         if noise:
-            value += float(self.rng.normal(0.0, cfg.depth_noise_m))
+            value += float(self.streams["depth"].normal(0.0, cfg.depth_noise_m))
         return round(value / cfg.depth_quantum_m) * cfg.depth_quantum_m
 
     def _due(self, name: str, dt: float, hz: float) -> bool:
@@ -499,7 +510,7 @@ class SensorSuite:
         self.time += dt
         yaw = v.euler[2]
         walk = math.radians(cfg.gyro_walk_deg_min) / 60.0 * math.sqrt(dt / 60.0)
-        self.gyro_bias += float(self.rng.normal(0.0, walk))
+        self.gyro_bias += float(self.streams["gyro"].normal(0.0, walk))
         self.yaw_est = wrap_pi(self.yaw_est + wrap_pi(yaw - self._last_yaw) + self.gyro_bias * dt)
         self._last_yaw = yaw
         if self._due("mag", dt, cfg.mag_rate_hz):
@@ -541,10 +552,11 @@ class SensorSuite:
         cfg = self.config
         deviation, ratio = self.magnetic_deviation(sim.vehicle.s.pos)
         sigma = math.radians(cfg.mag_noise_deg + cfg.erratic_deg * min(1.0, ratio))
-        reading = wrap_pi(yaw - deviation + float(self.rng.normal(0.0, sigma)))
+        rng = self.streams["mag"]
+        reading = wrap_pi(yaw - deviation + float(rng.normal(0.0, sigma)))
         innovation = wrap_pi(reading - self.yaw_est)
         strong = ratio > cfg.realign_ratio and abs(innovation) > math.radians(cfg.realign_innovation_deg)
-        if strong and self.rng.random() < dt_mag / cfg.realign_mean_s:
+        if strong and rng.random() < dt_mag / cfg.realign_mean_s:
             self.yaw_est = reading
             self.realigned_at = sim.t
             sim._log("sensor", STRINGS["realigned"])
@@ -567,8 +579,9 @@ class SensorSuite:
         alt, alt_blind = self._cone_range(sim, origins[0], rays[:half], down_hits, cfg.altimeter_max_m, True)
         rng_, rng_blind = self._cone_range(sim, origins[half], rays[half:], fwd_hits, cfg.forward_max_m, False)
         strength = self.faults.get("altimeter", 0.0)
-        if strength and self.rng.random() < strength:
-            alt = None if self.rng.random() < 0.5 or alt is None else float(self.rng.uniform(cfg.echo_blind_m, alt))
+        rng = self.streams["echo"]
+        if strength and rng.random() < strength:
+            alt = None if rng.random() < 0.5 or alt is None else float(rng.uniform(cfg.echo_blind_m, alt))
         self.frame.altitude, self.frame.altitude_blind = alt, alt_blind
         self.frame.range, self.frame.range_blind = rng_, rng_blind
 
@@ -582,7 +595,7 @@ class SensorSuite:
         if downward and len(self.vegetation):
             for k in np.flatnonzero(hit & (index < 0)):
                 canopy = self._canopy(origin + rays[k] * t[k])
-                if canopy is not None and self.rng.random() < canopy[1]:
+                if canopy is not None and self.streams["echo"].random() < canopy[1]:
                     candidates.append(t[k] - canopy[0] / max(0.2, abs(rays[k][2])))
         half = math.radians(cfg.echo_cone_deg / 2)
         for school in getattr(sim.world, "fish_schools", []):
@@ -591,7 +604,7 @@ class SensorSuite:
             if dist < 1e-6 or dist > max_range:
                 continue
             angle = math.acos(max(-1.0, min(1.0, float(np.dot(to, axis)) / dist)))
-            if angle < half + math.atan2(2.0, dist) and self.rng.random() < cfg.fish_false_p:
+            if angle < half + math.atan2(2.0, dist) and self.streams["echo"].random() < cfg.fish_false_p:
                 candidates.append(dist - 1.5)
         if not candidates:
             return None, False
@@ -662,7 +675,7 @@ class SensorSuite:
             keep = 1.0
             for p in causes.values():
                 keep *= 1.0 - p
-            if initial or self.rng.random() < keep:
+            if initial or self.streams["dvl"].random() < keep:
                 reasons.append(None)
             else:
                 reasons.append(max(causes, key=causes.get))
@@ -687,7 +700,7 @@ class SensorSuite:
         sigma = cfg.dvl_noise_mps[0] + cfg.dvl_noise_mps[1] * alt
         sigma *= 3.0 if self.seabed_type == "pool" else 1.0
         sigma += 0.05 * aeration + (0.03 * load if vegetated else 0.0)
-        noise = self.rng.normal(0.0, sigma, 3) if not initial else np.zeros(3)
+        noise = self.streams["dvl"].normal(0.0, sigma, 3) if not initial else np.zeros(3)
         f.dvl_vel = s.vel * (1.0 + self.dvl_scale) + noise
         self._dvl_last_valid = self.time
         self._dvl_ping_ok = True
