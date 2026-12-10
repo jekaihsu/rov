@@ -54,6 +54,8 @@ DEFAULT_CHECKS = (
     'browser_cinematic_smoke',
     'browser_prologue_smoke',
     'browser_career_smoke',
+    # Chapter 1 C1-1…C1-4 documentary beats + physics turns (parameterized --mission).
+    'browser_chapter1_smoke',
     'observation_smoke',
     # Starts its own server with a private instructor code so it can inject link faults.
     'browser_link_smoke',
@@ -65,6 +67,7 @@ DEFAULT_CHECKS = (
 SCRIPT_TIMEOUTS = {
     'browser_playstation_smoke': 3600,
     'browser_cold_open_smoke': 5400,
+    'browser_chapter1_smoke': 3600,
     'browser_training_smoke': 3600,
     # Full career walk with per-beat JPEG captures; quick mode is far shorter.
     'playtest_audit': 2400,
