@@ -604,7 +604,7 @@ def run_mission(browser, mission, sheets):
           f'beats={seen} sheet={sheet}', flush=True)
     assert not errors, errors
     assert outcome.get('kind') == 'career' and outcome.get('id') == contract_id, outcome
-    assert pay.get('outcome') == 'complete', pay
+    assert pay.get('outcome') == 'complete', (pay, [(i['id'], i['done'], i['note']) for i in run.state['items']])
     assert outcome.get('success') is True, outcome
     assert outcome.get('medal') in MEDALS, outcome.get('medal')
     assert (outcome.get('score') or 0) >= MIN_SCORE, outcome.get('score')

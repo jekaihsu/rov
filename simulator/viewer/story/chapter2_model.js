@@ -36,6 +36,8 @@ export const TIMING = Object.freeze({
   windowLow: 180,
   fishSpeed: 1.1,
 });
+// Metres closer to the current goal point that count as progress for the stall limit.
+const GOAL_GAIN_M = 2;
 
 const NET = {
   black: {limit: TIMING.black, next: 'establish', cinematic: true, radio: 'c21Open'},
@@ -146,6 +148,7 @@ export function createChapter2Director(contractId) {
   let lastMoved = 0;
   let lastProgress = 0;
   let progressMark = 0;
+  let closest = null;
   let snagSince = null;
   let nudged = new Set();
   let said = [];
@@ -220,6 +223,19 @@ export function createChapter2Director(contractId) {
     lastLine = now;
   }
 
+  // A new closest approach (by GOAL_GAIN_M) to the current goal point.
+  function headingIn(goal) {
+    const distance = Number(goal?.distance);
+    if (!goal || goal.distance == null || !Number.isFinite(distance)) return false;
+    if (!closest || closest.id !== goal.id) {
+      closest = {id: goal.id, distance};
+      return false;
+    }
+    if (distance > closest.distance - GOAL_GAIN_M) return false;
+    closest.distance = distance;
+    return true;
+  }
+
   // 不卡關: a player beat that makes no progress for the hard limit hands the order in as it stands, and the
   // escape window closing does the same.
   function stalled(now, t, timeoutLine) {
@@ -228,6 +244,8 @@ export function createChapter2Director(contractId) {
       progressMark = mark;
       lastProgress = now;
     }
+    // Closing on the current goal counts too: the C2-1 run home after the half lap scores nothing until recovery.
+    if (headingIn(t.goal)) lastProgress = now;
     const windowShut = t.windowLeft != null && Number(t.windowLeft) <= 0;
     if (now - lastProgress <= TIMING.playerLimit && !windowShut) return false;
     outcome.timedOut = true;

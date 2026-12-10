@@ -114,6 +114,22 @@ describe('chapter2_model', () => {
     assert.equal(view.beat, 'relief');
   });
 
+  it('closing on the goal point keeps the stall limit away; standing off does not', () => {
+    const d = createChapter2Director('c2_net_inspection');
+    let {now} = advanceTo(d, 'search');
+    let distance = 40;
+    let view = null;
+    for (let i = 0; i < 6; i += 1) {
+      now += TIMING.playerLimit * 0.6;
+      distance -= 5;
+      view = d.step(now, {progress: 5, input: 0.5, goal: {id: 'recover', kind: 'surface', distance}});
+      assert.equal(view.handIn, false, `still heading home at ${distance} m`);
+    }
+    view = d.step(now + TIMING.playerLimit + 1, {progress: 5, input: 0.5,
+      goal: {id: 'recover', kind: 'surface', distance}});
+    assert.equal(view.handIn, true);
+  });
+
   it('C2-3 ends on the boat with the bent-anchor rumour and the chapter cards', () => {
     const d = createChapter2Director('c2_escape_event');
     const {now} = advanceTo(d, 'search');
