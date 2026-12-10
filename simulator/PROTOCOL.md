@@ -173,7 +173,7 @@ The browser sends:
 | message | effect |
 |---|---|
 | `{"type":"rc","rc":{"left_ud":1500,...,"rc_lock":0,"keep_depth":1,"left_switch":1,"right_switch":0,"record":0,"photo":0}}` | physical RC state (any subset of keys). Channels are PWM 1000–2000 (1500 centre, `>1500` = up/right). Buttons are levels: `rc_lock` 1=locked, `record`/`photo` 1=pressed. `left_switch` 0/1/2 = A/S/C, `right_switch` 0/1/2 = LED. Send at ~30 Hz while input changes and at least every 0.5 s. |
-| `{"type":"scenario","key":"random","seed":123}` | load a scenario (`seed` optional; optional `tide_start` selects the time of tide when the scenario has a tide, see "Ocean current model") |
+| `{"type":"scenario","key":"random","seed":123}` | load a scenario (`seed` optional; optional `tide_start` selects the time of tide when the scenario has a tide, see "Ocean current model"; optional `weather` sets presentation weather, see "情境天候") |
 | `{"type":"reset"}` | restart the current scenario |
 | `{"type":"pause","value":true}` | pause / resume |
 | `{"type":"payout","metres":5}` | legacy: move the deployed length by +/− metres. Since the reel model the change is no longer instant: the reel pays out at the tender feed rate or hauls in at the motor rate until the target is reached, then resumes its previous mode (`state.tether.reel.target_length`) |
@@ -1095,3 +1095,22 @@ plays while the beat lasts (the prologue's `ais` long shot). Viewers that do not
 季末 directed campaign 的節點可附 `onBreak`（主機確認斷纜後優先跳往的節點），
 `outcome`（signed 或 aborted）與 `reward`（完成該節點才獲得）。
 結算的 `campaign.results[].outcome` 為選填；aborted 仍完成敘事，保留實際照片數與斷纜狀態。
+
+### 情境天候（選填）
+
+`world.scenario.weather` 為選填物件，供各觀點及回放共用。四個成員均可省略。
+
+| 欄位 | 值與作用 |
+|---|---|
+| `time_of_day` | `dawn`、`morning`、`day`、`dusk`、`night`。控制太陽仰角、天空及水下入射光。 |
+| `cloud_cover` | 0 至 1 的雲覆蓋率。 |
+| `sea_state` | 0 至 9 級海況，控制可見的湧浪與白沫。 |
+| `rain` | 0 至 1 的相對降雨強度，0 為無雨。 |
+
+缺省沿用場址天空、水下照明、原有水面與無雨設定。流場與纜力仍由主機的情境物理參數決定。
+
+只有劇情情境在自己的資料裡帶天候（`qysim/weather.py` 列出來源）；訓練與自由潛水的情境不帶，畫面用預設的晴天上午。
+`scenario` 指令可附選填的 `weather` 物件（成員同上，未知成員或超出範圍一律 `invalid_command`，且不載入情境），
+自由潛水的地點卡用它送出玩家選的天氣：
+`{"type":"scenario","key":"jacket_inspection","seed":42,"weather":{"time_of_day":"dusk","cloud_cover":0.3}}`。
+之後的 `reset` 保留這個天氣；載入其他情境時改用該情境自己的設定。舊主機忽略這個欄位。

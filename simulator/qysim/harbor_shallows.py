@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from . import site_dressing as dressing
 from .scenarios import TI_SHELTERED, Objective, Scenario
+from .weather import story_weather
 from .world import Box, CurrentProfile, Cylinder, SnagFeature, Wall
 
 STRINGS = {
@@ -132,6 +133,8 @@ def harbor_shallows() -> Scenario:
         ),
         start_pos=START, start_heading_deg=START_HEADING, spool_pos=SPOOL,
         tether_length=TETHER_LENGTH,
+        # The location card reads "Overcast morning" (viewer/story/prologue_copy.js).
+        weather=story_weather("morning", 0.9, 1),
         objectives=[
             Objective("inspect", STRINGS["pile_2"], PILE_2, 1.2, hold_s=3, face_point=PILE_2_FACE),
             Objective("inspect", STRINGS["crab_pot"], CRAB_POT, 1.2, hold_s=3, face_point=CRAB_POT_FACE),

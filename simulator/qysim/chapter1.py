@@ -33,6 +33,7 @@ from .scenarios import (
     hull_quarter,
     sonar_search,
 )
+from .weather import story_weather
 from .world import Box, CurrentProfile
 
 STRINGS = {
@@ -88,6 +89,15 @@ SIGNOFF_WEST = (28.5, -15.0, 10.0)
 SIGNOFF_BETWEEN = (28.5, -3.0, 10.0)
 
 
+# Chapter weather (presentation only; qysim/weather.py). The location cards name tide and visibility, not sky:
+# low tide under grey cloud with drizzle at the murky piles, a grey berth, a brighter morning for the sonar
+# search and a breezy shift change for the sign-off.
+TURBID_WEATHER = story_weather("day", 0.85, 1, 0.35)
+BERTH_WEATHER = story_weather("day", 0.7, 1)
+ECHOES_WEATHER = story_weather("morning", 0.4, 1)
+SIGNOFF_WEATHER = story_weather("day", 0.75, 2)
+
+
 def harbor_inspection_turbid() -> Scenario:
     """harbor_growth in murky water: the 12 m stations sit in a 1.5 m near-bed layer; short tether, no start wrap."""
     sc = harbor_growth()
@@ -100,6 +110,7 @@ def harbor_inspection_turbid() -> Scenario:
     sc.tether_length = TURBID_TETHER_M
     home, count = TURBID_FISH
     sc.fish_schools = list(sc.fish_schools or []) + [{"home": home, "count": count}]
+    sc.weather = TURBID_WEATHER
     return sc
 
 
@@ -114,6 +125,7 @@ def hull_inspection_berth() -> Scenario:
     s_kn, m_kn, b_kn = SUCTION_CURRENT_KN
     s_dir, m_dir, b_dir = SUCTION_CURRENT_DIR
     sc.current = CurrentProfile(s_kn, s_dir, m_kn, m_dir, b_kn, b_dir, TI_SHELTERED)
+    sc.weather = BERTH_WEATHER
     return sc
 
 
@@ -129,6 +141,7 @@ def sonar_search_echoes() -> Scenario:
     ]
     goal = sc.objectives[0]
     sc.objectives = [Objective(goal.kind, goal.label, goal.point, radius=goal.radius, target=INSTRUMENT_NAME)]
+    sc.weather = ECHOES_WEATHER
     return sc
 
 
@@ -141,6 +154,7 @@ def harbor_inspection_signoff() -> Scenario:
     sc.visibility_m = SIGNOFF_VIS_M
     sc.tether_length = SIGNOFF_TETHER_M
     dressing.snaggable([o for o in sc.obstacles if o.name == SNAG_PILE], SNAG_HOLD)
+    sc.weather = SIGNOFF_WEATHER
     return sc
 
 

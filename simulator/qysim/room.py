@@ -176,15 +176,23 @@ class Room:
             self.campaign.status = "interrupted"
         self._snapshot = None
         base = self.primary
+        # A plain reset keeps the weather chosen for this site (set_weather); a new scenario brings its own.
+        kept = base.scenario.weather if key is None else None
         for sim in self.vehicles.values():
             sim.operations.release()
         base.load_scenario(key or base.scenario.key, base.scenario.seed if seed is None else seed, instructor=instructor)
+        if kept is not None:
+            base.scenario.weather = dict(kept)
         for vid, sim in self.vehicles.items():
             if sim is not base:
                 sim.load_scenario(base.scenario.key, base.scenario.seed, shared_world=base.world)
                 self._spawn(sim, int(vid[1:]) - 1)
         self.rng = np.random.default_rng(base.scenario.seed)
         self.tick = 0
+
+    def set_weather(self, weather: dict) -> None:
+        """Presentation weather for the loaded site (validated by qysim.weather.parse_weather)."""
+        self.primary.scenario.weather = dict(weather) if weather else None
 
     def step(self, dt):
         base = self.primary
