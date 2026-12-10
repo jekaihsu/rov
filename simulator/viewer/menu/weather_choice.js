@@ -1,5 +1,5 @@
-// Free dive's weather choice on the dive-site card, and the optional `weather` member it adds to the scenario
-// command (simulator/PROTOCOL.md "情境天候"). Training and story launches never send one: story scenarios carry
+// Free dive's weather choice on the dive-site card, and the launch's scenario command with the optional `weather`
+// member (simulator/PROTOCOL.md "情境天候"). Training and story launches never send one: story scenarios carry
 // their own weather in their data, training uses the viewer's default clear morning.
 // The presets are presentation choices (fx/weather.js), not site measurements.
 import { localize } from '../i18n/index.js';
@@ -33,6 +33,16 @@ export function weatherChoice(id) {
 export function launchWeather(params) {
   if (params.get('freeDive') !== '1' || !params.has('weather')) return {};
   return { weather: { ...WEATHER_CHOICES[weatherChoice(params.get('weather'))] } };
+}
+
+/**
+ * The scenario command for the site the menu launched (`?scenario=`), once the first world arrives: only the
+ * host sends it, and only when the room is not already on that site and seed. Null when nothing is to be sent.
+ */
+export function launchScenarioCommand(key, world, params, isHost) {
+  const seed = Number(params.get('seed') || 42);
+  if (!isHost || (world.scenario?.key === key && world.scenario?.seed === seed)) return null;
+  return { type: 'scenario', key, seed, ...launchWeather(params) };
 }
 
 /** Writes the free-dive weather to a launch URL; other routes drop it. */

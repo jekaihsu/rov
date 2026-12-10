@@ -116,7 +116,9 @@ export const waterUniforms = {
   // Sky radiance in Snell's window relative to the calibrated window (a clear sky is darker than the sun-lit
   // water suggests, an overcast one brighter), and rain on the surface.
   uWaterSky: { value: new THREE.Vector3(1, 1, 1) },
-  uWaterRain: { value: 0 }
+  uWaterRain: { value: 0 },
+  // Whitecap foam and bubble plumes under breaking waves, as seen from below (0 = none).
+  uWaterFoam: { value: 0 }
 };
 
 // Uniform declarations and the light-path functions. World space throughout; `cameraPosition` is three's.
@@ -140,6 +142,7 @@ export const WATER_COMMON = /* glsl */ `
   uniform vec4 uWaterSunDir;
   uniform vec3 uWaterSky;
   uniform float uWaterRain;
+  uniform float uWaterFoam;
 
   // Wave focusing of direct sunlight on a lit surface: a moving bright network around a mean of about one,
   // fading with depth as the focal lines blur. 1.0 without weather.
@@ -388,6 +391,7 @@ function updateWeatherUniforms(weather) {
     waterUniforms.uWaterSunDir.value.set(0, 1, 0, 0);
     waterUniforms.uWaterSky.value.set(1, 1, 1);
     waterUniforms.uWaterRain.value = 0;
+    waterUniforms.uWaterFoam.value = 0;
     return;
   }
   causticClock += step * weather.flickerRate;
@@ -396,6 +400,7 @@ function updateWeatherUniforms(weather) {
   waterUniforms.uWaterSunDir.value.set(sun[0], sun[1], sun[2], weather.sunShare);
   waterUniforms.uWaterSky.value.fromArray(weather.window);
   waterUniforms.uWaterRain.value = weather.rain;
+  waterUniforms.uWaterFoam.value = Math.min(0.5, weather.whitecaps * 8);
 }
 
 function updateLampGlow(water) {

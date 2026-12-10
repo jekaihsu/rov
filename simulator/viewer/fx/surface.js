@@ -59,6 +59,14 @@ function surfaceMaterial() {
         vec3 below = reflect(view, normal);
         vec3 mirrored = waterInscatter(vWorld - vec3(0.0, 0.01, 0.0), below, 1e4);
         vec3 color = mix(mirrored, sky * (1.0 - fresnel), window);
+        if (uWaterFoam > 0.0) {
+          // Foam patches and bubble plumes under breaking crests: diffuse white inside and outside the window.
+          vec2 q = vWorld.xz * 0.35 + uWaterTime * vec2(0.05, 0.03);
+          float n = sin(q.x * 2.3 + sin(q.y * 1.7)) * sin(q.y * 2.1 + sin(q.x * 1.3 + uWaterTime * 0.2));
+          float foam = smoothstep(1.0 - 2.0 * uWaterFoam, 1.05 - 1.6 * uWaterFoam, n * 0.5 + 0.5);
+          vec3 diffuseSky = uWaterSun / ${DAYLIGHT_PHASE.toFixed(4)} * 0.22 * uWaterSky;
+          color = mix(color, diffuseSky, foam * 0.85);
+        }
         gl_FragColor = vec4(waterApply(color, vWorld - vec3(0.0, 0.001, 0.0)), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

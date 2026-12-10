@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {refractedCosine, surfaceTransmission, underwaterWeather, whitecapCover} from '../viewer/fx/weather.js';
-import {WEATHER_CHOICES, launchWeather, setLaunchWeather, weatherChoice} from '../viewer/menu/weather_choice.js';
+import {
+  WEATHER_CHOICES, launchScenarioCommand, launchWeather, setLaunchWeather, weatherChoice
+} from '../viewer/menu/weather_choice.js';
 
 const KD = [0.45, 0.12, 0.1];
 const W = WEATHER_CHOICES;
@@ -74,4 +76,17 @@ test('only a free dive sends a weather choice with the scenario command', functi
   assert.equal(url.searchParams.has('weather'), false);
   setLaunchWeather(url, {route: 'freeDive'});
   assert.equal(url.searchParams.get('weather'), 'sunny');
+});
+
+test('the launched site is requested once by the host, with the free-dive weather', function () {
+  const params = new URLSearchParams('scenario=jacket_inspection&seed=42&freeDive=1&weather=night');
+  const world = {scenario: {key: 'open_water', seed: 0}};
+  assert.deepEqual(launchScenarioCommand('jacket_inspection', world, params, true),
+    {type: 'scenario', key: 'jacket_inspection', seed: 42, weather: {...W.night}});
+  assert.equal(launchScenarioCommand('jacket_inspection', world, params, false), null);
+  assert.equal(launchScenarioCommand('jacket_inspection', {scenario: {key: 'jacket_inspection', seed: 42}}, params,
+    true), null);
+  const story = new URLSearchParams('scenario=harbor_shallows&mission=campaign');
+  assert.deepEqual(launchScenarioCommand('harbor_shallows', world, story, true),
+    {type: 'scenario', key: 'harbor_shallows', seed: 42});
 });

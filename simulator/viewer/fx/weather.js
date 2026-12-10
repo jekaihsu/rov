@@ -52,12 +52,13 @@ export function weatherPreset(presets, name, weather) {
 //   injects a bubble layer whose scattering decays with depth (e-folding 1 + 0.15 U metres);
 // - wave focusing: flicker strongest under a clear sky in shallow water and moderate seas, washed out by cloud,
 //   rain and depth.
+// tint: the low sun's colour; skyTint: the sky overhead, which turns deep blue as the sun sets.
 const UNDER_TIMES = {
-  dawn: {elevation: 7, air: 0.6, sky: 0.35, tint: [1, 0.72, 0.52]},
-  morning: {elevation: 38, air: 1, sky: 1, tint: [1, 1, 1]},
-  day: {elevation: 55, air: 1.05, sky: 1.08, tint: [1, 1, 1]},
-  dusk: {elevation: 3, air: 0.42, sky: 0.16, tint: [1, 0.55, 0.35]},
-  night: {elevation: -18, air: 0, sky: 0, tint: [0, 0, 0]}
+  dawn: {elevation: 7, air: 0.6, sky: 0.35, tint: [1, 0.72, 0.52], skyTint: [0.8, 0.88, 1]},
+  morning: {elevation: 38, air: 1, sky: 1, tint: [1, 1, 1], skyTint: [1, 1, 1]},
+  day: {elevation: 55, air: 1.05, sky: 1.08, tint: [1, 1, 1], skyTint: [1, 1, 1]},
+  dusk: {elevation: 3, air: 0.42, sky: 0.16, tint: [1, 0.55, 0.35], skyTint: [0.58, 0.74, 1]},
+  night: {elevation: -18, air: 0, sky: 0, tint: [0, 0, 0], skyTint: [0, 0, 0]}
 };
 const WIND_BY_SEA_STATE = [0, 1.5, 4, 6, 8.5, 11, 14, 17, 21, 25];
 const FOCUSING_BY_SEA_STATE = [0.35, 0.8, 1, 1, 0.8, 0.6, 0.45, 0.35, 0.25, 0.2];
@@ -143,26 +144,27 @@ export function underwaterWeather(weather, depth, kd = [0.4, 0.15, 0.13]) {
     const k = Math.max(0, finiteOr(kd[i], 0.15));
     const sunPath = Math.exp(-k * z * (1 / cosine - 1 / referenceCosine));
     const skyPath = Math.exp(-k * z * (1 / DIFFUSE_COSINE - 1 / referenceCosine));
-    const skyTint = 1 + (time.tint[i] - 1) * 0.35;
+    const skyTint = time.skyTint[i];
     direct[i] = directSurface * time.tint[i] * sunPath * surfaceLoss * bubbleLoss;
     diffuse[i] = skySurface * skyTint * skyPath * surfaceLoss * bubbleLoss;
     // Weights of the rig's sun and sky in the calibrated scattered daylight (2.25 and 0.85 of 3.1).
     total[i] = (2.25 * direct[i] + 0.85 * diffuse[i]) / 3.1;
   }
   const clearSky = directSurface > 0 ? Math.min(1, directSurface) : 0;
-  const focusingSurface = clearSky * FOCUSING_BY_SEA_STATE[Math.round(seaState)] * (1 - 0.85 * rain);
+  const focusingSurface = 1.4 * clearSky * FOCUSING_BY_SEA_STATE[Math.round(seaState)] * (1 - 0.85 * rain);
   const focusingDepth = 3 + 5 * clearSky;
   // Snell's window: sky radiance follows the diffuse light, not the total. A clear sky is a darker blue than its
   // sun-lit water (0.45 of the calibrated window at a clear morning), an overcast one a bright even grey.
   const skyColour = [0.72, 0.87, 1.15].map(function blend(value, i) {
-    return (value + (1 - value) * cloud) * (1 + (time.tint[i] - 1) * 0.5);
+    // Towards the low sun the window glows in its colour; elsewhere it shows the sky overhead.
+    return (value + (1 - value) * cloud) * (time.skyTint[i] * 0.7 + time.tint[i] * 0.3);
   });
   const window = skyColour.map(function radiance(colour, i) {
     return 0.45 * colour * diffuse[i] / Math.max(total[i], 1e-4);
   });
   const sunShare = Math.min(1.5, directSurface * surfaceLoss);
   return {
-    direct, diffuse, total, window, focusingSurface, focusingDepth,
+    direct, diffuse, total, window, focusingSurface, focusingDepth, whitecaps,
     focusing: focusingSurface * Math.exp(-z / focusingDepth),
     flickerRate: 0.6 + 0.12 * wind, sunShare, rain,
     bubbles: bubbleSurface * Math.exp(-z / bubbleLayer), bubbleSurface, bubbleLayer, refracted: cosine,
