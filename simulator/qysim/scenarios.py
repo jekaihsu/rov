@@ -86,6 +86,8 @@ class Scenario:
     water_type: str | None = None
     # Optional scenario-placed fish schools ({"home": (n, e, d), "count": int}); None: the biome's random schools.
     fish_schools: list | None = None
+    # Optional dense habitat patches added to the biome layout (ecology.add_patches); None: the layout alone.
+    habitat_patches: list | None = None
 
     # Preserve the seeded benthic layout when moving a launch point horizontally.
     habitat_origin: tuple | None = None
@@ -216,7 +218,14 @@ def jacket_inspection() -> Scenario:
         "jacket_inspection", "導管架樁腿巡檢", "四腳導管架＋水平/X 斜撐，表層 1.5 kn 洋流。逐一在 0.8–2.5 m 距離內面向樁腿陽極塊停留 5 秒。注意斜撐會卡纜。",
         seabed_depth=sea, obstacles=obs, current=CurrentProfile(1.5, 80, 1.0, 95, 0.4, 110, TI_OFFSHORE,
                                                               tide=Tide(kind="rotary", minor_ratio=0.3)),
-        visibility_m=8.0, start_pos=(0, 0, 3), spool_pos=(-4, 0, 0), tether_length=60.0,
+        visibility_m=8.0,
+        # Launch inside the 8 m visibility, facing the A-B face: both legs and the 8 m brace in frame, nose
+        # down a little. Depth hold keeps the pose in the 1.5 kn surface current until the pilot flies.
+        start_pos=(10.0, 0.0, 6.0), start_heading_deg=0, start_pitch_deg=-6, start_depth_hold=True,
+        near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=60.0,
+        # Jackets work as artificial reefs: schools hold round the legs and braces (fish_kit offshore species).
+        fish_schools=[{"home": p, "count": 30} for p in ((12.5, -6.5, 7.0), (27.5, 6.5, 12.0),
+                                                         (20.0, -9.5, 18.0), (12.0, 7.5, 24.0))],
         objectives=objs + [Objective("surface", "回收上浮", (-3, 0, 0.5), radius=3.0)], time_limit_s=1200)
 
 
@@ -228,7 +237,12 @@ def monopile_current() -> Scenario:
         "monopile_current", "單樁抗流懸停", "直徑 6 m 單樁，1.8 kn 橫流（纜線拖曳會吃掉大半推力）。在樁前 1.5 m、深 12 m 處抗流懸停 30 秒，不可碰樁。",
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
-        visibility_m=10.0, start_pos=(0, 0, 3), spool_pos=(-4, 0, 0), tether_length=30.0,
+        visibility_m=10.0,
+        # Launch beside the pile, the boat landing and J-tubes in frame; depth hold keeps the pose in 1.8 kn.
+        start_pos=(5.0, -2.5, 5.0), start_heading_deg=20, start_pitch_deg=-6, start_depth_hold=True,
+        near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
+        # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
+        fish_schools=[{"home": p, "count": 30} for p in ((15.0, -6.5, 8.0), (9.5, 4.0, 15.0), (16.0, 6.0, 24.0))],
         objectives=[Objective("station_keep", "樁前 12 m 懸停 30 秒", stand, radius=1.0, hold_s=30.0,
                               face_point=(15.0, 0.0, 12.0))])
 
@@ -407,7 +421,11 @@ def coral_reef() -> Scenario:
     return Scenario("coral_reef", "珊瑚礁生態觀察", "沿珊瑚礁觀測帶拍攝珊瑚與魚群，保持離底距離，避免接觸生物。",
                     seabed_depth=14, biome="reef", visibility_m=18,
                     current=CurrentProfile(.55, 60, .35, 75, .12, 90, TI_OFFSHORE),
-                    start_pos=(0, 0, 3), tether_length=70,
+                    # Launch over the reef edge, nose down at a bommie field on the way to the west transect.
+                    start_pos=(0, 0, 8.5), start_heading_deg=340, start_pitch_deg=-14, start_depth_hold=True,
+                    habitat_origin=(0, 0, 3), near_from=(0.0, 0.0, 3.0), tether_length=70,
+                    habitat_patches=[{"centre": (8.5, -3.0), "radius": 5.5,
+                                      "counts": {"coral": 30, "rock": 6, "seastar": 8}}],
                     objectives=[Objective("inspect", "礁區西側觀測", (16, -12, 9), 2.5, hold_s=8),
                                 Objective("inspect", "礁區東側魚群調查", (35, 12, 9), 2.5, hold_s=8),
                                 Objective("surface", "回到投放區", (-2, 0, .5), 3)])
@@ -417,7 +435,11 @@ def seagrass_meadow() -> Scenario:
     return Scenario("seagrass_meadow", "海草床低干擾調查", "淺水海草床與沙地，緩速離底航行；近底推進器會揚起局部泥沙。",
                     seabed_depth=9, biome="seagrass", visibility_m=12,
                     current=CurrentProfile(.4, 110, .3, 100, .10, 95, TI_SHELTERED),
-                    start_pos=(0, 0, 2), tether_length=60,
+                    # Launch above the meadow edge, nose down over a dense bed with a few rocks and sea stars.
+                    start_pos=(0, 0, 5.0), start_heading_deg=10, start_pitch_deg=-16, start_depth_hold=True,
+                    habitat_origin=(0, 0, 2), near_from=(0.0, 0.0, 2.0), tether_length=60,
+                    habitat_patches=[{"centre": (8.0, 1.5), "radius": 6.0,
+                                      "counts": {"seagrass": 320, "rock": 4, "seastar": 10}}],
                     objectives=[Objective("inspect", "海草床樣區 A", (14, -9, 6), 2, hold_s=8),
                                 Objective("inspect", "海星與沙地樣區 B", (32, 8, 6), 2, hold_s=8),
                                 Objective("surface", "返回投放區", (-2, 0, .5), 3)])

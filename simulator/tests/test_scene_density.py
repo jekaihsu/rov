@@ -111,6 +111,37 @@ class WreckScatterTest(unittest.TestCase):
             self.assertLess(home[2], self.site.seabed_depth - 1.5)
 
 
+class WindFarmFramingTest(unittest.TestCase):
+    def test_launches_frame_the_structure_inside_visibility(self):
+        for key, spool, cable in (("jacket_inspection", (-4, 0, 0), 60.0), ("monopile_current", (-4, 0, 0), 30.0)):
+            site = scenarios.build(key)
+            world = world_for(site)
+            start = np.array(site.start_pos, float)
+            with self.subTest(site=key):
+                self.assertTrue(site.start_depth_hold)
+                self.assertEqual(site.spool_pos, spool)
+                self.assertEqual(site.tether_length, cable)
+                clearance = world.sdf(start)[0]
+                self.assertGreater(clearance, 3.0)
+                self.assertLess(clearance, site.visibility_m)
+                self.assertLess(math.dist(site.start_pos, site.spool_pos) + 2, site.tether_length)
+
+    def test_schools_hold_round_the_structure(self):
+        for key in ("jacket_inspection", "monopile_current"):
+            site = scenarios.build(key)
+            world = world_for(site)
+            with self.subTest(site=key):
+                self.assertGreaterEqual(len(site.fish_schools), 3)
+                for spec in site.fish_schools:
+                    home = np.array(spec["home"], float)
+                    self.assertLess(world.sdf(home)[0], 5.0)
+                    self.assertLess(home[2], site.seabed_depth - 3.0)
+
+    def test_objectives_are_unchanged(self):
+        self.assertEqual([o.point for o in scenarios.build("monopile_current").objectives], [(10.5, 0.0, 12.0)])
+        self.assertEqual(len(scenarios.build("jacket_inspection").objectives), 5)
+
+
 class ScopeTest(unittest.TestCase):
     def test_new_kinds_are_fittings_without_wake(self):
         self.assertTrue(NEW_KINDS <= APPURTENANCE_KINDS)
