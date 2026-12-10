@@ -168,3 +168,34 @@ test('legacy rov.input.v1 haptics mute migrates into padHaptics once', () => {
   const saved = JSON.parse(storage.getItem(STORAGE_KEY));
   assert.equal(saved.overrides.padHaptics, false);
 });
+
+test('handheld pulse actuators use the event envelope and obey mute', () => {
+  const store = createFidelity({edition: null});
+  const pulses = [];
+  const motor = {pulse(strength, duration) { pulses.push([strength, duration]); }};
+  const pad = {hapticActuators: [motor, motor]};
+  const haptics = createHaptics(() => pad, {strength: 0.5}, store);
+  store.set(PAD_HAPTICS_ID, false);
+  haptics.pulse('hard');
+  assert.deepEqual(pulses, []);
+  store.set(PAD_HAPTICS_ID, true);
+  haptics.pulse('hard');
+  assert.deepEqual(pulses, [[0.4, 250], [0.4, 250]]);
+});
+
+test('unmapped raw pad never flies on an axis that rests off centre', () => {
+  const pad = fakePad({id: 'Unknown raw pad (Vendor: abcd Product: 0001)', mapping: '', index: 0});
+  pad.axes = [0, 0, -1, 0];
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {getGamepads: () => [pad]}
+  });
+  const devices = createDevices({}, {});
+  assert.deepEqual(devices.poll().snapshot.axes, [0, 0, 0, 0]);
+  pad.axes = [0.6, 0, 1, 0];
+  assert.deepEqual(devices.poll().snapshot.axes, [0.6, 0, 0, 0]);
+  pad.axes = [0, 0, 0, 0];
+  devices.poll();
+  pad.axes = [0, 0, 0.7, 0];
+  assert.deepEqual(devices.poll().snapshot.axes, [0, 0, 0.7, 0]);
+});

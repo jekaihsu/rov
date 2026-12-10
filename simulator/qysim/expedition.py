@@ -17,9 +17,9 @@ INSPECTION_SUBJECTS = {
     'grate_fish': ('格柵小魚', .15), 'barnacle': ('藤壺帶', 1.6), 'scuff': ('船底刮痕', 1.6),
     'shackle': ('舊卸扣', .4), 'feed': ('沉積飼料', .55),
 }
-BIOLOGY = {'coral':'珊瑚', 'seastar':'海星', 'kelp':'海帶', 'seagrass':'海草', 'fish_school':'魚群'}
-SUBJECT_LABELS = {**BIOLOGY, **{key: value[0] for key, value in INSPECTION_SUBJECTS.items()}}
-
+OBSERVATION_LABELS = {'coral':'珊瑚', 'seastar':'海星', 'kelp':'海帶', 'seagrass':'海草',
+                      'fish_school':'魚群', 'harbor_tool':'港區遺落工具'}
+SUBJECT_LABELS = {**OBSERVATION_LABELS, **{key: value[0] for key, value in INSPECTION_SUBJECTS.items()}}
 
 
 def _vector(value, size):
@@ -302,7 +302,7 @@ class Expedition:
                 scale=float(entity['scale'])
                 if entity['kind'] in INSPECTION_SUBJECTS:
                     return entity['kind'], pos, scale * INSPECTION_SUBJECTS[entity['kind']][1]
-                pos[2] -= .035 if entity['kind']=='seastar' else scale*.5
+                pos[2] -= .035 if entity['kind'] in ('seastar', 'harbor_tool') else scale*.5
                 return entity['kind'],pos,max(.06,scale*.5)
         for school in sim.world.fish_schools:
             if school['id']==entity_id:

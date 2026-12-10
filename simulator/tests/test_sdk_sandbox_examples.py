@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -46,6 +47,7 @@ class SdkSandboxExamplesTest(unittest.TestCase):
             bridge.sim.step()
         result = mod.run(bridge, seconds=30.0, dt=0.1, target_depth=5.0, inject_dvl_loss_at=8.0)
         self.assertLess(result["depth_error_tail_m"], 0.1)
+        self.assertLess(result["heading_error_final_deg"], 8)
         self.assertTrue(result["switched_to_depth_only"])
         self.assertEqual(result["mode_final"], "depth_only")
         self.assertEqual(result["dvl_final"], "OffLine")
@@ -101,6 +103,58 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def start_example_server(args, cwd, stdout=subprocess.DEVNULL, stderr=None):
+    """Start a simulator subprocess. On POSIX it leads its own session so workers can be reaped."""
+    process = subprocess.Popen(
+        args,
+        cwd=cwd,
+        stdout=stdout,
+        stderr=stderr,
+        start_new_session=os.name == "posix",
+    )
+    process._rov_own_session = os.name == "posix"
+    return process
+
+
+def stop_example_server(process, *, sigint_timeout=20, terminate_timeout=5):
+    """Stop a simulator started for an example test without leaving it or its workers running.
+
+    SIGINT lets asyncio and the sonar process pool exit. If the process is still
+    alive after ``sigint_timeout`` seconds, it is terminated and given
+    ``terminate_timeout`` more seconds. Anything left, including pool workers, is killed.
+    """
+    if process.poll() is None and os.name == "posix":
+        process.send_signal(signal.SIGINT)
+        _wait_for_exit(process, sigint_timeout)
+    if process.poll() is None:
+        process.terminate()
+        _wait_for_exit(process, terminate_timeout)
+    _kill_remaining(process)
+
+
+def _wait_for_exit(process, timeout):
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return
+
+
+def _kill_remaining(process):
+    """Kill a server that is still running, and any workers left in its session."""
+    owns_session = getattr(process, "_rov_own_session", False)
+    if process.poll() is not None and not owns_session:
+        return
+    if owns_session:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif process.poll() is None:
+        process.kill()
+    if process.poll() is None:
+        process.wait()
+
+
 class LiveExamplesTest(unittest.TestCase):
     """The path users run: examples -> mock qysea TCP client -> qysim.server."""
 
@@ -109,10 +163,20 @@ class LiveExamplesTest(unittest.TestCase):
         cls.rpc_port = free_port()
         cls.ws_port = free_port()
         cls._env_backup = {k: os.environ.get(k) for k in ("QYSIM_HOST", "QYSIM_RPC_PORT")}
-        cls.server = subprocess.Popen(
-            [sys.executable, "-m", "qysim.server", "--rpc-port", str(cls.rpc_port), "--ws-port", str(cls.ws_port),
-             "--no-http", "--scenario", "open_water", "--seed", "1"],
-            cwd=str(SIM_DIR), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cls.server = start_example_server(
+            [
+                sys.executable, "-m", "qysim.server",
+                "--rpc-port", str(cls.rpc_port),
+                "--ws-port", str(cls.ws_port),
+                "--no-http",
+                "--scenario", "open_water",
+                "--seed", "1",
+            ],
+            str(SIM_DIR),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        cls.addClassCleanup(stop_example_server, cls.server)
         load_example("depth_heading_cruise")
         from _common import configure_rpc
         configure_rpc("127.0.0.1", cls.rpc_port)
@@ -125,11 +189,6 @@ class LiveExamplesTest(unittest.TestCase):
     def tearDownClass(cls):
         from qysea.sdk import _client
         _client.get_client().close()
-        cls.server.terminate()
-        try:
-            cls.server.wait(5)
-        except subprocess.TimeoutExpired:
-            cls.server.kill()
         for key, value in cls._env_backup.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -161,6 +220,73 @@ class LiveExamplesTest(unittest.TestCase):
         self.assertGreater(result["vision_readbacks"], 0, "vision_results must come back through the server")
         self.assertTrue(result["remote_taken"])
         self.assertTrue(result["remote_released"])
+
+
+class ExampleServerStopTest(unittest.TestCase):
+    """SIGINT, then terminate, then kill must not leave the server or its children behind."""
+
+    def setUp(self):
+        if os.name != "posix":
+            self.skipTest("example server shutdown uses POSIX signals")
+
+    def _spawn(self, code, stdout=subprocess.DEVNULL):
+        return start_example_server([sys.executable, "-c", code], SIM_DIR, stdout=stdout)
+
+    def _spawn_ready(self, setup):
+        script = setup + "\nprint('ready', flush=True)\nimport time\ntime.sleep(60)\n"
+        process = self._spawn(script, stdout=subprocess.PIPE)
+        line = process.stdout.readline()
+        process.stdout.close()
+        self.assertEqual(line.decode().strip(), "ready")
+        return process
+
+    def test_sigint_exits_before_terminate(self):
+        process = self._spawn_ready(
+            "import signal, sys\nsignal.signal(signal.SIGINT, lambda *_: sys.exit(0))"
+        )
+        stop_example_server(process, sigint_timeout=2, terminate_timeout=1)
+        self.assertEqual(process.returncode, 0)
+
+    def test_terminate_after_ignored_sigint(self):
+        process = self._spawn_ready(
+            "import signal, sys\n"
+            "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))"
+        )
+        stop_example_server(process, sigint_timeout=0.2, terminate_timeout=2)
+        self.assertEqual(process.returncode, 0)
+
+    def test_kill_reaps_a_child_when_signals_are_ignored(self):
+        code = (
+            "import os, signal, time\n"
+            "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "pid = os.fork()\n"
+            "if pid == 0:\n"
+            "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "    time.sleep(60)\n"
+            "    os._exit(0)\n"
+            "print(pid, flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        process = self._spawn(code, stdout=subprocess.PIPE)
+        child_pid = int(process.stdout.readline())
+        process.stdout.close()
+        stop_example_server(process, sigint_timeout=0.2, terminate_timeout=0.2)
+        self.assertEqual(process.returncode, -signal.SIGKILL)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and Path(f"/proc/{child_pid}").exists():
+            time.sleep(0.05)
+        self.assertFalse(Path(f"/proc/{child_pid}").exists())
+
+    def test_stopping_twice_does_not_raise(self):
+        process = self._spawn_ready(
+            "import signal, sys\nsignal.signal(signal.SIGINT, lambda *_: sys.exit(0))"
+        )
+        stop_example_server(process, sigint_timeout=2, terminate_timeout=1)
+        stop_example_server(process, sigint_timeout=0.2, terminate_timeout=0.2)
+        self.assertEqual(process.returncode, 0)
 
 
 if __name__ == "__main__":

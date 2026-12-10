@@ -8,7 +8,7 @@
 // camera exposure for daylight is fixed (a sunny day meters to the same exposure; "sunny 16"), so sunlit white
 // paint lands near the top of the tone curve while shade and sky stay well below it. The target values come
 // from field photographs measured for docs/design/daylight/README.md; every number here is a presentation
-// assumption, not X1 data. The wave-normal sampling (four scrolled taps of waternormals.jpg) follows three.js's
+// assumption, not X1 data. The wave-normal sampling (four scrolled taps of waternormals.webp) follows three.js's
 // Water.js (MIT); the sea has no planar mirror pass, it reflects the analytic sky.
 //
 //   const daylight = createDaylight(scene, {base: 'models/'});
@@ -20,9 +20,9 @@ import { renderQualityState } from '../render_quality.js';
 export const UNDERWATER_DAYLIGHT = Object.freeze({
   sky: 0xa8dcf0,
   ground: 0x1a2a22,
-  hemisphere: 1.5,
+  hemisphere: 0.85,
   sun: 0xdff4ff,
-  sunIntensity: 1.6,
+  sunIntensity: 2.25,
   sunPosition: Object.freeze([20, 60, 10])
 });
 
@@ -412,7 +412,9 @@ function aimShadow(sun, mapSize) {
   sun.shadow.autoUpdate = true;
 }
 
-export function createDaylight(scene, {base = 'models/', normals = null} = {}) {
+// presets: extra named presets for this rig only (the storyboard player's dawn); the game's table is unchanged.
+export function createDaylight(scene, {base = 'models/', normals = null, presets = {}} = {}) {
+  const table = {...DAYLIGHT_PRESETS, ...presets};
   const hemi = new THREE.HemisphereLight(UNDERWATER_DAYLIGHT.sky, UNDERWATER_DAYLIGHT.ground,
     UNDERWATER_DAYLIGHT.hemisphere);
   const sun = new THREE.DirectionalLight(UNDERWATER_DAYLIGHT.sun, UNDERWATER_DAYLIGHT.sunIntensity);
@@ -435,7 +437,7 @@ export function createDaylight(scene, {base = 'models/', normals = null} = {}) {
   let shadowsLive = false;
   if (normals) useNormals(normals);
   else if (base) {
-    new THREE.TextureLoader().loadAsync(base + 'waternormals.jpg').then(useNormals).catch(function noNormals() {
+    new THREE.TextureLoader().loadAsync(base + 'waternormals.webp').then(useNormals).catch(function noNormals() {
       return null;
     });
   }
@@ -448,7 +450,7 @@ export function createDaylight(scene, {base = 'models/', normals = null} = {}) {
   }
 
   function applyPreset(name, waterType) {
-    preset = DAYLIGHT_PRESETS[name];
+    preset = table[name];
     sunDirection(preset, direction);
     uniforms.uSunDir.value.copy(direction);
     setVector(uniforms.uSunRadiance.value, preset.sunColour, preset.sun);
@@ -530,9 +532,10 @@ export function createDaylight(scene, {base = 'models/', normals = null} = {}) {
    * no sea so the vehicle stays visible from above. `surface` (the viewer's flat surface) is hidden while the
    * sea shows. Automatic quality's fallback (effects suppressed) drops the shadow pass.
    */
-  function update({camera, world = null, dt = 0, view = 'chase', surface = null, renderer = null} = {}) {
+  function update({camera, world = null, dt = 0, view = 'chase', surface = null, renderer = null,
+    sky: named = null} = {}) {
     const effectsSuppressed = !!(renderer && renderQualityState(renderer)?.effectsSuppressed);
-    const name = daylightPresetFor(world);
+    const name = Object.hasOwn(table, named || '') ? named : daylightPresetFor(world);
     const waterType = world?.scenario?.water_type ?? null;
     const key = `${name}|${waterType}`;
     if (key !== presetName) {

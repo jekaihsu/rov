@@ -664,6 +664,9 @@ class ContactEvent:
 
 
 class World:
+    # Compiled sphere traces repeat the NumPy march. Contact queries stay on sdf_many.
+    use_accelerated_geom = True
+
     def __init__(self, seabed_depth: float = 30.0):
         self.seabed_depth = seabed_depth
         self.paint_marks: list[dict] = []
@@ -691,7 +694,7 @@ class World:
         from .ecology import SeabedTerrain, create_habitat
         self.world_seed, self.biome = int(seed), biome
         self.obstacles = [o for o in self.obstacles if o.kind != "habitat"]
-        relief = 1.4 if biome == "reef" else .5 if biome == "seagrass" else 0.0
+        relief = 1.4 if biome == "reef" else .5 if biome == "seagrass" else .18 if biome == "harbor" else 0.0
         self.terrain = SeabedTerrain(self.seabed_depth, self.world_seed, relief)
         self.habitat_entities, self.fish_schools = create_habitat(self, biome, self.world_seed, keep_clear,
                                                                       schools)
@@ -720,13 +723,55 @@ class World:
             self._structure_flow = cached
         return cached[1]
 
+    def bundle_currents(self, arrays) -> None:
+        """Sample many point blocks with one ``current_at_many``, keyed by ``id(array)``.
+
+        Each block is independent (the kernels do not mix points), so a later call with the same
+        array object receives the rows it would have been given on its own. The rows are copied,
+        because callers store the velocity and may write into it.
+        """
+        self._flow_bundle = None
+        ids = []
+        blocks = []
+        for array in arrays:
+            block = np.atleast_2d(np.asarray(array, dtype=np.float64))
+            if block.ndim != 2 or block.shape[1] != 3 or block.shape[0] == 0:
+                continue
+            ids.append(id(array))
+            blocks.append(block)
+        if not blocks:
+            return
+        stacked = np.vstack(blocks)
+        flow = self.current_at_many(stacked)
+        packed = {}
+        cursor = 0
+        for ident, block in zip(ids, blocks):
+            count = int(block.shape[0])
+            packed[ident] = np.array(flow[cursor:cursor + count], dtype=np.float64, copy=True)
+            cursor += count
+        self._flow_bundle = packed
+
+    def take_bundled_current(self, points):
+        """Return a previously bundled block for this array object, or None."""
+        packed = getattr(self, "_flow_bundle", None)
+        if not packed:
+            return None
+        flow = packed.pop(id(points), None)
+        if not packed:
+            self._flow_bundle = None
+        return flow
+
     def current_at_many(self, points, t: float | None = None) -> np.ndarray:
         """Full local water velocity (NED m/s) at points: ambient profile + turbulence + structures.
 
         This is the flow the vehicle, tether, silt, fish and work objects feel. ``t`` is accepted
         for API symmetry; the field is evaluated at the current simulation instant (the profile
         clock advanced once per tick by ``CurrentProfile.step_gust``). Zero inside solids.
+        A block prepared by ``bundle_currents`` is returned as-is so a room tick pays for one sample.
         """
+        bundled = self.take_bundled_current(points)
+        if bundled is not None:
+            return bundled
         P = np.atleast_2d(np.asarray(points, float))
         bed = None
         if self.terrain is not None and self.terrain.relief:
@@ -749,11 +794,57 @@ class World:
         return SEABED_Z0.get(self.silt_field.seabed_type, DEFAULT_Z0)
 
     def current_at(self, point, t: float | None = None) -> np.ndarray:
-        """Single-point ``current_at_many``."""
+        """Single-point ``current_at_many``. A bundled sample for this same array is reused."""
+        bundled = self.take_bundled_current(point)
+        if bundled is not None:
+            return bundled[0]
         return self.current_at_many(np.asarray(point, float)[None, :], t)[0]
 
     # ── queries ───────────────────────────────────────────────────────────
+    def _seabed_hit(self, x: np.ndarray) -> tuple[float, np.ndarray, str]:
+        if self.terrain is None or not self.terrain.relief:
+            return self.seabed_depth - x[2], WORLD_UP.copy(), "seabed"
+        depth, normal = self.terrain.sample_many(np.asarray(x)[None, :])
+        return float((depth[0] - x[2]) * -normal[0, 2]), normal[0], "seabed"
+
+    def sdf_pairs(self, points: np.ndarray) -> list:
+        """``(distance, normal)`` for each point, the same pair ``sdf`` returns.
+
+        The compiled query only picks the winning surface. The value is read back from that
+        shape's own ``sdf``, or from the seabed helper, so a batch does not change the bytes.
+        """
+        cloud = np.atleast_2d(np.asarray(points, dtype=np.float64))
+        if self.use_accelerated_geom and len(cloud):
+            geom = self._scene_geom()
+            if geom is not None:
+                _distance, _normal, index = geom.sdf(cloud, True, None)
+                pairs = []
+                for row in range(len(cloud)):
+                    chosen = int(index[row])
+                    if chosen < 0:
+                        distance, normal, _name = self._seabed_hit(cloud[row])
+                    else:
+                        distance, normal = self.obstacles[chosen].sdf(cloud[row])
+                    pairs.append((distance, normal))
+                return pairs
+        return [self.sdf(point)[:2] for point in cloud]
+
     def sdf(self, x: np.ndarray) -> tuple[float, np.ndarray, str]:
+        """Nearest surface. A compiled broad phase picks the winner; that shape's own query fills the value."""
+        if self.use_accelerated_geom:
+            geom = self._scene_geom()
+            if geom is not None:
+                point = np.asarray(x, float).reshape(1, 3)
+                _distance, _normal, index = geom.sdf(point, True, None)
+                chosen = int(index[0])
+                if chosen < 0:
+                    return self._seabed_hit(x)
+                obstacle = self.obstacles[chosen]
+                distance, normal = obstacle.sdf(x)
+                return distance, normal, obstacle.name
+        return self._sdf_unaccelerated(x)
+
+    def _sdf_unaccelerated(self, x: np.ndarray) -> tuple[float, np.ndarray, str]:
         if self.terrain is None or not self.terrain.relief:
             best, n_best = self.seabed_depth - x[2], WORLD_UP.copy()
         else:
@@ -779,6 +870,45 @@ class World:
             if d < best:
                 best, n_best, name = d, n, ob.name
         return best, n_best, name
+
+    def _scene_geom(self):
+        """Packed obstacle arrays for the compiled queries, rebuilt when the scene identity changes.
+
+        The key is the list object, its length, and the ids of the first, middle and last obstacle.
+        Scenes replace or append to the list; they do not swap an interior obstacle in place.
+        """
+        obstacles = self.obstacles
+        count = len(obstacles)
+        if count:
+            head = id(obstacles[0])
+            mid = id(obstacles[count // 2])
+            tail = id(obstacles[-1])
+        else:
+            head = 0
+            mid = 0
+            tail = 0
+        terrain = self.terrain
+        key = (id(obstacles), count, head, mid, tail, id(terrain), float(self.seabed_depth))
+        cached = getattr(self, "_scene_geom_cache", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        from ._geom_accel import SceneGeom, available
+        geom = None
+        if available():
+            built = SceneGeom(obstacles, terrain, self.seabed_depth)
+            if built.ok:
+                geom = built
+        self._scene_geom_cache = (key, geom)
+        return geom
+
+    def accelerated_raycast(self, origins, directions, max_range):
+        """Compiled sphere trace, or None so the caller uses the NumPy march."""
+        if not self.use_accelerated_geom:
+            return None
+        geom = self._scene_geom()
+        if geom is None:
+            return None
+        return geom.raycast(origins, directions, max_range)
 
     def raycast(self, origin: np.ndarray, direction: np.ndarray, max_range: float = 50.0,
                 step: float = 0.05) -> float:
@@ -884,7 +1014,47 @@ class World:
                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Vectorised nearest-surface query for many points. Returns (dist, normal, obstacle index; -1 = seabed).
 
-        ``include_seabed=False`` measures obstacles only (seabed distance reported as 1e9)."""
+        ``include_seabed=False`` measures obstacles only (seabed distance reported as 1e9).
+        The compiled query only chooses the winning obstacle. Distances are then read back from
+        the same NumPy formulas as the unaccelerated path, so the values stay bit for bit.
+        """
+        accelerated = self._sdf_many_accelerated(X, candidates, include_seabed)
+        if accelerated is not None:
+            return accelerated
+        return self._sdf_many_unaccelerated(X, candidates, include_seabed)
+
+    def _sdf_many_accelerated(self, X, candidates, include_seabed):
+        if not self.use_accelerated_geom or len(X) == 0:
+            return None
+        geom = self._scene_geom()
+        if geom is None:
+            return None
+        _distance, _normal, index = geom.sdf(X, include_seabed, candidates)
+        dist = np.empty(len(X))
+        normal = np.empty((len(X), 3))
+        seabed = index < 0
+        if np.any(seabed):
+            base_dist, base_normal, _base_index = self._sdf_many_unaccelerated(
+                X, candidates=[], include_seabed=include_seabed)
+            dist[seabed] = base_dist[seabed]
+            normal[seabed] = base_normal[seabed]
+        winners = np.unique(index[index >= 0])
+        for winner in winners:
+            slot = int(winner)
+            obstacle = self.obstacles[slot]
+            if isinstance(obstacle, Cylinder):
+                surface, direction, _chosen = self._sdf_many_unaccelerated(
+                    X, candidates=[slot], include_seabed=False)
+            else:
+                surface, direction = obstacle.sdf_many(X)
+            mask = index == winner
+            dist[mask] = surface[mask]
+            normal[mask] = direction[mask]
+        return dist, normal, index
+
+    def _sdf_many_unaccelerated(self, X: np.ndarray, candidates: list[int] | None = None,
+                                include_seabed: bool = True
+                                ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if not include_seabed:
             dist = np.full(len(X), 1e9)
             normal = np.tile(WORLD_UP, (len(X), 1))
