@@ -638,6 +638,18 @@ NET_TETHER_M = 85.
 # C2-1 tender inside the mooring grid (its south rope runs along north = 0 at 3 m), so the tether never crosses it.
 NET_SPOOL = (1.5, -1.5, 0.)
 
+# Chapter-1 site variants (qysim/chapter1.py): same geometry and physics as the Y5 launches they extend.
+HARBOR_VARIANT_STRINGS = {
+    "turbid_name": "港灣協作巡檢（低能見度抽樣）",
+    "turbid_brief": "同一碼頭與港樁，濁水：中層約 4 m，12 m 測點只剩約 1.5 m。Level II 海生物厚度抽樣用。",
+    "signoff_name": "港灣協作巡檢（交班前複查）",
+    "signoff_brief": "同一碼頭與港樁，午後風起、能見度約 5 m。交班前異常複查用。",
+}
+HULL_VARIANT_STRINGS = {
+    "berth_name": "船殼底部檢查（靠泊附著評級）",
+    "berth_brief": "同一貨輪船尾，靠泊場址能見度約 5 m，往船尾的流把載具帶向螺槳。附著評級用。",
+}
+
 
 def is_pen_site(key: str) -> bool:
     """The aquaculture pen and its variants share one site (layout, dead fish, hole photos)."""
@@ -662,6 +674,11 @@ def _aquaculture_summary(key: str) -> dict:
             "truth": primary["truth"],
         }
     return data
+
+
+def is_harbor_site(key: str) -> bool:
+    """Harbor inspection and its visibility variants share one quay / pile layout."""
+    return str(key).startswith("harbor_inspection")
 
 
 def aquaculture_pen_slack() -> Scenario:
@@ -807,6 +824,30 @@ def cold_open_jacket() -> Scenario:
     return build_site()
 
 
+def harbor_inspection_turbid() -> Scenario:
+    """Chapter-1 turbid harbour turn (qysim/chapter1.py): 1.5 m vis and pile-A standoff spawn."""
+    from .chapter1 import harbor_inspection_turbid as build_site
+    return build_site()
+
+
+def harbor_inspection_signoff() -> Scenario:
+    """Chapter-1 sign-off rush (qysim/chapter1.py): 4 m vis and a snaggable pile for the wrap."""
+    from .chapter1 import harbor_inspection_signoff as build_site
+    return build_site()
+
+
+def hull_inspection_berth() -> Scenario:
+    """Chapter-1 berth hull turn (qysim/chapter1.py): 3 m vis and provisional prop-suction current."""
+    from .chapter1 import hull_inspection_berth as build_site
+    return build_site()
+
+
+def sonar_search_echoes() -> Scenario:
+    """Chapter-1 sonar search with three echoes (qysim/chapter1.py); only the instrument is the goal."""
+    from .chapter1 import sonar_search_echoes as build_site
+    return build_site()
+
+
 LIBRARY = {
     "wind_set": wind_set,
     "wind_shadow": wind_shadow,
@@ -819,11 +860,13 @@ LIBRARY = {
 
     "tutorial_pool": tutorial_pool,
     "sonar_search": sonar_search,
+    "sonar_search_echoes": sonar_search_echoes,
     "open_water": open_water,
     "jacket_inspection": jacket_inspection,
     "monopile_current": monopile_current,
     "tether_untangle": tether_untangle,
     "hull_inspection": hull_inspection,
+    "hull_inspection_berth": hull_inspection_berth,
     "wreck_survey": wreck_survey,
     "korean_castle": korean_castle,
     "coral_reef": coral_reef,
@@ -834,6 +877,8 @@ LIBRARY = {
     "harbor_signoff": harbor_signoff,
     "hull_quarter": hull_quarter,
     "hull_sides": hull_sides,
+    "harbor_inspection_turbid": harbor_inspection_turbid,
+    "harbor_inspection_signoff": harbor_inspection_signoff,
     "aquaculture_pen": aquaculture_pen,
     "aquaculture_pen_slack": aquaculture_pen_slack,
     "aquaculture_pen_inside": aquaculture_pen_inside,

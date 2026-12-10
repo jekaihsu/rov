@@ -15,5 +15,10 @@
   "last": "完成其他必要项目后回收",
   "reportBad": "方位或深度与破洞不符，再报一次。",
   "reportOk": "破洞回报已记入：{clock} 点钟 · {depth} m",
-  "reportNeed": "请回报时钟方位与深度"
+  "reportNeed": "请回报时钟方位与深度",
+  "rated": "附着评级 FR {n}",
+  "angleDrift": "拍摄角度偏离参考",
+  "measureSoft": "软附着 {cm} cm",
+  "measureHard": "硬附着 {cm} cm",
+  "measurePlain": "{cm} cm"
 }

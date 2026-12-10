@@ -730,7 +730,7 @@
       "clientName": "北堤漁港管理處",
       "job": "marine_growth",
       "scenario": "harbor_inspection",
-      "launchScenario": "harbor_growth",
+      "launchScenario": "harbor_inspection_turbid",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -761,13 +761,13 @@
           "kind": "measure",
           "label": "A3 樁 · 水深 4 m",
           "point": [
-            33,
+            31,
             -10,
             4
           ],
           "standoff": [
-            0.7,
-            4.5
+            1.3,
+            5.1
           ],
           "hold_s": 2,
           "equipment": "laser_scaler",
@@ -778,13 +778,13 @@
           "kind": "measure",
           "label": "A3 樁 · 水深 12 m",
           "point": [
-            33,
+            31,
             -10,
             12
           ],
           "standoff": [
-            0.7,
-            4.5
+            1.3,
+            3.1
           ],
           "hold_s": 2,
           "equipment": "laser_scaler",
@@ -812,7 +812,7 @@
           ],
           "standoff": [
             0.7,
-            4.5
+            2.5
           ],
           "hold_s": 2,
           "equipment": "laser_scaler",
@@ -907,7 +907,7 @@
           ],
           "standoff": [
             0.7,
-            4.5
+            2.5
           ],
           "hold_s": 2,
           "equipment": "laser_scaler",
@@ -950,7 +950,7 @@
       "clientName": "海鷗航運船管部",
       "job": "fouling",
       "scenario": "hull_inspection",
-      "launchScenario": "hull_quarter",
+      "launchScenario": "hull_inspection_berth",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -1120,6 +1120,7 @@
       "clientName": "北堤疏濬工程隊",
       "job": "search",
       "scenario": "sonar_search",
+      "launchScenario": "sonar_search_echoes",
       "runtime": "deliverables",
       "vehicles": [
         "x1",
@@ -1437,7 +1438,7 @@
       "clientName": "北堤漁港管理處",
       "job": "gvi",
       "scenario": "harbor_inspection",
-      "launchScenario": "harbor_signoff",
+      "launchScenario": "harbor_inspection_signoff",
       "runtime": "deliverables",
       "vehicles": [
         "x1",

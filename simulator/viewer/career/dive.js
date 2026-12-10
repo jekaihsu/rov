@@ -4,6 +4,9 @@
 // card and the pause menu, and settles the dive into the career when the job is done, handed in early or, for a
 // story-chapter contract, when the chapter ends. The results screen then shows the career outcome. An exam
 // (?exam=1) checks the whole time that nothing beyond the real vehicle is on; if something is, the exam is void.
+// Chapter-1 tools (laser scaler, fouling rating, same-angle compare assist) are presentation-layer wiring around
+// the tracker. Directed Chapter-1 dives (story/chapter1.js) speak their own radio and may hold the results screen
+// for their report card: settle dispatches a cancelable 'career-report' event first.
 import { showTitleCard } from '../brand/chapter_card.js';
 import { chapterCardData } from '../brand/chapters.js';
 import { getFidelity } from '../fidelity.js';
@@ -15,7 +18,11 @@ import { installChapter2Radio } from './chapter2_radio.js';
 import { createTracker } from './deliverables.js';
 import { PHOTO_VERDICT_ITEM } from './fidelity_item.js';
 import { createHoleReport } from './hole_report.js';
+import { installFoulingRating } from './fouling_rating.js';
+import { installLaserScaler } from './laser_scaler.js';
+import { installPhotoCompareOverlay } from './photo_compare.js';
 import { createCareerRadio } from './radio.js';
+import { CHAPTER1_MISSIONS } from '../story/chapter1_model.js';
 import { contractById, contractView, itemLabel } from './rules.js';
 import { loadCareer, storeCareer } from './save.js';
 import { partialAccepted, payout, DELIVERABLE_KIND_LABELS } from './scoring.js';
@@ -107,6 +114,9 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
   let lastState = null;
   let doneIds = new Set();
   let chapterCardShown = false;
+  let laser = null;
+  let fouling = null;
+  let compareOverlay = null;
   const careerRadio = createCareerRadio();
   const node = element('div', 'career-checklist');
   const subhead = element('p', 'objective-subhead');
@@ -151,6 +161,33 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
       scenario: contract.scenario,
     }));
   }
+  // Directed Chapter-1 dives speak through their own crew (story/chapter1.js); the contract radio stays silent.
+  function playRadio(id) {
+    if (CHAPTER1_MISSIONS.includes(contract?.id)) return;
+    careerRadio.play(id);
+  }
+  // A directed dive may hold the results screen: the Chapter 1 report card cancels 'career-report', the Chapter 2
+  // wrap-up (story/chapter2.js) cancels 'rov-career-result'; either then calls show() later.
+  function presentResult(outcome, snapshot) {
+    let shown = false;
+    const show = function show() {
+      if (shown) return;
+      shown = true;
+      showResult?.(outcome);
+    };
+    const detail = { contract, outcome, snapshot, show };
+    const report = new CustomEvent('career-report', { cancelable: true, detail });
+    if (globalThis.document?.dispatchEvent?.(report) === false) return;
+    const result = new CustomEvent('rov-career-result', {
+      cancelable: true,
+      detail: {contract: contract.id, outcome, show},
+    });
+    if (globalThis.document?.dispatchEvent?.(result) !== false) show();
+  }
+  function applyLaserReading(result) {
+    if (!tracker || !result?.id) return;
+    tracker.setMeasureResult(result.id, result);
+  }
   function start() {
     tracker = createTracker(contract, {
       owned: save.owned,
@@ -158,6 +195,27 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
         return itemLabel(data, id);
       },
     });
+    laser?.dispose?.();
+    fouling?.close?.();
+    compareOverlay?.dispose?.();
+    laser = installLaserScaler({
+      getState() {
+        return lastState;
+      },
+      getWorld,
+      getCamMode,
+      owned: save.owned,
+      onGrowthPick(kind, reading) {
+        void kind;
+        applyLaserReading(reading);
+      },
+    });
+    fouling = installFoulingRating({
+      onRated(id, value) {
+        tracker?.rate(id, value);
+      },
+    });
+    compareOverlay = installPhotoCompareOverlay();
     settled = false;
     lastT = null;
     examVoid = false;
@@ -169,7 +227,7 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     cueRadio.dispose?.();
     cueRadio = installChapter2Radio(contract.radio?.cues || []);
     holeReport.hide();
-    if (contract.runtime !== 'chapter') careerRadio.play('start');
+    if (contract.runtime !== 'chapter') playRadio('start');
     openChapterCard();
   }
   function openDive(state) {
@@ -225,20 +283,41 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     for (const item of snapshot.items || []) {
       if (!item.done || doneIds.has(item.id)) continue;
       doneIds.add(item.id);
-      careerRadio.play(item.id);
+      playRadio(item.id);
     }
+  }
+  function syncTools(state, snapshot) {
+    const reading = laser?.reading?.();
+    if (reading?.growth) applyLaserReading(reading);
+    else if (reading?.id && Number.isFinite(reading.thickness_cm)) applyLaserReading(reading);
+    laser?.update(state, snapshot);
+    const pending = (snapshot.items || []).find(function waiting(item) {
+      return item.pendingRating && !item.done;
+    });
+    if (pending) fouling?.prompt(pending.id, pending.label);
+    const compareItem = (snapshot.items || []).find(function next(item) {
+      return item.kind === 'photo' && !item.done && !item.pendingRating;
+    });
+    const def = contract.deliverables?.find(function match(entry) {
+      return entry.id === compareItem?.id;
+    });
+    if (def?.compare) compareOverlay?.update(def, state);
+    else compareOverlay?.update(null, state);
   }
   function update(state) {
     lastState = state;
     if (!contract || settled || !state || !inScene(state)) return;
     if (!dive) openDive(state);
     const dt = countTime(state);
+    const before = tracker.snapshot();
+    syncTools(state, before);
     tracker.observe(state, dt);
     const snapshot = tracker.snapshot();
     cueRadio.observe(state, snapshot);
     persist();
     if (contract.runtime === 'chapter') return;
     announceProgress(snapshot);
+    syncTools(state, snapshot);
     if (snapshot.tetherBroken) settle(true);
     else if (snapshot.complete) settle(false);
   }
@@ -251,6 +330,12 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     const result = tracker.photo(lastState, { view: getCamMode(), visibility: visibility(lastState) });
     const verdict = fidelity.get(PHOTO_VERDICT_ITEM) === true;
     feedback = verdict ? result.message : STRINGS.photoSaved;
+    if (result?.pendingRating && result.accepted) {
+      const item = tracker.snapshot().items.find(function match(entry) {
+        return entry.id === result.accepted;
+      });
+      fouling?.prompt(result.accepted, item?.label || result.accepted);
+    }
     return result;
   }
   function settle(submitted, chapterOutcome = null) {
@@ -269,24 +354,12 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     }, { sceneKeys });
     save = result.save;
     storeCareer(save);
-    if (result.summary.exam.passed) careerRadio.play('licence');
-    else if (result.summary.pay.outcome === 'complete') careerRadio.play('done');
-    else if (result.summary.pay.outcome === 'partial') careerRadio.play('partial');
+    if (result.summary.exam.passed) playRadio('licence');
+    else if (result.summary.pay.outcome === 'complete') playRadio('done');
+    else if (result.summary.pay.outcome === 'partial') playRadio('partial');
     const outcome = careerOutcome(result.summary, snapshot, chapterOutcome, examValid);
-    if (!chapterOutcome) presentResult(outcome);
+    if (!chapterOutcome) presentResult(outcome, snapshot);
     return outcome;
-  }
-  // A directed story layer (story/chapter2.js) may cancel this event to play its own wrap-up first; it then
-  // calls detail.show() to open the results screen.
-  function presentResult(outcome) {
-    const show = function showNow() {
-      showResult?.(outcome);
-    };
-    const event = new CustomEvent('rov-career-result', {
-      cancelable: true,
-      detail: {contract: contract.id, outcome, show},
-    });
-    if (document.dispatchEvent(event)) show();
   }
   function chapterSnapshot(outcome) {
     const lost = Math.max(0, 100 - (Number(outcome.score) || 0));
@@ -302,6 +375,9 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     const parts = [];
     if (pay.outcome === 'aborted') parts.push(tracker.snapshot().tetherBroken ? STRINGS.broken : STRINGS.aborted);
     if (pay.outcome === 'partial') parts.push(STRINGS.partial);
+    const comments = contract.settleComments || {};
+    if (pay.outcome === 'complete' && comments[pay.medal]) parts.push(comments[pay.medal]);
+    else if (pay.outcome === 'aborted' && comments.abort) parts.push(comments.abort);
     if (summary.exam.taken && summary.exam.passed) {
       parts.push(STRINGS.examPassed.replace('{label}', summary.exam.granted));
     } else if (summary.exam.taken && summary.exam.reason) {
@@ -508,6 +584,13 @@ export function installCareerDive({ send, getWorld, getCamMode, showResult, read
     photoAt(state) {
       lastState = state;
       return photo();
+    },
+    confirm: confirmItem,
+    rate(id, value) {
+      return tracker?.rate(id, value);
+    },
+    setMeasureResult(id, result) {
+      return tracker?.setMeasureResult(id, result);
     },
     get exam() {
       return exam();

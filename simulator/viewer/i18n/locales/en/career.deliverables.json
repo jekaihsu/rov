@@ -15,5 +15,10 @@
   "last": "Recover after other required items",
   "reportBad": "Clock or depth does not match the hole; report again.",
   "reportOk": "Hole report logged: {clock} o’clock · {depth} m",
-  "reportNeed": "Report clock position and depth"
+  "reportNeed": "Report clock position and depth",
+  "rated": "Fouling rating FR {n}",
+  "angleDrift": "Shot angle drifted from the reference",
+  "measureSoft": "Soft fouling {cm} cm",
+  "measureHard": "Hard fouling {cm} cm",
+  "measurePlain": "{cm} cm"
 }
