@@ -10,6 +10,7 @@ import { MODES, siteFacts, supportsMode, vehicleSpecs } from './catalogue.js';
 import { briefingTimeLimit } from '../play/mission_text.js';
 import { lengthIn, lengthUnit } from '../prefs/display.js';
 import { introForLaunch } from './preferences.js';
+import { createWeatherPicker } from './weather_choice.js';
 import {
   createDetailSheet,
   createHero,
@@ -182,7 +183,7 @@ export function buildTitle(ctx) {
 }
 
 export function buildMain(ctx) {
-  const root = screen('main', STRINGS.title);
+  const root = screen('internal', STRINGS.title);
   root.classList.add('bp-screen');
   const list = element('nav', 'menu-list');
   const targets = {
@@ -221,7 +222,7 @@ export function buildMain(ctx) {
     if (key === 'teamTraining' && !internal) return;
     const button = element('button', 'menu-entry');
     button.type = 'button';
-    button.id = ids[key] || `entry-${key}`;
+    button.id = ids[key] || (['story', 'training', 'settings'].includes(key) ? 'internal-' : 'entry-') + key;
     button.dataset.entry = key;
     button.title = help;
     if (MINOR_ENTRIES.has(key)) button.classList.add('menu-entry-minor');
@@ -375,7 +376,7 @@ export function buildHangar(ctx) {
   next.addEventListener('click', function proceed() {
     ctx.afterHangar();
   });
-  hero.chips.replaceWith(picker, stickers);
+  hero.chips.replaceWith(picker, ...(ctx.steamEdition ? [] : [stickers]));
   hero.actions.append(next, detailButton('hangarDetails', sheet));
   root.append(hero.element);
   function render() {
@@ -445,6 +446,9 @@ export function buildSites(ctx) {
   let count;
   const { button: choose } = primaryButton('siteChoose', STRINGS.choose);
   hero.actions.append(choose);
+  // Free dive only: the player picks the weather on the site card (training and story never show it).
+  const weather = createWeatherPicker(ctx.choice);
+  hero.chips.after(weather.element);
   function showSite(card) {
     const scene = ctx.sceneFor(card.dataset.site);
     if (!scene) return;
@@ -462,6 +466,8 @@ export function buildSites(ctx) {
     const allowed = supportsMode(scene, ctx.choice.mission);
     const activities = freeDive ? [] : facts.activities.slice(0, MAX_CHIPS);
     hero.setChips(allowed ? activities : [[STRINGS.notForMode, 'warn']]);
+    weather.element.hidden = !freeDive;
+    weather.render();
     choose.disabled = !allowed;
     ctx.previewScene(scene.key);
   }

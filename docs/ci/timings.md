@@ -31,7 +31,7 @@ numba 使用本機預設磁碟快取，包含首次編譯與後續命中，未�
 - `--changed` 仍執行選測器本身的回歸測試。Node 在 viewer、desktop、tests、檢查工具／workflow 變更時執行。
 - 手動指定瀏覽器腳本名稱是本機診斷覆寫；不受 tier 過濾。其餘 15 支診斷／截圖／效能／歷史相容腳本
   保留原本 explicit-only 行為，全部另行量測如下；未偷偷刪除或放寬測試。
-- quick 每個測試 job 上限 5 分鐘（目標包括安裝與啟動）；full backend 20、browser 60 分鐘。
+- quick 每個測試 job 上限 5 分鐘（目標包括安裝與啟動）；full backend 35（2026-12-10 起；P0 物理基準加入後完整層約 20 分鐘）、browser 60 分鐘。
   各 job 與 workflow 均設定 concurrency/cancel-in-progress，避免舊工作繼續消耗額度。
 - Windows 維持僅 workflow_dispatch，沒有 macOS 工作。pip 與 numba 在 Python 依賴工作快取；
   numba key 隔離 OS、架構、Python 版本、依賴與後端來源，允許相同平台前綴還原，由 numba 檢查來源相容性。

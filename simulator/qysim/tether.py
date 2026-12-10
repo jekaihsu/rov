@@ -434,8 +434,11 @@ class Tether:
         if omega_body is not None:
             gland_vel = gland_vel + q_rot(rov_q, cross3(omega_body, self.gland_body))
         h = dt / p.substeps
-        self._reseat(gland)
+        reseated = self._reseat(gland)
         # Full local flow (ambient + turbulence + structure wakes) and its filtered rate of change.
+        # A room tick may have bundled the pre-seat nodes. A seat that moved them makes that block stale.
+        if reseated:
+            self.world.take_bundled_current(self.x)
         water = self.world.current_at_many(self.x, t_now)
         self._cur = water
         water_accel = self._flow_accel.update(water, dt)
@@ -485,21 +488,25 @@ class Tether:
         if span > self.l0[0]:
             self.l0[0] = min(span, self.l0[0] + max(self.p.max_length - self.length, 0.0))
 
-    def _reseat(self, gland: np.ndarray) -> None:
+    def _reseat(self, gland: np.ndarray) -> bool:
         """Teleport guard: if the gland is far from the cable end (scenario set-up, a vehicle placed
-        by a test or tool), move the cable with it instead of feeding the jump to the stiff cable."""
+        by a test or tool), move the cable with it instead of feeding the jump to the stiff cable.
+
+        Returns True when the nodes moved, so a flow sample taken just before this call is stale.
+        """
         if self.broken:
-            return
+            return False
         delta = gland - self.x[-1]
         if float(np.dot(delta, delta)) <= 0.05 ** 2:
-            return
+            return False
         if not self._stepped and not self._laid_out:
             # never simulated: lay the default bight to where the gland really is
             self.x = self._bight(self.spool, gland, self.length, len(self.l0))
             self.v[:] = 0.0
             self._reset_flow_nodes()
-            return
+            return True
         self.translate(delta)
+        return True
 
     def _reuse_contacts(self):
         """Keep last tick's contact planes while every point is still well inside its cache distance.

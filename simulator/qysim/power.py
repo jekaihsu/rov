@@ -68,6 +68,9 @@ class PowerSystem:
         self.thruster_w = 0.0
         self.lights_w = 0.0
         self.lights_on = True
+        # Loaded bus for the propeller map. None until a supply model sets it.
+        # voltage() stays the open-circuit estimate and is not a second thrust input.
+        self.bus_v = None
 
     @property
     def tether(self) -> bool:
@@ -121,6 +124,11 @@ class PowerSystem:
         return thr
 
     def voltage(self, sim) -> float | None:
+        """Open-circuit pack estimate. Not the propeller-map input.
+
+        The map reads ``bus_v`` after ``apply`` when a supply model has published
+        the loaded voltage. This estimate is only ``state.power.voltage_v``.
+        """
         if self.tether:
             return None
         low = self.values["voltage_empty"]

@@ -17,8 +17,8 @@ import math
 
 import numpy as np
 
-from ._cable_accel import (CLEAR_TRAVEL_M, REEL_DRIVE, REEL_INV_MASS, REEL_KINETIC, REEL_ROOM_IN, REEL_ROOM_OUT,
-                           REEL_SPEED, REEL_STATIC, REEL_TENSION, REEL_VISCOUS)
+from ._cable_accel import (BEND_MIN_STRETCH, CLEAR_TRAVEL_M, REEL_DRIVE, REEL_INV_MASS, REEL_KINETIC, REEL_ROOM_IN,
+                           REEL_ROOM_OUT, REEL_SPEED, REEL_STATIC, REEL_TENSION, REEL_VISCOUS)
 
 
 def _inv_mass_apply(ms, ma, t, w):
@@ -90,8 +90,9 @@ def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, b
     force += froude_krylov[:, None] * water_accel + ma[:, None] * (water_accel - acc_t)
     cosine = np.einsum("ij,ij->i", u[:-1], u[1:])[:, None]
     stiffness = ei / lw[1:-1, None]
-    left = stiffness * (u[1:] - cosine * u[:-1]) / np.maximum(length[:-1, None], 1e-9)
-    bend_right = stiffness * (u[:-1] - cosine * u[1:]) / np.maximum(length[1:, None], 1e-9)
+    lever = np.maximum(np.maximum(length, BEND_MIN_STRETCH * l0), 1e-9)[:, None]
+    left = stiffness * (u[1:] - cosine * u[:-1]) / lever[:-1]
+    bend_right = stiffness * (u[:-1] - cosine * u[1:]) / lever[1:]
     force[:-2] -= left
     force[1:-1] += left - bend_right
     force[2:] += bend_right

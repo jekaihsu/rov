@@ -1,0 +1,9 @@
+{
+  "label": "天候",
+  "sunny": "晴れの朝",
+  "overcast": "曇り",
+  "dusk": "夕暮れ",
+  "night": "夜",
+  "rough": "高波",
+  "rain": "雨"
+}
