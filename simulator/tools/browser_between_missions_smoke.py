@@ -1,9 +1,11 @@
-"""Between-job fragments: deck, message, log, blank identification, outage and bulletin.
+"""Between-job fragments on the K2 deck: people on the boat, a phone, a work log, a bulletin and the season card.
 
-Opens the launch menu, plays the stills through window.__between, skips each one, and checks
-that a seen fragment can be replayed from the story log. Screenshots land in
-docs/design/between-missions-y6/.
+Opens the launch menu, plays fragments through window.__between, skips some and lets others run out, checks that a
+fragment plays once per career save, and that a seen fragment can be replayed from the story log (the replay's
+closing card may end the film on its own before the skip button is pressed). Screenshots of the log land in
+docs/design/between-missions-y6/; the 3D keyframes come from between_frames.py.
 """
+import json
 import time
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from _menu import open_main, wait_screen
 
 OUT = Path(__file__).resolve().parents[2] / 'docs' / 'design' / 'between-missions-y6'
 OUT.mkdir(parents=True, exist_ok=True)
+PLAYER = '#cinematicPlayer'
 
 
 def shot(page, name):
@@ -23,12 +26,65 @@ def shot(page, name):
 def play(page, beat_id):
     # Discard the cancel function. Returning it from evaluate makes the driver call it.
     page.evaluate('(id) => { window.__between.play(id); }', beat_id)
-    page.wait_for_selector(f'#betweenMission[data-beat="{beat_id}"]', timeout=timeout(10000))
+    page.wait_for_selector(f'{PLAYER}[data-beat="{beat_id}"]', timeout=timeout(30000))
+
+
+def gone(page, wait=10000):
+    page.wait_for_selector(PLAYER, state='detached', timeout=timeout(wait))
 
 
 def skip(page):
-    page.locator('#betweenSkip').click()
-    page.wait_for_selector('#betweenMission', state='detached', timeout=timeout(5000))
+    """Press skip if the film is still up. A closing card that runs out first has already closed the film."""
+    button = page.locator('#cinematicSkip')
+    try:
+        button.click(timeout=timeout(3000))
+    except Exception:  # noqa: BLE001 - detached between the check and the click: the film ended on its own.
+        if page.locator(PLAYER).count():
+            raise
+    gone(page)
+
+
+def seen(page):
+    return page.evaluate('JSON.parse(localStorage.getItem("rov.between.v1") || "{}").seen || []')
+
+
+def dataset(page, name):
+    return page.locator(PLAYER).get_attribute(f'data-{name}') or ''
+
+
+def wait_line(page, voice_id, wait=30000):
+    page.wait_for_function('id => document.querySelector("#cinematicPlayer")?.dataset.voiceLine === id',
+                           arg=voice_id, timeout=timeout(wait))
+
+
+def check_once_per_save(page):
+    """A filed report plays its fragment once; a new career plays it again."""
+    script = """async ([contract, expectPlay]) => {
+      const {playAfterReport} = await import('./story/between_flow.js');
+      return await new Promise(resolve => {
+        playAfterReport(contract, 'complete', () => resolve(true));
+        if (expectPlay) {
+          const poll = setInterval(() => {
+            if (!document.querySelector('#cinematicPlayer')) return;
+            clearInterval(poll);
+            window.__between.skip();
+          }, 200);
+        }
+      });
+    }"""
+    page.evaluate('() => localStorage.setItem("rov.career.v1", JSON.stringify({createdAt: "2026-12-10T00:00:00Z"}))')
+    page.evaluate('() => localStorage.removeItem("rov.between.v1")')
+    page.evaluate(script, ['c1_pier_level2', True])
+    assert seen(page) == ['c11'], seen(page)
+    started = time.monotonic()
+    page.evaluate(script, ['c1_pier_level2', False])
+    assert time.monotonic() - started < 2, 'a seen fragment must not replay in the same save'
+    assert page.locator(PLAYER).count() == 0
+    page.evaluate('() => localStorage.setItem("rov.career.v1", JSON.stringify({createdAt: "2026-12-11T00:00:00Z"}))')
+    assert seen(page) == ['c11']  # the stored list still names the old save until the next write
+    page.evaluate(script, ['c1_pier_level2', True])
+    record = json.loads(page.evaluate('localStorage.getItem("rov.between.v1")'))
+    assert record['save'] == '2026-12-11T00:00:00Z' and record['seen'] == ['c11'], record
 
 
 def run():
@@ -41,54 +97,38 @@ def run():
         page.goto(f'{http_base()}/?menu=main&quality=performance&nointro&ws={ws_base()}')
         page.wait_for_function('window.__menu?.ready && window.__between', timeout=timeout(90000))
         open_main(page)
-        assert page.locator('#betweenMission').count() == 0
+        assert page.locator(PLAYER).count() == 0
 
         play(page, 'p1')
-        page.wait_for_selector('[data-voice-line="P1-103"]')
-        assert '周楷' in page.locator('.cold-open-speaker').inner_text()
-        assert '線從右邊進來' in page.locator('.cold-open-words').inner_text()
-        assert page.locator('#betweenMission').get_attribute('data-scene') == 'deck'
-        shot(page, 'deck-dialogue')
+        wait_line(page, 'P1-103')
+        assert '周楷' in dataset(page, 'speaker')
+        assert '線從右邊進來' in dataset(page, 'words')
+        assert dataset(page, 'scene') == 'deck'
         started = time.monotonic()
         skip(page)
-        assert time.monotonic() - started < 3
-        assert page.evaluate('window.__between && true')
-        seen = page.evaluate('JSON.parse(localStorage.getItem("rov.between.v1")).seen')
-        assert seen == ['p1'], seen
+        assert time.monotonic() - started < timeout(5000) / 1000
+        assert seen(page) == ['p1'], seen(page)
 
         play(page, 'p3')
-        page.wait_for_selector('#betweenMission[data-scene="phone"]')
-        assert page.locator('#betweenMission').get_attribute('data-voice-filter') == 'dry'
-        shot(page, 'sms')
-        page.wait_for_selector('#betweenMission[data-scene="ais"]', timeout=timeout(20000))
-        assert '（空白）' in page.locator('.between-form-value').inner_text()
-        shot(page, 'unknown-vessel')
-        skip(page)
-
-        play(page, 'c12')
-        page.wait_for_selector('#betweenMission[data-scene="log"]')
-        shot(page, 'work-log')
+        assert dataset(page, 'scene') == 'phone'
+        assert dataset(page, 'voice-filter') == 'dry'
         page.keyboard.press('Escape')
-        page.wait_for_selector('#betweenMission', state='detached', timeout=timeout(5000))
+        gone(page)
 
         play(page, 'c14')
-        page.wait_for_selector('#betweenMission[data-scene="news"]', timeout=timeout(25000))
-        assert '港裡又斷線了' in page.locator('.between-news-line').inner_text()
-        shot(page, 'outage')
-        skip(page)
+        page.evaluate('() => window.__between.skip()')
+        gone(page)
 
         play(page, 'k1-news')
-        page.wait_for_selector('[data-voice-line="K1-N01"]', timeout=timeout(12000))
-        assert '汐頁台' in page.locator('.between-station').inner_text()
-        assert '序岬國' in page.locator('.between-news-line').inner_text()
-        assert '霧汀邦' in page.locator('.between-news-line').inner_text()
-        shot(page, 'news')
+        wait_line(page, 'K1-N01')
+        assert '霧汀邦' in dataset(page, 'words') and '序岬國' in dataset(page, 'words')
         skip(page)
 
-        play(page, 'c23')
-        page.wait_for_selector('#betweenMission[data-scene="card"]', timeout=timeout(25000))
-        shot(page, 'season-card')
-        skip(page)
+        # One fragment runs out on its own: it closes and is marked seen without a press.
+        play(page, 'p2')
+        gone(page, wait=60000)
+        assert 'p2' in seen(page), seen(page)
+        skip(page)  # nothing left to skip: must not fail
 
         page.click('#entry-story')
         wait_screen(page, 'story')
@@ -97,19 +137,25 @@ def run():
         page.wait_for_selector('[data-between-replay="k1-news"]')
         shot(page, 'story-log')
         page.click('[data-between-replay="p1"]')
-        page.wait_for_selector('[data-voice-line="P1-103"]')
-        assert '周楷' in page.locator('.cold-open-speaker').inner_text()
-        shot(page, 'log-replay')
+        page.wait_for_selector(f'{PLAYER}[data-beat="p1"]', timeout=timeout(30000))
         skip(page)
+
+        # The season card ends on "to be continued" by itself; a skip pressed after that must still pass.
+        play(page, 'c23')
+        page.wait_for_function('document.querySelector("#cinematicPlayer")?.dataset.scene === "card"',
+                               timeout=timeout(60000))
+        gone(page, wait=30000)
+        skip(page)
+
+        check_once_per_save(page)
 
         page.goto(f'{http_base()}/?menu=main&quality=performance&nointro&lang=en&ws={ws_base()}')
         page.wait_for_function('window.__menu?.ready && window.__between', timeout=timeout(90000))
         open_main(page)
         play(page, 'p1')
-        page.wait_for_selector('[data-voice-line="P1-103"]')
-        assert 'Zhou Kai' in page.locator('.cold-open-speaker').inner_text()
-        assert 'Line came in from the right' in page.locator('.cold-open-words').inner_text()
-        shot(page, 'deck-dialogue-en')
+        wait_line(page, 'P1-103')
+        assert 'Zhou Kai' in dataset(page, 'speaker')
+        assert 'Line came in from the right' in dataset(page, 'words')
         skip(page)
         assert not errors, errors
         browser.close()

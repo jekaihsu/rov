@@ -1,7 +1,8 @@
 // Between-job fragments (docs/story/between-missions.md): which beat follows which work order,
-// how long it runs, and the four-language copy. Pure data. The deck, phone and log are drawn
-// by between_player.js. The cable-crisis stills follow the unmerged K1 storyboard placements
-// that already have a job on this branch; the chapter-five bulletin stays gated until that job exists.
+// how long it runs, which deck camera each shot uses, and the four-language copy. Pure data. between_board.js
+// turns a beat into a K2 storyboard (3D work-boat deck with the Y7 crew); between_player.js plays it.
+// The cable-crisis beats follow the K1 storyboard placements that already have a job; the chapter-five
+// bulletin stays gated until that job exists. Seen fragments are kept per career save (saveStamp).
 import { localize } from '../i18n/core.js';
 
 const STRINGS = localize('story.between_model', {
@@ -89,9 +90,9 @@ export const BEATS = [
     before: 'p2_open_water',
     titleKey: 'titleP1',
     shots: [
-      shot(4, 'deck', { overlay: 'photo', noteKey: 'notePhoto' }),
+      shot(4, 'deck', { camera: 'wide', noteKey: 'notePhoto' }),
       shot(8, 'deck', {
-        speakerKey: 'speakerZhou', lineKey: 'lineP1103', voiceId: 'P1-103', noteKey: 'notePhoto',
+        camera: 'mid', speakerKey: 'speakerZhou', lineKey: 'lineP1103', voiceId: 'P1-103', noteKey: 'notePhoto',
       }),
     ],
   },
@@ -102,7 +103,7 @@ export const BEATS = [
     titleKey: 'titleP2',
     shots: [
       shot(12, 'deck', {
-        speakerKey: 'speakerFang', lineKey: 'lineP2103', voiceId: 'P2-103', noteKey: 'noteMug',
+        camera: 'mid', speakerKey: 'speakerFang', lineKey: 'lineP2103', voiceId: 'P2-103', noteKey: 'noteMug',
       }),
     ],
   },
@@ -114,15 +115,15 @@ export const BEATS = [
     anomaly: 'vessel',
     shots: [
       shot(8, 'phone', {
-        filter: 'dry', speakerKey: 'speakerYeh', lineKey: 'lineP3103', voiceId: 'P3-103',
-        noteKey: 'noteFold',
+        camera: 'phone', filter: 'dry', speakerKey: 'speakerYeh', lineKey: 'lineP3103', voiceId: 'P3-103',
+        noteKey: 'noteFold', clock: '07:12',
       }),
       shot(7, 'phone', {
-        filter: 'dry', speakerKey: 'speakerWeng', lineKey: 'lineP3106', voiceId: 'P3-106',
-        noteKey: 'noteForward',
+        camera: 'phone', filter: 'dry', speakerKey: 'speakerWeng', lineKey: 'lineP3106', voiceId: 'P3-106',
+        noteKey: 'noteForward', clock: '07:15',
       }),
       shot(9, 'ais', {
-        speakerKey: 'speakerFang', lineKey: 'lineK1P01', voiceId: 'K1-P01', noteKey: 'noteAis',
+        camera: 'vessel', speakerKey: 'speakerFang', lineKey: 'lineK1P01', voiceId: 'K1-P01', noteKey: 'noteAis',
       }),
     ],
   },
@@ -133,7 +134,7 @@ export const BEATS = [
     titleKey: 'titleC11',
     shots: [
       shot(12, 'deck', {
-        speakerKey: 'speakerMa', lineKey: 'lineC11103', voiceId: 'C11-103', noteKey: 'noteScale',
+        camera: 'mid', speakerKey: 'speakerMa', lineKey: 'lineC11103', voiceId: 'C11-103', noteKey: 'noteScale',
       }),
     ],
   },
@@ -144,7 +145,7 @@ export const BEATS = [
     titleKey: 'titleC12',
     shots: [
       shot(14, 'log', {
-        speakerKey: 'speakerFang', lineKey: 'lineC12103', voiceId: 'C12-103', noteKey: 'noteLoto',
+        camera: 'mid', speakerKey: 'speakerFang', lineKey: 'lineC12103', voiceId: 'C12-103', noteKey: 'noteLoto',
       }),
     ],
   },
@@ -155,8 +156,8 @@ export const BEATS = [
     titleKey: 'titleC13',
     shots: [
       shot(12, 'phone', {
-        filter: 'dry', speakerKey: 'speakerYeh', lineKey: 'lineC13103', voiceId: 'C13-103',
-        noteKey: 'notePlot',
+        camera: 'mid', filter: 'dry', speakerKey: 'speakerYeh', lineKey: 'lineC13103', voiceId: 'C13-103',
+        noteKey: 'notePlot', clock: '05:48',
       }),
     ],
   },
@@ -168,14 +169,14 @@ export const BEATS = [
     anomaly: 'outage',
     shots: [
       shot(8, 'log', {
-        speakerKey: 'speakerFang', lineKey: 'lineC14103', voiceId: 'C14-103', noteKey: 'noteTide',
+        camera: 'mid', speakerKey: 'speakerFang', lineKey: 'lineC14103', voiceId: 'C14-103', noteKey: 'noteTide',
       }),
       shot(8, 'phone', {
-        filter: 'dry', speakerKey: 'speakerWeng', lineKey: 'lineC14106', voiceId: 'C14-106',
-        noteKey: 'noteTide',
+        camera: 'mid', filter: 'dry', speakerKey: 'speakerWeng', lineKey: 'lineC14106', voiceId: 'C14-106',
+        noteKey: 'noteTide', clock: '16:20',
       }),
       shot(10, 'news', {
-        filter: 'broadcast', speakerKey: 'speakerYeh', lineKey: 'lineK1H01', voiceId: 'K1-H01',
+        camera: 'wide', filter: 'broadcast', speakerKey: 'speakerYeh', lineKey: 'lineK1H01', voiceId: 'K1-H01',
         noteKey: 'noteOutage',
       }),
     ],
@@ -187,11 +188,11 @@ export const BEATS = [
     titleKey: 'titleC21',
     shots: [
       shot(10, 'deck', {
-        speakerKey: 'speakerWeng', lineKey: 'lineC21103', voiceId: 'C21-103', noteKey: 'noteCorner',
+        camera: 'mid', speakerKey: 'speakerWeng', lineKey: 'lineC21103', voiceId: 'C21-103', noteKey: 'noteCorner',
       }),
       shot(10, 'phone', {
-        filter: 'dry', speakerKey: 'speakerYeh', lineKey: 'lineC21106', voiceId: 'C21-106',
-        noteKey: 'noteCorner',
+        camera: 'phone', filter: 'dry', speakerKey: 'speakerYeh', lineKey: 'lineC21106', voiceId: 'C21-106',
+        noteKey: 'noteCorner', clock: '11:05',
       }),
     ],
   },
@@ -202,7 +203,7 @@ export const BEATS = [
     titleKey: 'titleC22',
     shots: [
       shot(12, 'deck', {
-        speakerKey: 'speakerZhou', lineKey: 'lineC22103', voiceId: 'C22-103', noteKey: 'noteHole',
+        camera: 'mid', speakerKey: 'speakerZhou', lineKey: 'lineC22103', voiceId: 'C22-103', noteKey: 'noteHole',
       }),
     ],
   },
@@ -214,15 +215,15 @@ export const BEATS = [
     anomaly: 'anchor',
     shots: [
       shot(8, 'deck', {
-        speakerKey: 'speakerMa', lineKey: 'lineC23103', voiceId: 'C23-103', noteKey: 'noteRoster',
+        camera: 'mid', speakerKey: 'speakerMa', lineKey: 'lineC23103', voiceId: 'C23-103', noteKey: 'noteRoster',
       }),
       shot(8, 'deck', {
-        speakerKey: 'speakerWeng', lineKey: 'lineK1A01', voiceId: 'K1-A01', noteKey: 'noteAnchor',
+        camera: 'mid', speakerKey: 'speakerWeng', lineKey: 'lineK1A01', voiceId: 'K1-A01', noteKey: 'noteAnchor',
       }),
       shot(8, 'card', {
-        filter: 'dry', speakerKey: 'speakerCard', lineKey: 'lineC23104', noteKey: 'noteRoster',
+        camera: 'wide', filter: 'dry', speakerKey: 'speakerCard', lineKey: 'lineC23104', noteKey: 'noteRoster',
       }),
-      shot(4, 'card', { filter: 'dry', lineKey: 'toBeContinued', noteKey: 'noteMap' }),
+      shot(4, 'card', { camera: 'wide', filter: 'dry', lineKey: 'toBeContinued', noteKey: 'noteMap' }),
     ],
   },
   {
@@ -232,9 +233,9 @@ export const BEATS = [
     titleKey: 'titleNews',
     anomaly: 'news',
     shots: [
-      shot(6, 'news', { filter: 'broadcast', noteKey: 'noteMap' }),
+      shot(6, 'news', { camera: 'wide', filter: 'broadcast', noteKey: 'noteMap' }),
       shot(10, 'news', {
-        filter: 'broadcast', speakerKey: 'speakerBulletin', lineKey: 'lineK1N01', voiceId: 'K1-N01',
+        camera: 'wide', filter: 'broadcast', speakerKey: 'speakerBulletin', lineKey: 'lineK1N01', voiceId: 'K1-N01',
         noteKey: 'noteMap',
       }),
     ],
@@ -283,15 +284,31 @@ export function inRange(beat) {
   return seconds >= MIN_SECONDS && seconds <= MAX_SECONDS;
 }
 
+// The career save a seen-list belongs to: its creation stamp. A new, reset or imported career has another stamp,
+// so its fragments play again once; within one save each plays once.
+export const CAREER_RECORD = 'rov.career.v1';
+
+export function saveStamp(storage = browserStorage()) {
+  try {
+    const career = JSON.parse(storage?.getItem(CAREER_RECORD) || '');
+    return typeof career?.createdAt === 'string' ? career.createdAt : '';
+  } catch {
+    return '';
+  }
+}
+
 function readStore(storage) {
+  const save = saveStamp(storage);
   try {
     const parsed = JSON.parse(storage.getItem(BETWEEN_KEY) || '');
-    const seen = Array.isArray(parsed?.seen) ? parsed.seen.filter(function text(id) {
+    const owner = typeof parsed?.save === 'string' ? parsed.save : '';
+    const list = Array.isArray(parsed?.seen) && owner === save ? parsed.seen : [];
+    const seen = list.filter(function text(id) {
       return typeof id === 'string' && beatById(id);
-    }) : [];
-    return { version: 1, seen };
+    });
+    return { version: 2, save, seen };
   } catch {
-    return { version: 1, seen: [] };
+    return { version: 2, save, seen: [] };
   }
 }
 
@@ -318,7 +335,11 @@ export function markSeen(id, storage = browserStorage()) {
   if (!storage || !beatById(id)) return [];
   const record = readStore(storage);
   if (!record.seen.includes(id)) record.seen.push(id);
-  storage.setItem(BETWEEN_KEY, JSON.stringify({ version: 1, seen: record.seen }));
+  try {
+    storage.setItem(BETWEEN_KEY, JSON.stringify(record));
+  } catch {
+    // Storage full or refused: the fragment may play again next time.
+  }
   return record.seen;
 }
 
