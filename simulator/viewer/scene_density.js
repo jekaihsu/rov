@@ -138,11 +138,23 @@ function drawBuoy(set, obstacles, consumed) {
   geometry.translate(top.x, 0, top.z);
   buoyColours(geometry, buoy.name);
   consumed.add(buoy.name);
-  const mesh = set.add(geometry, 'steel', [buoy.name], 'solid', [buoy]);
-  if (!mesh) return;
-  mesh.material.dispose();
-  mesh.material = new THREE.MeshStandardMaterial({vertexColors: true, roughness: .8, metalness: .05});
-  mesh.material.userData.structureKind = 'markerBuoy';
+  const material = new THREE.MeshStandardMaterial({vertexColors: true, roughness: .8, metalness: .05});
+  material.userData.structureKind = 'markerBuoy';
+  addPlainMesh(set, geometry, material, buoy);
+}
+
+// Add a mesh with its own plain material the way StructureSet.addMesh does. Going through set.add would first
+// build a scanned structure material whose texture requests start at once, even if it is replaced: in the
+// open-water room every page passes through before a launch scene, those early scan loads changed when the
+// next scene's textures arrived (the cold open's topside maps).
+function addPlainMesh(set, geometry, material, ob) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.userData.paintable = true;
+  mesh.userData.colliders = [ob.name];
+  mesh.userData.role = 'solid';
+  set.group.add(mesh);
+  if (!set.entries.has(ob.name)) set.entries.set(ob.name, {mesh, ob});
+  return mesh;
 }
 
 // The buoy's synthetic rope riser: a dark, fouled line. The default hawser look (light rubber) reads as a
@@ -164,13 +176,25 @@ function ropeRiser(set, obstacles, consumed) {
     const rotation = new THREE.Quaternion().setFromUnitVectors(UP, end.clone().sub(start).normalize());
     geometry.applyQuaternion(rotation);
     geometry.translate((start.x + end.x) / 2, (start.y + end.y) / 2, (start.z + end.z) / 2);
-    const mesh = set.add(geometry, 'steel', [ob.name], 'solid', [ob]);
-    if (mesh) {
-      mesh.material.dispose();
-      mesh.material = ropeMaterial();
-    }
+    addPlainMesh(set, geometry, ropeMaterial(), ob);
     consumed.add(ob.name);
   }
+}
+
+// The mooring's concrete sinker, 23 m below the launch and far outside the visibility: a plain box, so the room
+// loads no scanned concrete for it.
+function plainSinker(set, obstacles, consumed) {
+  const sinker = obstacles.find((o) => o.name === 'Site mooring sinker');
+  if (!sinker) return;
+  const [hx, hy, hz] = sinker.half;
+  const centre = toThree(sinker.center);
+  const geometry = new THREE.BoxGeometry(2 * hy - .01, 2 * hz - .01, 2 * hx - .01);
+  geometry.rotateY(-THREE.MathUtils.degToRad(sinker.yaw_deg));
+  geometry.translate(centre.x, centre.y, centre.z);
+  const material = new THREE.MeshStandardMaterial({color: 0x6c695f, roughness: .95, metalness: 0});
+  material.userData.structureKind = 'mooringSinker';
+  addPlainMesh(set, geometry, material, sinker);
+  consumed.add(sinker.name);
 }
 
 /** Dress the T1 scenes; every other scenario is left untouched. */
@@ -180,5 +204,6 @@ export function sceneDensity(set, obstacles, consumed) {
   else if (key === 'open_water') {
     drawBuoy(set, obstacles, consumed);
     ropeRiser(set, obstacles, consumed);
+    plainSinker(set, obstacles, consumed);
   }
 }
