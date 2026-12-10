@@ -33,6 +33,9 @@ SHOTS = {
     # hole-0 opens at north 6.08 m: the ray would pass through it, so these two eyes are placed directly
     'aquaculture_pen-tear-3m': ('aquaculture_pen', (3.08, 1.17, 7.0), 0, 0, None),
     'aquaculture_pen-tear-2m': ('aquaculture_pen', (4.08, 1.17, 7.0), 0, 0, None),
+    # Oblique on hole-0's upper lip (depth 6 m, panel centre 6.08 E 1.17): 2.5 m away, 45 degrees off the panel
+    # normal and a little below it, so the rolled lip and the broken mesh ends show instead of the open hole.
+    'aquaculture_pen-tear-oblique-2m': ('aquaculture_pen', (4.3, -0.6, 6.9), 45, 20, None),
     'aquaculture_pen-bottom-3m': ('aquaculture_pen', (24.0, 6.0, 12.0), 0, -60, 3.0),
 }
 

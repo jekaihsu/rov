@@ -162,7 +162,7 @@ const PRESETS = {
   rubber: {color: 0xffffff, roughness: .85, metalness: 0, coat: 0x1d1e1f, cover: [.35, .25, .15], splash: 0,
     map: 'rubber'},
   // hull: growth, peel and weld relief come from hull_surface.js; the generic depth-band tint stays light
-  hull: {color: 0x7b2f25, roughness: .7, metalness: .15, coat: 0x23272c, cover: [.16, .1, .06], splash: .15,
+  hull: {color: 0x7b2f25, roughness: .9, metalness: .04, coat: 0x23272c, cover: [.16, .1, .06], splash: .15,
     scan: 'coating', rustAt: .72, boot: 0x1b1c1e},
   intakeShadow: {color: 0x121814, roughness: 1, metalness: 0, coat: 0x121814, cover: [0, 0, 0], splash: 0},
   draftPaint: {color: 0xd7d5bb, roughness: .84, metalness: 0, coat: 0xd7d5bb, cover: [.1, .08, .05], splash: 0},
