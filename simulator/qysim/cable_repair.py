@@ -1,10 +1,14 @@
-"""Fictional shore approach after a cable break. Geometry uses local NED metres."""
+"""Fictional shore approach after a cable break. Geometry uses local NED metres.
+
+Presentation weather follows chapter four's location cards (viewer/story/cable_copy.js): a grey September
+repair watch for the break, a low clear sun over the inner bay for the perimeter survey. Assumptions, not data."""
 import math
 
 import numpy as np
 
 from .ecology import SeabedTerrain
 from .site_dressing import ship_hull
+from .weather import story_weather
 from .world import Box, Cylinder, CurrentProfile, SnagFeature
 
 
@@ -80,7 +84,10 @@ def repair_site():
                     seabed_depth=14, biome="cable_repair", seabed_type="sand", water_type="shelf",
                     visibility_m=6, bnl_height_m=1.6, bnl_mg_l=1.8, obstacles=items,
                     current=CurrentProfile(.34, 85, .52, 85, .58, 85, .08),
-                    start_pos=bed.point(-3.4, -1.2, .75), start_heading_deg=18,
+                    # Above the drag furrow, which leads the eye to the break; level with the turbid layer's top
+                    # and nose down, so both cut ends sit in the lower half. Depth hold keeps this framing.
+                    start_pos=bed.point(-3.1, -.9, 1.35), start_heading_deg=15, start_pitch_deg=-16,
+                    start_depth_hold=True, weather=story_weather("day", .75, 2),
                     spool_pos=(-4, 2, 0), tether_length=28, objectives=[
                         Objective("survey_photo", "拍攝岸側斷面", bed.point(-1., -.72, .72), target="shore_end"),
                         Objective("survey_photo", "拍攝海側斷面", bed.point(-1., .72, .72), target="sea_end"),
@@ -94,8 +101,13 @@ def perimeter_site():
     site.key = "cable_perimeter"
     site.name = "海纜外圍複查"
     site.brief = "以岩面為基準，從外側記錄灰殼的位置。"
-    site.start_pos = bed.point(-.65, 2.55, .76)
-    site.start_heading_deg = 0
+    # Clear of the bed (no near-seabed warning), the housing and the reference rock ahead in the lower half.
+    # No spawn hold: the neutral drift across the station is part of the survey.
+    site.start_pos = bed.point(-.75, 2.5, 1.05)
+    site.start_heading_deg = 4
+    site.start_depth_hold = False
+    site.start_pitch_deg = 0
+    site.weather = story_weather("morning", .25, 1)
     site.objectives = [Objective("survey_photo", "記錄地貌與灰殼", site.start_pos, target="housing")]
     return site
 

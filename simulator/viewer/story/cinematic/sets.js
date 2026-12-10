@@ -206,8 +206,10 @@ const ON_SEABED = new Set(['seabedCable', 'scar']);
 export async function buildSet(spec, {worlds, detail = 'medium', assets = {}, lod = 1}) {
   const root = new THREE.Group();
   root.name = 'film-set';
-  const world = worlds[spec.world];
-  if (!world) throw new Error('Unknown film world: ' + spec.world);
+  const site = worlds[spec.world];
+  if (!site) throw new Error('Unknown film world: ' + spec.world);
+  // A set may light its site with its own weather (simulator/PROTOCOL.md 情境天候), e.g. the same bay at night.
+  const world = spec.weather ? {...site, scenario: {...site.scenario, weather: spec.weather}} : site;
   const env = new Environment(root, world, {detail});
   const structures = buildStructures(world, {detail});
   root.add(structures.group);

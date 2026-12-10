@@ -2,7 +2,8 @@
 
 Weather only changes what the viewer draws: sky, sea surface, natural light under water. Current, tether and
 vehicle physics stay with the scenario's own parameters. Only story scenarios carry weather in their own
-data (harbor_shallows.py, chapter1.py, chapter2 variants in scenarios.py, wind_watch.py, cold_open.py);
+data (harbor_shallows.py, chapter1.py, chapter2 variants in scenarios.py, wind_watch.py, cold_open.py,
+cable_repair.py);
 training and free dive use the viewer's default clear morning unless the free-dive card sends a choice with
 the optional ``weather`` member of the ``scenario`` command (``parse_weather``).
 

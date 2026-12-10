@@ -95,3 +95,7 @@ body.cold-open-cinematic #vp > .flight, body.cold-open-cinematic #xhair { visibi
   text-align: start;
 }
 .cable-evidence-log p { border-bottom: 1px solid #89918a; padding-bottom: .35em; margin: .45em 0; }
+
+/* The scenario's scorer can finish before a directed chapter's last beats; its score belongs to the chapter's
+   settlement, so the in-flight win banner stays off while a directed watch runs. */
+body.cold-open .banner.win { display: none !important; }

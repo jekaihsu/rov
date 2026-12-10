@@ -26,6 +26,7 @@ import {structureMaterial} from './structure_materials.js';
 import {automaticSceneDetail} from './render_quality.js';
 import {siteRockColor} from './seabed.js';
 import {upgradeArmourRocks} from './scan_materials.js';
+import {dressCableSite} from './cable_site.js';
 
 export const SCENE_TOLERANCE = 0.1;           // m a visual surface may stand proud of its collision shape
 // fittings drawn as one merged mesh per material (labels keep per-obstacle anchors; a snag lights the group)
@@ -235,6 +236,7 @@ class StructureSet {
   }
 
   dispose() {
+    this.cableSite?.dispose();
     this.group.dispatchEvent({type: 'dispose'});
     this.group.removeFromParent();
     this.group.traverse((o) => {
@@ -905,6 +907,11 @@ function snagItem(set, ob) {
 
 function buildOne(set, ob, consumed) {
   if (consumed.has(ob.name)) return;
+  const dressed = set.cableSite?.meshFor(ob);
+  if (dressed) {
+    set.anchor(ob, dressed);
+    return;
+  }
   const world = set.world;
   if (ob.kind?.startsWith('pen_')) {
     buildPenPart(set, ob);
@@ -990,6 +997,8 @@ export function buildStructures(world, {detail = 'medium', makeMaterial, harborL
     return material;
   };
   const set = new StructureSet(world, detail, paint);
+  set.cableSite = dressCableSite(world, {detail});
+  if (set.cableSite) set.group.add(set.cableSite.group);
   set.harborLoader = harborLoader;
   if (harborLoader) set.pendingHarbor = [];
   const consumed = new Set();

@@ -1109,7 +1109,7 @@ plays while the beat lasts (the prologue's `ais` long shot). Viewers that do not
 
 缺省沿用場址天空、水下照明、原有水面與無雨設定。流場與纜力仍由主機的情境物理參數決定。
 
-只有劇情情境在自己的資料裡帶天候（`qysim/weather.py` 列出來源）；訓練與自由潛水的情境不帶，畫面用預設的晴天上午。
+只有劇情情境在自己的資料裡帶天候（`qysim/weather.py` 列出來源，含第四章兩個海纜場景）；訓練與自由潛水的情境不帶，畫面用預設的晴天上午。
 `scenario` 指令可附選填的 `weather` 物件（成員同上，未知成員或超出範圍一律 `invalid_command`，且不載入情境），
 自由潛水的地點卡用它送出玩家選的天氣：
 `{"type":"scenario","key":"jacket_inspection","seed":42,"weather":{"time_of_day":"dusk","cloud_cover":0.3}}`。

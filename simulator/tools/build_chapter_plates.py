@@ -31,6 +31,9 @@ PLATES = {
     'open_water': ('scenes/plates/open_water.jpg', 0.5),
     'monopile_current': ('scenes/plates/monopile_current.jpg', 0.5),
     'incident_silt': ('silt/after_third_person.jpg', 0.5),
+    # Chapter four: clean onboard captures from tools/browser_repair_site.py (?trailer=1, no HUD or aids).
+    'cable_repair': ('scenes/plates/cable_repair.jpg', 0.5),
+    'cable_perimeter': ('scenes/plates/cable_perimeter.jpg', 0.5),
 }
 
 

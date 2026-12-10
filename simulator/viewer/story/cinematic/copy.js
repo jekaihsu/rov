@@ -7,6 +7,8 @@ export const STRINGS = localize('story.cinematic', {
   "cable_night": "夜班交接",
   "innerBay": "礫環海峽 · 內灣",
   "nextLift": "船影又繞回來了。明早吊班順延。",
+  "nightDate": "九月 · 入夜",
+  "speakerGu": "谷弦 · 甲板",
   "pause": "暫停",
   "resume": "繼續",
   "skip": "跳過  Esc  ／  長按 ○",

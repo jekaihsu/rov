@@ -11,7 +11,7 @@ from qysim.weather import TIMES_OF_DAY, parse_weather
 STORY = ("harbor_shallows", "harbor_inspection_turbid", "hull_inspection_berth", "sonar_search_echoes",
          "harbor_quay", "hull_sides", "harbor_inspection_signoff", "aquaculture_pen_net",
          "aquaculture_pen_escape", "aquaculture_pen_mooring", "wind_set", "wind_shadow", "wind_return",
-         "cold_open_jacket")
+         "cold_open_jacket", "cable_repair", "cable_perimeter")
 
 
 class WeatherTests(unittest.TestCase):
