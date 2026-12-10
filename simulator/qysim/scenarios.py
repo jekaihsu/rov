@@ -200,7 +200,9 @@ def open_water() -> Scenario:
     return Scenario(
         "open_water", "開放水域熟悉", "四個檢查點圍成一圈，每段不到十二公尺。出去走西側，回來走東側，不要原路折返。",
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
-        water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
+        # Launch turned 28 degrees to port so the mooring buoy and its riser sit on the left third of the onboard
+        # frame; the first checkpoint stays in view on the right.
+        water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=332, start_pitch_deg=-4,
         tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 7.0, -4.5, 25.0),
         # The last school holds station round the mooring riser, as fish do round buoys and their lines. Its home
         # is mid-water, 14 m from the launch, so the spawn frame draws it at card detail (no extra atlas load).
@@ -220,9 +222,10 @@ def jacket_inspection() -> Scenario:
         seabed_depth=sea, obstacles=obs, current=CurrentProfile(1.5, 80, 1.0, 95, 0.4, 110, TI_OFFSHORE,
                                                               tide=Tide(kind="rotary", minor_ratio=0.3)),
         visibility_m=8.0,
-        # Launch inside the 8 m visibility, up-current of the A-B face: legs and the 8 m brace in frame, nose
-        # down a little. Depth hold keeps the pose in the 1.5 kn surface current until the pilot flies.
-        start_pos=(10.0, -3.0, 6.0), start_heading_deg=0, start_pitch_deg=-6, start_depth_hold=True,
+        # Launch up-current of the C-D face in the 1.5 kn surface current: in the 12 s before the pilot flies the
+        # vehicle sets about 7 m east, which brings leg D to 6 m on the right third with the braces to leg A
+        # receding. Depth hold keeps depth and attitude.
+        start_pos=(11.0, -6.8, 6.0), start_heading_deg=31, start_pitch_deg=-6, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=60.0,
         # Jackets work as artificial reefs: schools hold round the legs and braces (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((13.0, -1.5, 4.0), (27.5, 6.5, 12.0),
@@ -239,9 +242,9 @@ def monopile_current() -> Scenario:
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
         visibility_m=10.0,
-        # Launch in the slack water on the pile's lee quarter (the current sets south): pile, transition piece
-        # flange and boat landing in frame. Depth hold keeps the depth and attitude until the pilot flies.
-        start_pos=(8.0, 4.0, 3.5), start_heading_deg=345, start_pitch_deg=-4, start_depth_hold=True,
+        # Launch on the pile's lee quarter (the current sets south). After 12 s of set the pile and transition
+        # piece fill the left third and the boat landing the right third. Depth hold keeps the depth.
+        start_pos=(7.0, 4.5, 3.5), start_heading_deg=5, start_pitch_deg=-4, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
         # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((11.0, 4.5, 6.0), (9.5, -4.0, 15.0), (16.0, 6.0, 24.0))],
@@ -309,8 +312,9 @@ def wreck_survey() -> Scenario:
                       for p in ((19.5, -1.0, 8.0), (4.0, -9.0, 3.6), (-18.0, -5.0, 4.5), (2.0, 7.0, 4.5))],
         current=CurrentProfile(0.8, 200, 0.6, 210, 0.3, 220, TI_OFFSHORE),
         visibility_m=4.0,
-        # Off the starboard bow, at deck height, nose down so the stem crosses open water.
-        start_pos=(36.5, 19.5, 25.4), start_heading_deg=320, start_pitch_deg=-8, start_depth_hold=True,
+        # Low off the starboard bow, 3 m from the hull in the 4 m visibility: the bow's side and the anchor chain
+        # draped down it fill the frame, the lost pot lies on the silt to the right.
+        start_pos=(35.79, 23.06, 28.0), start_heading_deg=332, start_pitch_deg=-14, start_depth_hold=True,
         near_from=(67.0, 20.5, 3.0),
         spool_pos=(-4, 0, 0), tether_length=80.0,
         seabed_type="silt", bnl_height_m=1.5, bnl_mg_l=1.0,      # provisional silted wreck site
