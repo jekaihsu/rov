@@ -92,9 +92,11 @@ export function addInspectionFittings(set, ob, hp, toWorld, boxAt, merged) {
     }
     const x = -.0875 * hp.length;
     const z = hp.draft * .68;
-    plate('intakeShadow', x, z, .012, 1.62, .76, .022);
-    for (let i = -8; i <= 8; i++) plate('steelPlate', x + i * .097, z, .043, .027, .76, .042);
-    for (const sign of [-1, 1]) {
+    // The sea chest sits on the flat side: a shallow hull's bilge turn starts above its lower frame bar.
+    const flatSide = z + .41 <= hp.draft - hp.bilge;
+    if (flatSide) plate('intakeShadow', x, z, .012, 1.62, .76, .022);
+    for (let i = -8; flatSide && i <= 8; i++) plate('steelPlate', x + i * .097, z, .043, .027, .76, .042);
+    for (const sign of flatSide ? [-1, 1] : []) {
       plate('steelPlate', x, z + sign * .38, .04, 1.65, .05, .044);
       const bar = x + sign * 1.55;
       plate('steelPlate', bar, z, .015, .76, .065, .028);

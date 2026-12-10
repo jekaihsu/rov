@@ -12,6 +12,7 @@
 //   dressing.meshFor(obstacle)                           // the mesh that draws a host obstacle, or null
 //   dressing.dispose()                                   // after the structure set has freed its group
 import * as THREE from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {seabedCable} from './story/cinematic/seabed_cable.js';
 import {seabedMaterial, siteProfile} from './seabed.js';
 import {applyRockAtlas, loadScanRocks, rockLod} from './scan_materials.js';
@@ -49,7 +50,11 @@ function smooth(edge0, edge1, value) {
   return t * t * (3 - 2 * t);
 }
 
-/** Bed height (three.js y) at x, z from the host's terrain grid, bilinear like RepairBed.sample_many. */
+/**
+ * Bed height (three.js y) at x, z on the drawn terrain: the host's grid split into the same two triangles per
+ * cell as environment.js, so patches and cables lie on the surface the player sees (the host samples the same
+ * nodes bilinearly; the two differ by a few millimetres between nodes).
+ */
 export function terrainFloor(world) {
   const terrain = world.terrain;
   const [rows, columns] = terrain.size;
@@ -58,11 +63,15 @@ export function terrainFloor(world) {
     const e = Math.max(0, Math.min(columns - 1.000001, (-x - terrain.origin[1]) / terrain.spacing));
     const n0 = Math.floor(n);
     const e0 = Math.floor(e);
-    const a = n - n0;
-    const b = e - e0;
+    const fn = n - n0;
+    const fe = e - e0;
     const d = terrain.depths;
-    const depth = (1 - a) * (1 - b) * d[n0][e0] + a * (1 - b) * d[n0 + 1][e0]
-      + (1 - a) * b * d[n0][e0 + 1] + a * b * d[n0 + 1][e0 + 1];
+    const a = d[n0][e0];
+    const b = d[n0 + 1][e0];
+    const c = d[n0][e0 + 1];
+    const corner = d[n0 + 1][e0 + 1];
+    const depth = fn + fe <= 1 ? a + fe * (c - a) + fn * (b - a)
+      : corner + (1 - fe) * (b - corner) + (1 - fn) * (c - corner);
     return -depth;
   };
 }
@@ -77,15 +86,19 @@ function tintedGround(ground) {
   return material;
 }
 
-function patchMesh(rows, colours, material) {
+function patchMesh(rows, colours, material, terrain) {
   const positions = [];
+  const uvs = [];
   const tones = [];
   const index = [];
   const width = rows[0].length;
   for (let j = 0; j < rows.length; j++) {
     for (let i = 0; i < width; i++) {
+      const [x, , z] = rows[j][i];
       positions.push(...rows[j][i]);
       tones.push(...colours[j][i]);
+      // The terrain's own texture coordinates (environment.js), so the floor's maps continue across the patch.
+      uvs.push((z - terrain.origin[0]) / 6, (-x - terrain.origin[1]) / 6);
     }
   }
   for (let j = 0; j < rows.length - 1; j++) {
@@ -96,6 +109,7 @@ function patchMesh(rows, colours, material) {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
@@ -108,7 +122,7 @@ function patchMesh(rows, colours, material) {
  * The anchor's drag: fresh, darker silt in the furrow, paler spoil thrown onto the banks, plough striations along
  * the drag and a scuffed patch where the fluke caught the cable. Lies 1 cm over the host's furrow.
  */
-function furrowPatch(floor, material) {
+function furrowPatch(floor, material, terrain) {
   const rows = [];
   const colours = [];
   const length = Math.hypot(2 * FURROW.half, 2 * FURROW.half * FURROW.slope);
@@ -126,7 +140,7 @@ function furrowPatch(floor, material) {
     for (let k = -reach; k <= reach + 1e-6; k += 0.07) {
       const x = -(east + across[0] * k);
       const z = north + across[1] * k;
-      row.push([x, floor(x, z) + 0.01, z]);
+      row.push([x, floor(x, z) + 0.012, z]);
       const d = Math.abs(k);
       let shade = 1 - 0.34 * (1 - smooth(FURROW.width * 0.3, FURROW.width * 0.62, d));
       shade += 0.12 * Math.exp(-(((d - FURROW.bank) / 0.22) ** 2));
@@ -139,7 +153,53 @@ function furrowPatch(floor, material) {
     rows.push(row);
     colours.push(tone);
   }
-  return patchMesh(rows, colours, material);
+  return patchMesh(rows, colours, material, terrain);
+}
+
+// Materials that look the same draw as one mesh: the films' cable builds a mesh per armour wire and growth patch.
+function lookKey(material) {
+  if (material.map || material.vertexColors) return material.uuid;
+  return [material.type, material.color?.getHex(), material.roughness, material.metalness, material.side].join('|');
+}
+
+function bakedGeometry(mesh, withColour) {
+  const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+  geometry.applyMatrix4(mesh.matrixWorld);
+  for (const name of Object.keys(geometry.attributes)) {
+    if (!['position', 'normal', 'uv', ...(withColour ? ['color'] : [])].includes(name)) geometry.deleteAttribute(name);
+  }
+  if (!geometry.attributes.uv) {
+    const count = geometry.attributes.position.count;
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+  }
+  return geometry;
+}
+
+/** Merges the plain meshes under `root` by look into meshes directly under a new group. */
+function mergeByLook(root) {
+  root.updateMatrixWorld(true);
+  const groups = new Map();
+  root.traverse(function collect(object) {
+    if (!object.isMesh || object.isInstancedMesh) return;
+    const key = lookKey(object.material);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(object);
+  });
+  const out = new THREE.Group();
+  for (const meshes of groups.values()) {
+    const material = meshes[0].material;
+    const parts = meshes.map((mesh) => bakedGeometry(mesh, !!material.vertexColors));
+    const mesh = new THREE.Mesh(mergeGeometries(parts, false), material);
+    mesh.castShadow = meshes.some((item) => item.castShadow);
+    mesh.receiveShadow = true;
+    out.add(mesh);
+    for (const part of parts) part.dispose();
+    for (const item of meshes) {
+      item.geometry.dispose();
+      if (item.material !== material && lookKey(item.material) === lookKey(material)) item.material.dispose();
+    }
+  }
+  return out;
 }
 
 /** Soft dark disc textures: contact shadow under anything sitting on the bed. */
@@ -200,9 +260,11 @@ function cableRuns(floor, ground) {
     const side = k === 0 ? -1 : 1;
     const spec = {route: runRoute(side, outer), radius: CABLE_RADIUS, broken: 'end', burial: side < 0 ? 0.5 : 0.35,
       tipLift: TIP_LIFT, tipReach: TIP_REACH};
-    group.add(seabedCable(spec, {world: null, relief, ground, floor: floorAt}).object);
+    const made = seabedCable(spec, {world: null, relief, ground, floor: floorAt}).object;
+    made.children[0].material.userData.cableArmour = true;
+    group.add(made);
   });
-  return group;
+  return mergeByLook(group);
 }
 
 // A sealed case: bevelled edges, a seam under the lid, captive fasteners; grey coating with a season of silt.
@@ -279,18 +341,9 @@ function housingMeshes(world, floor) {
     head.position.set(-ob.p0[1], -ob.p0[2] + 0.004, ob.p0[0]);
     group.add(head);
   }
-  // Sediment drifted against the upstream faces: a low skirt of the floor around the base.
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.5, 0.07, 20, 1, true),
-    new THREE.MeshStandardMaterial({color: 0x7a7058, roughness: 1, side: THREE.DoubleSide}));
-  skirt.scale.set(hy / 0.3, 1, hx / 0.3);
-  skirt.rotation.y = yaw;
-  skirt.position.set(case_.position.x, floor(case_.position.x, case_.position.z) + 0.02, case_.position.z);
-  group.add(skirt);
-  for (const mesh of group.children) {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-  }
-  return {group, body, yaw, hx, hy};
+  material.userData.housing = true;
+  for (const mesh of group.children) mesh.castShadow = true;
+  return {group: mergeByLook(group), body, yaw, hx, hy};
 }
 
 // Rocks: the host's snag capsules (spoil along the banks, the reference outcrop) plus loose dressing stones.
@@ -358,7 +411,7 @@ export function dressCableSite(world, {detail = 'medium'} = {}) {
   const group = new THREE.Group();
   group.name = 'cable site';
   const cable = cableRuns(floor, ground);
-  const furrow = furrowPatch(floor, tintedGround(ground));
+  const furrow = furrowPatch(floor, tintedGround(ground), world.terrain);
   const housing = housingMeshes(world, floor);
   const placements = rockPlacements(world, floor);
   const rocks = rockMeshes(placements, detail);
@@ -370,10 +423,11 @@ export function dressCableSite(world, {detail = 'medium'} = {}) {
     housing.yaw]);
   group.add(furrow, cable, rocks.group, contactShadows(spots, floor));
   if (housing) group.add(housing.group);
-  const cableMesh = cable.children[0]?.children[0] || cable;
+  const cableMesh = cable.children.find((mesh) => mesh.material.userData.cableArmour);
+  const housingMesh = housing?.group.children.find((mesh) => mesh.material.userData.housing) || null;
   function meshFor(ob) {
     if (CABLE_NAMES.test(ob.name)) return cableMesh;
-    if (HOUSING_NAMES.test(ob.name)) return housing?.group.children[0] || null;
+    if (HOUSING_NAMES.test(ob.name)) return housingMesh;
     if (ROCK_NAMES.test(ob.name)) return rocks.meshes.find((mesh) => mesh.userData.colliders.includes(ob.name));
     return null;
   }
