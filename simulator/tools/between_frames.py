@@ -56,7 +56,7 @@ def record(page, args):
             dest = args.out / f"{beat}-{key['name']}{suffix}.jpg"
             frame(page, key['t'], dest, settle=12)
             stills.append(dest)
-            print(dest.relative_to(ROOT))
+            print(dest)
     if args.sheet and stills:
         contact_sheet(stills, args.out / 'contact-sheet.jpg')
 

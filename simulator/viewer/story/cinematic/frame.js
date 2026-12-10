@@ -165,7 +165,8 @@ function subtitle(ctx, spec, t, bottom) {
   ctx.font = `500 31px ${FONT}`;
   const line = words[spec.line];
   const width = ctx.measureText(line).width;
-  const y = bottom - 46;
+  // lift: pixels above the usual line, to clear a news lower third.
+  const y = bottom - 46 - (spec.lift || 0);
   const box = ctx.createLinearGradient(0, y - 70, 0, y + 22);
   box.addColorStop(0, 'rgba(4, 14, 20, 0)');
   box.addColorStop(0.35, 'rgba(4, 14, 20, 0.55)');

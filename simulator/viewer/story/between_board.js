@@ -132,6 +132,7 @@ function overlays(shot, entry, beat, index) {
   const spoken = entry.scene === 'phone' || (entry.scene === 'news' && entry.speakerKey === 'speakerBulletin');
   if (!spoken && entry.scene !== 'card') {
     const line = subtitle(entry, seconds);
+    if (line && shot.news) line.lift = 250;
     if (line) shot.subtitle = line;
   }
   if (entry.scene === 'card') {
