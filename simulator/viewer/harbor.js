@@ -3,23 +3,15 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 import {growth, prop, strand} from './harbor_props.js';
+import {colonyLayout} from './pile_growth.js';
 
 function colony(set, ob, seeded) {
-  const rng = seeded(ob.name);
-  const top = Math.max(-.35, ob.p0[2] + .18);
-  const phase = rng() * Math.PI * 2;
-  const modules = [];
-  for (let depth = top; depth < ob.p1[2] - .2; depth += (.5 + rng()) * (depth > 7 ? 1.8 : .75)) {
-    const angle = phase + depth * 2.4 + rng() * 1.8;
-    const size = [30, 60, 100][Math.floor(rng() * 3)];
-    const kind = depth < 1.45 ? 'barnacles' : depth < 4.6 ? 'mussels' : 'filaments';
-    const species = depth > 7 ? ['barnacles', 'mussels', 'filaments'][Math.floor(rng() * 3)] : kind;
-    const name = species === 'filaments' ? 'filaments-ascidians' : species + '-' + size;
+  const modules = colonyLayout(ob, seeded).map(function place({name, depth, angle}) {
     const at = new THREE.Vector3(-ob.p0[1] + ob.radius * Math.sin(angle), -depth,
       ob.p0[0] + ob.radius * Math.cos(angle));
     const turn = new THREE.Quaternion().setFromAxisAngle(UP, angle);
-    modules.push({name, matrix: new THREE.Matrix4().compose(at, turn, new THREE.Vector3(1, 1, 1))});
-  }
+    return {name, matrix: new THREE.Matrix4().compose(at, turn, new THREE.Vector3(1, 1, 1))};
+  });
   if (modules.length) growth(set, ob, modules);
 }
 
@@ -95,7 +87,7 @@ const INSPECTION_YARD = Object.freeze({cranes: [-24, 24], sheds: [-20, 6, 24], s
   skylineScale: 1});
 
 export function harborStructures(set, obstacles, consumed, seeded, boxAt) {
-  if (set.world.scenario?.key !== 'harbor_inspection') return;
+  if (!String(set.world.scenario?.key || '').startsWith('harbor_inspection')) return;
   const makeMaterial = set.makeMaterial;
   set.makeMaterial = function harborMaterial(kind) {
     if (kind === 'fenderMarker' || kind === 'quayRunoff') {

@@ -57,6 +57,7 @@ import {activeStoryboard, prologueControlsBlocked} from './story/prologue.js';
 import {installCampaign} from './story/campaign.js';
 import {installColdOpen} from './story/cold_open.js';
 import {installTrainingSession} from './training/session.js';
+import {installChapter1, chapter1ControlsBlocked} from './story/chapter1.js';
 import {installChapterCards} from './brand/chapter_card.js';
 import {installMissionPanel} from './mission_panel.js';
 import {installCollectionPanel} from './collection_panel.js';
@@ -617,6 +618,7 @@ function onState(m) {
   trainingSession.update(m);
   coldOpen.update(m, W);
   if (!REPLAY) watches.update(m);
+  chapter1.update(m, W);
   chapterCards.update(m);
   expeditionPanel.update(m);photoClient.update(m);
   pilotGuide.update(m);
@@ -691,7 +693,7 @@ const studio = installPhotoMode({scene, camera, renderer, vehicle: rovG, world: 
   pad: () => input.padSnapshot(), model: () => activeModel?.model || placeholder,
   resume: () => pauseMenu.releasePause()});
 const input = installInput({blocked: () => studio.active || freeDive?.blocked || prologueControlsBlocked(S) || collectionOpen || pauseMenuOpen()
-    || resultsOpen() || feedbackOpen(),
+    || chapter1ControlsBlocked() || resultsOpen() || feedbackOpen(),
   camera: () => cameraRig.cycle(), tick: () => inputTick(),
   preferred: () => preferredPad, gain: () => +$('kbGain').value,
   setMode: mode => { $('opMode').value = mode; $('opMode').dispatchEvent(new Event('change')); },
@@ -1289,6 +1291,8 @@ const surveyView = {hidden: [objG, guide, curArrow, wrapG, contactMesh],
   plain: () => structureSet?.highlight(new Set())};
 const watches = installDirectedWatches({input, send, camera, scene, rovG, setCam, music, ...surveyView});
 const coldOpen = installColdOpen({input, setCam, camera, rovG, music, readOnly: !!REPLAY, ...surveyView});
+const chapter1 = installChapter1({input, setCam, camera, rovG, music, getWorld: () => W, readOnly: !!REPLAY,
+  ...surveyView, send, renderer, scene});
 const freeDive = installFreeDive({params, rc, camera, rovG, setCam, radio: procedurePanel.radio, readOnly: !!REPLAY});
 const flightFeedback = installFlightFeedback({canvas: renderer.domElement, radio: procedurePanel.radio,
   onboard: () => camMode === 'onboard'});
@@ -1377,6 +1381,7 @@ function renderFrame(now) {
     !!(rep || introActive() || pauseMenuOpen() || collectionOpen || resultsOpen()));
   coldOpen.frame(dt);
   watches.frame();
+  chapter1.frame(dt);
   freeDive?.frame(now, W, S, env);
   cameraLook.update();
   if (!window.__skipRender && !coldOpen.coversCamera) renderer.render(scene, camera);

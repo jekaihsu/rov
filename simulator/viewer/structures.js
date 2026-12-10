@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import {chainSegment, harborStructures} from './harbor.js';
 import {harborShallows} from './harbor_shallows_scene.js';
+import {seeded} from './pile_growth.js';
 import {buildPenPart, penMaterial} from './aquaculture.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {aftEnd, halfBreadth, obstacleDistance, shipHullParams, snagCapsule} from './structure_sdf.js';
@@ -55,18 +56,6 @@ export function structureDetail(renderer = null) {
   if (mode === 'high') return 'high';
   if (mode === 'auto' && renderer) return automaticSceneDetail(renderer);
   return 'medium';
-}
-
-function seeded(text) {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  let a = h >>> 0;
-  return function next() {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 // ── geometry helpers (all return geometry already placed in three world space) ──────────────────────────
