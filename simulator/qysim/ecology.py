@@ -162,17 +162,15 @@ def step_schools(world, dt, vehicles):
     if not schools:
         return
     positions = [np.asarray(school["pos"], float) for school in schools]
-    stacked = np.stack(positions)
-    opening = world.sdf_pairs(stacked)
-    flows = world.current_at_many(stacked, world.time)
+    opening = world.sdf_pairs(np.stack(positions))
     draft = []
-    for school, p, surface, flow in zip(schools, positions, opening, flows):
+    for school, p, surface in zip(schools, positions, opening):
         phase = school["phase"]
         angle = world.time * .06 + phase
         radius = 10 if school.get("pen") else 5
         target = school["home"] + np.array([math.cos(angle) * radius, math.sin(angle) * radius, math.sin(angle*.7)*.6])
         desired = (target - p) * .25
-        desired += flow * .35
+        desired += world.current_at(p, world.time) * .35
         for vehicle in vehicles:
             away = p - np.asarray(vehicle["pos"], float)
             distance = np.linalg.norm(away)
