@@ -93,9 +93,11 @@ def vehicle_world_source(sim) -> dict:
         v._jet_layout = layout
     rotation = _body_to_world(s.q)
     outlets = s.pos + layout[0] @ rotation.T
-    # Water leaves opposite to the force the thruster puts on the vehicle.
-    jets = -np.where(s.thrust < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
-    magnitude = np.abs(s.thrust)
+    # Water leaves opposite to the force the thruster puts on the vehicle. The wash follows the
+    # propeller's own thrust at its shaft speed, not the force left after installation losses.
+    efflux = v.efflux_thrust() if hasattr(v, "efflux_thrust") else s.thrust
+    jets = -np.where(efflux < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
+    magnitude = np.abs(efflux)
     source = {"id": sim.vehicle_id, "light": sim.rc.right_switch, "pos": s.pos, "vel": v.world_velocity(),
               "thrust": float(np.mean(magnitude) / v.p.thruster_max),
               "jets": list(zip(outlets, jets, magnitude.tolist()))}
@@ -143,8 +145,16 @@ class Simulator:
             clear.extend(o.point for o in sc.objectives if o.point is not None)
             self.world.configure_habitat(getattr(sc, "biome", "temperate"), sc.seed or 0, keep_clear=clear,
                                          schools=getattr(sc, "fish_schools", None))
+            from .inspection_finds import populate
+            populate(self.world, sc.key)
             self.world.configure_silt(sc_mod.silt_seabed_type(sc.biome, sc.seabed_type), sc.bnl_height_m, sc.bnl_mg_l)
             self.world.visibility_m = sc.visibility_m
+            # Optional escape-hole attractor for the torn-pen emergency (presentation; soft school bounds).
+            aqua = sc.summary().get("aquaculture") or {}
+            escape = aqua.get("escape") if isinstance(aqua, dict) else None
+            hole_id = escape.get("hole_id") if isinstance(escape, dict) else None
+            hole = next((h for h in (aqua.get("holes") or []) if h.get("id") == hole_id), None)
+            self.world.escape_hole = None if hole is None else list(hole["pos"])
         self.geo = GeoFrame()
         self.vehicle = Vehicle(model_id=self.model_id)
         from .trim import scenario_trim
@@ -168,6 +178,8 @@ class Simulator:
         self.operation_mode = "ROV_USA"
         self.shaping = Shaping()
         self.camera = CameraState()
+        self.repair_evidence = {}
+        self.deck_fix_interval = []
         self.battery = 100.0
         self.link = CommsLink(getattr(sc, "link", None))
         self.power = PowerSystem(self.model_id)
@@ -404,6 +416,12 @@ class Simulator:
                                                hull_spheres=[(centre, self.vehicle.definition.hull_radius)
                                                              for centre in self.vehicle.definition.hull_centres])
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
+        # The thrust map reads the loaded bus only. power.voltage() is the open-circuit
+        # estimate in state.power.voltage_v; using it here would stack that estimate on
+        # any command limit. apply() publishes bus_v when a supply model has one.
+        bus = getattr(self.power, "bus_v", None)
+        if bus is not None:
+            v.supply_voltage = float(bus)
         v.step(dt, thr, w_tether + w_contact + self.tool_wrench + operation_wrench)
         self._freeze_spawn_pose(locked, keep_depth)
         if update_world:
@@ -514,11 +532,13 @@ class Simulator:
         self.camera.files.append(f)
         return f
 
-    def _take_photo(self) -> dict:
+    def _take_photo(self, photo_id=None) -> dict:
         f = self._new_file("SING", "JPG")
         ensure_mission(self).photo(self)
         from .aquaculture import photo
         photo(self)
+        if self.scenario.biome == "cable_repair":
+            sc_mod.cable_repair.record_survey_photo(self, f["name"], photo_id)
         self._log("photo", f"拍照 {f['name']} @ {self.depth:.1f} m")
         return f
 
@@ -1047,7 +1067,8 @@ class Simulator:
             "euler": [round(math.degrees(roll), 1), round(math.degrees(pitch), 1), round(math.degrees(yaw) % 360, 1)],
             "vel": [round(float(x), 3) for x in s.vel],
             "speed_kn": round(float(np.linalg.norm(s.vel - q_rot(np.array([s.q[0], -s.q[1], -s.q[2], -s.q[3]]), cur))) / KNOT, 2),
-            "thrust": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
+            "thrust": [round(float(x), 3) for x in self.vehicle.command_fraction()],
+            "thrust_delivered": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
             "health": [round(float(h), 2) for h in self.health],
             "rc": rc.as_dict(), "remote_control": self.remote_control, "operation_mode": self.operation_mode,
             "ctrl_mode": ctrl_mode(rc), "locked": bool(rc.rc_lock), "keep_depth": bool(rc.keep_depth),
@@ -1055,6 +1076,8 @@ class Simulator:
             "depth_hold": None if self.controller.depth_hold is None else round(self.controller.depth_hold, 2),
             "battery": round(self.battery_percent, 1), "power": self.power.state(self), "recording": self.camera.recording_since is not None,
             "photos": sum(1 for f in self.camera.files if f["name"].endswith("JPG")),
+            **({"repair_report": sc_mod.cable_repair.survey_report(self)}
+               if self.scenario.biome == "cable_repair" else {}),
             "current_here": [round(float(x), 3) for x in cur],
             "current_kn": round(float(np.linalg.norm(cur)) / KNOT, 2),
             "tether": self.tether.state(),

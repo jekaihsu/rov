@@ -120,7 +120,8 @@ class Box:
 
     def as_dict(self):
         return {"type": "box", "name": self.name, "center": list(self.center), "half": list(self.half),
-                "yaw_deg": self.yaw_deg, "kind": self.kind}
+                "yaw_deg": self.yaw_deg, "kind": self.kind,
+                **({"torn_edge": self.torn_edge} if getattr(self, "torn_edge", None) else {})}
 
 
 @dataclass
@@ -694,7 +695,11 @@ class World:
         self.world_seed, self.biome = int(seed), biome
         self.obstacles = [o for o in self.obstacles if o.kind != "habitat"]
         relief = 1.4 if biome == "reef" else .5 if biome == "seagrass" else .18 if biome == "harbor" else 0.0
-        self.terrain = SeabedTerrain(self.seabed_depth, self.world_seed, relief)
+        if biome == "cable_repair":
+            from .cable_repair import RepairBed
+            self.terrain = RepairBed()
+        else:
+            self.terrain = SeabedTerrain(self.seabed_depth, self.world_seed, relief)
         self.habitat_entities, self.fish_schools = create_habitat(self, biome, self.world_seed, keep_clear,
                                                                       schools)
         self._obstacle_bounds = None
@@ -1168,5 +1173,7 @@ class World:
                 "biome": self.biome, "terrain": self.terrain.as_dict() if self.terrain is not None else None,
                 "habitat": {"entities": self.habitat_entities,
                             "fish_schools": [{"id": s["id"], "pos": s["pos"].round(4).tolist(),
-                                              "count": s["count"], "phase": s["phase"], "variant": s["variant"]}
+                                              "count": s["count"], "phase": s["phase"], "variant": s["variant"],
+                                              **({"wild": True} if s.get("wild") else {}),
+                                              **({"species": s["species"]} if s.get("species") else {})}
                                              for s in self.fish_schools]}}

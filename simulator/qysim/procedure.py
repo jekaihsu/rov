@@ -81,6 +81,7 @@ class Procedure:
         self.missed = None
         self.fix_left = 0.
         self.crew = []
+        self.hands_on = None        # deck flow: optional subset of checks done by hand; the crew reports the rest
         self.crew_due = {}
         self.dive_time = 0.
         self.run_time = 0.
@@ -98,12 +99,17 @@ class Procedure:
     def can_unlock(self):
         return not self.active or self.phase == 'diving'
 
-    def _order(self):
+    def _full_order(self):
         if self.flow == 'deck' and self.trim_enabled:
             return TRIM_ORDER
         if self.flow == 'deck':
             return DECK_CHECKS
         return CHECKS
+
+    def _order(self):
+        if self.flow == 'deck' and self.hands_on:
+            return self.hands_on
+        return self._full_order()
 
     @property
     def next_check(self):
@@ -125,6 +131,7 @@ class Procedure:
             # Validated before anything moves, so a refused begin leaves the vehicle where it was.
             defect = self._plant(msg) if msg.get('flow') == 'deck' else None
             trim_ctx = self._trim_request(msg)
+            hands_on = self._hands_on(msg.get('checks'), trim_ctx is not None) if msg.get('flow') == 'deck' else None
             self.active = True
             self.phase = 'checks'
             sim.vehicle.s.pos[:] = sim.scenario.spool_pos
@@ -135,7 +142,7 @@ class Procedure:
             # The sensors read the deck, not the water the scenario would have started in.
             sim.sensors.reset(sim)
             if msg.get('flow') == 'deck':
-                self._begin_deck(msg, defect, trim_ctx)
+                self._begin_deck(msg, defect, trim_ctx, hands_on)
         elif self.trim_enabled and self._trim_action(action, msg):
             return {'type': 'procedure_result', 'procedure': self.state()}
         elif self.flow == 'deck' and self._deck_action(action, msg):
@@ -199,8 +206,9 @@ class Procedure:
         self.diagnostic_left = DIAGNOSTIC_S
 
     # ── deck flow ────────────────────────────────────────────────────────────
-    def _begin_deck(self, msg, defect, trim_ctx=None):
+    def _begin_deck(self, msg, defect, trim_ctx=None, hands_on=None):
         self.flow = 'deck'
+        self.hands_on = None
         if trim_ctx is not None:
             self._arm_trim(trim_ctx)
         self._schedule('begin')
@@ -214,7 +222,30 @@ class Procedure:
             self._enter_launch()
             self._report('tender')
             return
+        self.hands_on = hands_on
         self.defect = defect
+
+    @staticmethod
+    def _hands_on(keys, trim):
+        """Optional ``checks`` list: the deck checks the pilot does by hand, kept in the usual order."""
+        if not isinstance(keys, list):
+            return None
+        order = TRIM_ORDER if trim else DECK_CHECKS
+        if not keys or any(not isinstance(key, str) or key not in order for key in keys):
+            raise ValueError('checks 清單只能含本流程的檢查項目')
+        return tuple(key for key in order if key in keys)
+
+    def _crew_finishes(self):
+        """After the hands-on subset the crew does the remaining checks and reports them over the radio."""
+        for key in self._full_order():
+            if key in self.checked:
+                continue
+            if key == 'power' and not self.powered:
+                self.powered = True
+                self._schedule('power')
+            if key == 'trim' and self.trim_enabled:
+                self._apply_plan(self.trim_offer['match'])
+            self._report(key)
 
     def _trim_request(self, msg):
         """None when trim is off. A bad optional field is refused before the vehicle moves."""
@@ -403,6 +434,8 @@ class Procedure:
         if key == 'power':
             self._schedule('power')
         if len(self.checked) == len(self._order()):
+            if self.hands_on:
+                self._crew_finishes()
             self._enter_launch()
 
     @staticmethod
@@ -623,8 +656,10 @@ class Procedure:
             return False
         sim = self.sim
         sim.vehicle.s.thrust[:] = 0
+        sim.vehicle.shaft[:] = 0
         sim.vehicle.s.vel[:] = 0
         if self.diagnostic_left > 0:
             sim.vehicle.s.thrust[self.diagnostic] = .05 * sim.vehicle.p.thruster_max
+            sim.vehicle.shaft[self.diagnostic] = math.sqrt(.05)
         sim.t += dt
         return True

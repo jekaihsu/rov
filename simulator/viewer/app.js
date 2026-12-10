@@ -4,11 +4,12 @@ import { createStateMerger, VIEWER_CAPS } from './state_merge.js';
 import { createCameraRig } from './camera_rig.js';
 import {getFidelity} from './fidelity.js';
 import { updateTetherOperations } from './tether/operations.js';
-import { tensionColor, warnLoad, gaugePercent } from './tether/tension.js';
+import { tensionColor, warnLoad, gaugePercent, CABLE_TUBE_SHADE, CABLE_TUBE_ROUGHNESS } from './tether/tension.js';
 import { cableTensionColor } from './tether/snag_focus.js';
 import { installProcedure } from './procedure/index.js';
 import { rotorRate } from './procedure/deck_flow.js';
 import { createSonar } from './sonar/panel.js';
+import {updateRepairReport} from './story/repair_report.js';
 import { hidesTargets } from './sonar/scenario.js';
 import {visionTargets} from './vision/targets.js';
 import {installVision} from './vision/overlay.js';
@@ -45,17 +46,22 @@ import { obstacleDistance } from './structure_sdf.js';
 import { createFlowField } from './flow_field.js';
 import { PilotPiP } from './pilot_pip.js';
 import { createVehicleModel } from './vehicle_models.js';
+import { releaseLodQuality } from './model_lod.js';
 import { Fleet } from './fleet.js';
 import { installCockpit } from './cockpit.js';
 import { applyVehicleSticker } from './vehicle_stickers.js';
 import { installSurfacePaint } from './surface_paint.js';
 import {updateRenderQuality, renderQualityInfo, canvasAntialias} from './render_quality.js';
 import {installFreeDive} from './free_dive.js';
+import {launchScenarioCommand} from './menu/weather_choice.js';
 import {installDirectedWatches} from './story/wind_watch.js';
 import {activeStoryboard, prologueControlsBlocked} from './story/prologue.js';
+import {installChapter2, chapter2ControlsBlocked} from './story/chapter2.js';
+import {installCardAids} from './brand/card_aids.js';
 import {installCampaign} from './story/campaign.js';
 import {installColdOpen} from './story/cold_open.js';
 import {installTrainingSession} from './training/session.js';
+import {installChapter1, chapter1ControlsBlocked} from './story/chapter1.js';
 import {installChapterCards} from './brand/chapter_card.js';
 import {installMissionPanel} from './mission_panel.js';
 import {installCollectionPanel} from './collection_panel.js';
@@ -254,6 +260,7 @@ function buildWorld() {
   surfacePaint.update(null);
   for(const ring of wrapG.children){ring.geometry.dispose();ring.material.dispose();}wrapG.clear();
   fleet.reset(W);
+  releaseLodQuality(worldG);
   worldG.clear(); obstacleMeshes.clear();
   if (env) env.dispose();
   const detail = structureDetail(renderer);
@@ -317,7 +324,8 @@ tetherLine.frustumCulled = false; scene.add(tetherLine);
 const brokenLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXN * 3), 3)),
   new THREE.LineDashedMaterial({ color: 0xff4757, dashSize: .35, gapSize: .25 }));
 brokenLine.frustumCulled = false; brokenLine.visible = false; scene.add(brokenLine);
-const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: 0 });
+const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: CABLE_TUBE_ROUGHNESS, metalness: 0 });
+tubeMat.color.setScalar(CABLE_TUBE_SHADE);
 const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
 let tetherTarget = [], tetherDisp = [], tetherInfo = null;
 const cable = new Cable(tubeMat, {fadeNearCamera: true});
@@ -571,7 +579,14 @@ setInterval(() => {
 }, 250);
 
 function onWorld(m) {
-  if(launchScene&&!REPLAY){const chosen=launchScene;launchScene=null;const seed=Number(params.get('seed')||42);if(session?.is_host&&(m.scenario?.key!==chosen||m.scenario?.seed!==seed)){send({type:'scenario',key:chosen,seed});return;}}
+  if (launchScene && !REPLAY) {
+    const request = launchScenarioCommand(launchScene, m, params, session?.is_host);
+    launchScene = null;
+    if (request) {
+      send(request);
+      return;
+    }
+  }
   if(launchControl&&!REPLAY){send({type:'operation_mode',value:launchControl});launchControl=null;}
   if(launchSticker!==null&&!REPLAY){send({type:'operation',action:'appearance',sticker:launchSticker});launchSticker=null;}
   if(launchMission==='campaign')launchMission=null;
@@ -595,6 +610,7 @@ function onState(m) {
     if (activeStoryboard(m)) ws?.release?.();
     else if (activeStoryboard(S)) needResync = true;
   }
+  updateRepairReport(m.repair_report);
   sonarPanel.receive(m);
   if(m.model_id !== S?.model_id)needResync=true;
   if(m.control_generation !== S?.control_generation)needResync=true;
@@ -614,6 +630,8 @@ function onState(m) {
   trainingSession.update(m);
   coldOpen.update(m, W);
   if (!REPLAY) watches.update(m);
+  chapter1.update(m, W);
+  if (!REPLAY) chapter2.update(m, W);
   chapterCards.update(m);
   expeditionPanel.update(m);photoClient.update(m);
   pilotGuide.update(m);
@@ -688,7 +706,7 @@ const studio = installPhotoMode({scene, camera, renderer, vehicle: rovG, world: 
   pad: () => input.padSnapshot(), model: () => activeModel?.model || placeholder,
   resume: () => pauseMenu.releasePause()});
 const input = installInput({blocked: () => studio.active || freeDive?.blocked || prologueControlsBlocked(S) || collectionOpen || pauseMenuOpen()
-    || resultsOpen() || feedbackOpen(),
+    || chapter2ControlsBlocked(S, careerDive) || chapter1ControlsBlocked() || resultsOpen() || feedbackOpen(),
   camera: () => cameraRig.cycle(), tick: () => inputTick(),
   preferred: () => preferredPad, gain: () => +$('kbGain').value,
   setMode: mode => { $('opMode').value = mode; $('opMode').dispatchEvent(new Event('change')); },
@@ -1048,7 +1066,7 @@ function updateObjectives(time) {
     m.mat.fog = !isCur; m.wire.fog = !isCur;
     m.mat.opacity = isCur ? .6 + .35 * Math.sin(time * 5) : o.done ? .55 : .45;
     if (m.bill) m.mat.opacity *= objectiveFade(m.g.position, Math.max(.3, o.radius || 1), camera, vp);
-    if (!m.bill && m.o.kind !== 'inspect') objectiveNearFade(m, Math.max(.3, o.radius || 1), camera);
+    if (m.o.kind !== 'inspect') objectiveNearFade(m, Math.max(.3, o.radius || 1), camera);
     m.g.scale.setScalar(isCur ? 1 + .06 * Math.sin(time * 5) : 1);
     if (m.bill) { _v.copy(camera.position).sub(m.g.position); m.bill.rotation.set(0, Math.atan2(_v.x, _v.z), 0); }
     if (isCur) cur = { o, m };
@@ -1286,6 +1304,10 @@ const surveyView = {hidden: [objG, guide, curArrow, wrapG, contactMesh],
   plain: () => structureSet?.highlight(new Set())};
 const watches = installDirectedWatches({input, send, camera, scene, rovG, setCam, music, ...surveyView});
 const coldOpen = installColdOpen({input, setCam, camera, rovG, music, readOnly: !!REPLAY, ...surveyView});
+const chapter1 = installChapter1({input, setCam, camera, rovG, music, getWorld: () => W, readOnly: !!REPLAY,
+  ...surveyView, send, renderer, scene});
+const chapter2 = installChapter2({input, camera, rovG, setCam, music, career: careerDive, ...surveyView});
+const cardAids = installCardAids(surveyView.hidden);
 const freeDive = installFreeDive({params, rc, camera, rovG, setCam, radio: procedurePanel.radio, readOnly: !!REPLAY});
 const flightFeedback = installFlightFeedback({canvas: renderer.domElement, radio: procedurePanel.radio,
   onboard: () => camMode === 'onboard'});
@@ -1374,6 +1396,9 @@ function renderFrame(now) {
     !!(rep || introActive() || pauseMenuOpen() || collectionOpen || resultsOpen()));
   coldOpen.frame(dt);
   watches.frame();
+  chapter1.frame(dt);
+  chapter2.frame();
+  cardAids();
   freeDive?.frame(now, W, S, env);
   cameraLook.update();
   if (!window.__skipRender && !coldOpen.coversCamera) renderer.render(scene, camera);
@@ -1407,6 +1432,7 @@ window.__viewer = {
   setCam, rc, touch, toggleLock,
   takePhoto: options => photoClient.takePhoto(options),
   send, trailer,
+  aids: surveyView.hidden,
 };
 Object.defineProperties(window.__viewer, { debrief: { get: () => debrief }, rep: { get: () => rep } });
 window.__viewer.performance=()=>({fps,...renderQualityInfo(renderer)});

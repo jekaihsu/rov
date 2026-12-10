@@ -5,6 +5,8 @@ import { medalLabel } from '../play/results_model.js';
 import { chapterCardData } from '../brand/chapters.js';
 import { titleCard } from '../brand/chapter_card.js';
 import { replayTitle } from '../story/cold_open_menu.js';
+import { STRINGS as BETWEEN } from '../story/between_model.js';
+import { mountBetweenLog } from '../story/between_log.js';
 import { createSettingsPanel, element } from './settings.js';
 import { localize } from '../i18n/index.js';
 import {
@@ -145,6 +147,13 @@ export function buildStory(ctx) {
         refresh();
       },
     };
+  });
+  tabs.push({
+    id: 'log',
+    label: BETWEEN.logTab,
+    mount(pane) {
+      mountBetweenLog(pane);
+    },
   });
   const gear = element('button', 'bp-link', shopTitle());
   gear.addEventListener('click', ctx.openShop);

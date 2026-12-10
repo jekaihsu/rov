@@ -36,6 +36,21 @@ const ambientMetering = {
 const DEEP_METER_START = 16;
 const DEEP_METER_END = 22;
 const frameMetering = {...ambientMetering};
+// Lamps on in water that scenario weather has made dark (dusk, night; fx/weather.js): the camera exposes for the
+// lamp-lit foreground and stops lifting the black water, whose only light is the lamps' own veil, towards grey.
+// The gain ceiling falls from the lamp setting to NIGHT_LAMP_CEILING with the darkness. Assumption, like every
+// metering number (fx/README.md); worlds without weather never use it.
+const NIGHT_LAMP_CEILING = 120;
+const lampMetering = {...EXPOSURE, balance: 1};
+
+function lampMeterFor(scene) {
+  const weather = scene.userData.weatherUnderwater;
+  if (!weather) return null;
+  const dark = Math.min(1, Math.max(0, 1 - weather.total[1] / 0.15));
+  if (dark <= 0) return null;
+  lampMetering.maximum = EXPOSURE.maximum * Math.pow(NIGHT_LAMP_CEILING / EXPOSURE.maximum, dark);
+  return lampMetering;
+}
 
 function meterBlend(edge0, edge1, value) {
   const span = edge1 - edge0;
@@ -101,6 +116,7 @@ function renderOptics(state, original, scene, camera) {
   if (fog) {
     state.fogColour.copy(fog);
     horizontalWaterColour(Math.max(0, -camera.position.y), water, fog);
+    if (scene.userData.weatherLight) fog.multiply(scene.userData.weatherLight);
   }
   updateReflections(scene, renderQualityState(renderer)?.mode);
   updateWaterSurface(state.surface, camera, scene, false, beauty);
@@ -108,7 +124,8 @@ function renderOptics(state, original, scene, camera) {
   if (!state.composer) buildComposer(state, renderer, scene, camera);
   // Above water the daylight camera model (fx/daylight.js) replaces the underwater metering.
   const daylight = camera.position.y > 0 ? scene.userData.daylightMetering : null;
-  state.exposurePass.metering = camera.position.y > 0 ? daylight : (lamps.length ? null : ambientMeterFor(camera));
+  const underwater = lamps.length ? lampMeterFor(scene) : ambientMeterFor(camera);
+  state.exposurePass.metering = camera.position.y > 0 ? daylight : underwater;
   state.gradePass.enabled = !!daylight;
   resizeComposer(state, renderer);
   state.renderPass.scene = scene;

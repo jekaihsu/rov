@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Synthesize radio voice clips with OpenAI TTS, then apply radio FX and Opus encode.
+"""Synthesize dry radio voice clips with OpenAI TTS, then Opus-encode them.
 
 Reads OPENAI_API_KEY from the environment only. Never logs or writes the key.
 Skips ids that already have an output file so only changed lines are regenerated.
+Loudness is normalised to −18 LUFS. Bandwidth, compression, noise and key clicks
+are not baked in; the viewer applies them while the line plays.
 """
 from __future__ import annotations
 
@@ -83,35 +85,15 @@ def run_ffmpeg(args: list[str]) -> None:
         raise RuntimeError(f'ffmpeg failed: {result.stderr[-800:]}')
 
 
-def radio_process(raw_wav: Path, output_opus: Path) -> None:
-    """Band-pass, light crush, PTT clicks, loudness −18 LUFS, mono Opus ~32 kbps."""
+def encode_clean(raw_wav: Path, output_opus: Path) -> None:
+    """Mono Opus at −18 LUFS. No radio filter, crush, noise or key click."""
     with tempfile.TemporaryDirectory(prefix='rov-voice-') as tmp:
-        tmp_path = Path(tmp)
-        click = tmp_path / 'click.wav'
-        mixed = tmp_path / 'mixed.wav'
+        mixed = Path(tmp) / 'mixed.wav'
         run_ffmpeg([
             'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
-            '-f', 'lavfi',
-            '-i', 'anoisesrc=color=white:amplitude=0.35:duration=0.045',
-            '-af', 'afade=t=out:st=0.02:d=0.025',
-            str(click),
-        ])
-        # Concatenate click + processed voice + click, then loudnorm and Opus.
-        filter_complex = (
-            '[0:a]aformat=sample_fmts=fltp:channel_layouts=mono,'
-            'highpass=f=300,lowpass=f=3200,'
-            'acrusher=bits=10:mode=log:aa=1:samples=128,'
-            'volume=1.35[voice];'
-            '[1:a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=0.55[c0];'
-            '[2:a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=0.45[c1];'
-            '[c0][voice][c1]concat=n=3:v=0:a=1,'
-            'loudnorm=I=-18:TP=-1.5:LRA=11:linear=true[out]'
-        )
-        run_ffmpeg([
-            'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
-            '-i', str(raw_wav), '-i', str(click), '-i', str(click),
-            '-filter_complex', filter_complex,
-            '-map', '[out]', '-ar', '48000', '-ac', '1',
+            '-i', str(raw_wav),
+            '-af', 'aformat=channel_layouts=mono,loudnorm=I=-18:TP=-1.5:LRA=11:linear=true',
+            '-ar', '48000', '-ac', '1',
             str(mixed),
         ])
         output_opus.parent.mkdir(parents=True, exist_ok=True)
@@ -182,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
             raw = Path(tmp) / 'raw.wav'
             request_speech(
                 api_key, model, settings['voice'], settings['instructions'], row['text'], raw)
-            radio_process(raw, out)
+            encode_clean(raw, out)
         size = out.stat().st_size
         if size > MAX_FILE_BYTES:
             out.unlink(missing_ok=True)

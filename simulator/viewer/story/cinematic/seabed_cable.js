@@ -252,7 +252,8 @@ export function seabedCable(spec, {world, relief, ground, floor}) {
   });
   const points = samples.map(function centreAt([x, z, distance]) {
     const fromBreak = broken === 'end' ? total - distance : broken === 'start' ? distance : Infinity;
-    const lift = 0.06 * (1 - smooth(0, 1.6, fromBreak));
+    // A dragged end rests on its own debris; tipLift and tipReach (m) are optional, the films use the default.
+    const lift = (spec.tipLift ?? 0.06) * (1 - smooth(0, spec.tipReach ?? 1.6, fromBreak));
     return new THREE.Vector3(x, sample(x, z) + LIFT + radius + lift, z);
   });
   const texture = armourTexture();

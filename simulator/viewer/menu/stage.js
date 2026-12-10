@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Environment } from '../environment.js';
 import { buildStructures } from '../structures.js';
 import { createVehicleModel } from '../vehicle_models.js';
+import { releaseLodQuality } from '../model_lod.js';
 import { placeSceneModelLow } from '../scene_models.js';
 import { applyVehicleSticker } from '../vehicle_stickers.js';
 import { automaticSceneDetail, configureRenderQuality, updateRenderQuality } from '../render_quality.js';
@@ -42,6 +43,9 @@ export const SHOWCASE = {
   },
 };
 
+// Longest the first menu scene waits for its fish models before it reports ready (ms).
+const FIRST_FISH_WAIT_MS = 5000;
+
 const P = function nedToThree(p) {
   return new THREE.Vector3(-p[1], -p[2], p[0]);
 };
@@ -56,6 +60,7 @@ function fitScale(root) {
 }
 
 function disposeTree(group) {
+  releaseLodQuality(group);
   const geometries = new Set();
   const materials = new Set();
   group.traverse(function release(object) {
@@ -525,7 +530,23 @@ export function createStage(host, { quality = 'auto' } = {}) {
     placeSiteFocus(source);
     dressJournal(source);
     snapped = false;
-    state.sceneReady = true;
+    markSceneReady(ticket, environment.fishSchools?.ready);
+  }
+  // The first scene counts as ready once its fish have their kit bodies (or FIRST_FISH_WAIT_MS passed), so the
+  // first frames after `ready` do not draw the procedural stand-in schools. Later scene switches stay ready.
+  function markSceneReady(ticket, fishReady) {
+    if (state.sceneReady || !fishReady) {
+      state.sceneReady = true;
+      return;
+    }
+    const waited = new Promise(function waitFirstFish(resolve) {
+      setTimeout(resolve, FIRST_FISH_WAIT_MS);
+    });
+    Promise.race([fishReady.catch(function fishFailed() {
+      return false;
+    }), waited]).then(function fishSettled() {
+      if (ticket === sceneTicket && !disposed) state.sceneReady = true;
+    });
   }
   // Backdrop detail follows the quality setting: the low scene wherever the dive uses it (performance, or automatic
   // quality on software / integrated / entry-level GPUs), medium for medium. Otherwise the title scene keeps its high
@@ -605,6 +626,11 @@ export function createStage(host, { quality = 'auto' } = {}) {
     }
     camera.position.copy(eye);
     camera.lookAt(look);
+    if (model?.ensureCover) {
+      const live = camera.position.distanceTo(model.root.position);
+      const aimed = targetEye.distanceTo(model.root.position);
+      model.ensureCover(Math.min(live, aimed));
+    }
     // Site overview cards need a longer fog reach than the hangar turntable.
     if (pose.site) {
       scene.fog.near = Math.max(4, siteExtent * 0.35);

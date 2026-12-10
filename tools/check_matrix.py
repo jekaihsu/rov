@@ -32,6 +32,7 @@ DEFAULT_CHECKS = (
     'browser_pilot_guide_smoke',
     'browser_collection_storage',
     'browser_audio_smoke',
+    'browser_voice_smoke',
     'browser_audio_review_smoke',
     'browser_music_smoke',
     'browser_debrief_smoke',
@@ -43,6 +44,7 @@ DEFAULT_CHECKS = (
     'browser_training_smoke',
     'browser_mission_editor_smoke',
     'browser_results_smoke',
+    'browser_between_missions_smoke',
     'browser_objective_card_smoke',
     # S1 small-fix: Esc opens pause on the deck checklist; first-dive guide is not duplicated.
     'browser_s1_smoke',
@@ -52,7 +54,11 @@ DEFAULT_CHECKS = (
     'browser_cold_open_smoke',
     'browser_cinematic_smoke',
     'browser_prologue_smoke',
+    'browser_chapter4_smoke',
     'browser_career_smoke',
+    'browser_chapter2_smoke',
+    # Chapter 1 C1-1…C1-4 documentary beats + physics turns (parameterized --mission).
+    'browser_chapter1_smoke',
     'observation_smoke',
     # Starts its own server with a private instructor code so it can inject link faults.
     'browser_link_smoke',
@@ -64,6 +70,8 @@ DEFAULT_CHECKS = (
 SCRIPT_TIMEOUTS = {
     'browser_playstation_smoke': 3600,
     'browser_cold_open_smoke': 5400,
+    'browser_chapter1_smoke': 3600,
+    'browser_chapter4_smoke': 1800,
     'browser_training_smoke': 3600,
     # Full career walk with per-beat JPEG captures; quick mode is far shorter.
     'playtest_audit': 2400,
@@ -86,6 +94,7 @@ BROWSER_PATHS = {
     'simulator/viewer/training/': ('browser_training_smoke', 'browser_menu_smoke', 'browser_campaign_smoke'),
     'simulator/viewer/feedback/': ('browser_feedback_smoke', 'browser_menu_smoke', 'browser_hud_smoke',
                                    'browser_menu_gamepad_smoke'),
+    'simulator/viewer/career/': ('browser_career_smoke', 'browser_chapter2_smoke', 'browser_results_smoke'),
 }
 
 

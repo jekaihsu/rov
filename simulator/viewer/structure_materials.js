@@ -13,6 +13,7 @@
 // zone) lets it; the fouling bands are applied on top.
 import * as THREE from 'three';
 import {SCAN_MEAN, SCAN_TILE, scanTexture} from './scan_materials.js';
+import {HULL_BUMP_GLSL, HULL_SURFACE_GLSL} from './hull_surface.js';
 
 const TEXTURE_SIZE = 256;
 let shared = null;
@@ -143,6 +144,8 @@ export function structureTextures() {
 // scan: scanned texture set (medium and high); rustAt: coating propensity above which the paint has rusted through
 // (lower = older coat); repeat: texture repeats per UV unit (tubes have metre UVs, quay faces 5 x 3 m panels)
 const PRESETS = {
+  cableSheath: {color: 0x454941, roughness: .94, metalness: 0, coat: 0x393d39, cover: [.4, .25, .16],
+    splash: 0, map: 'rubber'},
   steel: {color: 0x8a8070, roughness: .8, metalness: .25, coat: 0xc9a227, cover: [.9, .65, .4], splash: .6,
     scan: 'coating', rustAt: .55},
   // monopile below the transition piece: dark grey epoxy coating (the yellow belongs to the transition piece)
@@ -160,8 +163,11 @@ const PRESETS = {
     scan: 'concrete', scanColor: 0xd8d4ca},
   rubber: {color: 0xffffff, roughness: .85, metalness: 0, coat: 0x1d1e1f, cover: [.35, .25, .15], splash: 0,
     map: 'rubber'},
-  hull: {color: 0x7b2f25, roughness: .7, metalness: .15, coat: 0x23272c, cover: [.45, .3, .2], splash: .15,
-    map: 'plating', boot: 0x1b1c1e},
+  // hull: growth, peel and weld relief come from hull_surface.js; the generic depth-band tint stays light
+  hull: {color: 0x7b2f25, roughness: .9, metalness: .04, coat: 0x23272c, cover: [.16, .1, .06], splash: .15,
+    scan: 'coating', rustAt: .72, boot: 0x1b1c1e},
+  intakeShadow: {color: 0x121814, roughness: 1, metalness: 0, coat: 0x121814, cover: [0, 0, 0], splash: 0},
+  draftPaint: {color: 0xd7d5bb, roughness: .84, metalness: 0, coat: 0xd7d5bb, cover: [.1, .08, .05], splash: 0},
   wreck: {color: 0x5e4a36, roughness: .95, metalness: .1, coat: 0x5e4a36, cover: [.95, .85, .7], splash: 0,
     map: 'plating'},
   bronze: {color: 0xa8854a, roughness: .45, metalness: .8, coat: 0xa8854a, cover: [.15, .1, .1], splash: 0},
@@ -178,6 +184,8 @@ const PRESETS = {
 // Painted steel: paint (coat colour times the scanned paint luminance) or the scan's rust where the coating's rust
 // propensity exceeds uRustAt; the splash zone breaks down sooner. Other scan sets are plain colour maps.
 const SCAN_MAP = `
+  vec2 hullMetres = vec2(0.0);
+  vec2 hullSlope = vec2(0.0);
   #ifdef SCAN_COAT
   {
     vec4 coatTexel = texture2D(map, vMapUv);
@@ -186,6 +194,12 @@ const SCAN_MAP = `
     // RGB holds rust colour wherever the coat can break down (alpha > 0): paint shading only where it is paint
     float coatShade = mix(coatTexel.g * ${(1 / SCAN_MEAN).toFixed(4)}, 1.0, smoothstep(0.02, 0.08, coatTexel.a));
     vec3 coatPaint = uCoat * coatShade;
+    #ifdef HULL_PLATE
+    hullMetres = vMapUv * ${SCAN_TILE.coating.toFixed(2)};
+    coatRust *= smoothstep(.32, .70, foulNoise(vFoulPos * .66));
+    coatPaint = hullSurface(hullMetres, coatShade, coatRust, coatTexel.rgb, hullSlope);
+    coatRust = 0.0;
+    #endif
     diffuseColor.rgb = mix(coatPaint, coatTexel.rgb, coatRust);
   }
   #else
@@ -277,7 +291,11 @@ function foulingShader(params, textures) {
         vec2 uv = n.y > max(n.x, n.z) ? p.xz : (n.x > n.z ? p.zy : p.xy);
         return texture2D(uFouling, uv).rgb;
       }
+      #ifdef HULL_PLATE
+      ${HULL_SURFACE_GLSL}
+      #endif
       ` + shader.fragmentShader.replace('#include <roughnessmap_fragment>', SCAN_ROUGHNESS)
+      .replace('#include <normal_fragment_maps>', HULL_BUMP_GLSL)
       .replace('#include <map_fragment>', `${SCAN_MAP}
       #if FOUL_QUALITY < 2
       {
@@ -359,9 +377,11 @@ export function structureMaterial(kind, detail = 'medium') {
   } else {
     material.onBeforeCompile = foulingShader(params, textures);
     material.defines = {FOUL_QUALITY: detail === 'high' ? 2 : 1};
+    if (kind === 'hull') material.defines.HULL_PLATE = 1;
     if (params.scan) addScanMaps(material, params, true, detail);
     material.customProgramCacheKey = function foulingProgramKey() {
-      return `structure-fouling-v6-${material.defines.FOUL_QUALITY}-${params.scan ? params.scan : '-'}`;
+      const scan = params.scan ? params.scan : '-';
+      return `structure-fouling-v7-${material.defines.FOUL_QUALITY}-${scan}-${kind === 'hull'}`;
     };
   }
   if (params.alphaTest) {

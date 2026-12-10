@@ -15,7 +15,7 @@
     "prologue": {
       "number": "Prologue / 00",
       "client": "YX Marine Services · Training",
-      "sub": "CHECKOUT DIVE · TRAINING POOL"
+      "sub": "CHECKOUT DIVE · HARBOUR SHALLOWS"
     },
     "harbor": {
       "number": "Chapter 1 / 01",
@@ -151,6 +151,28 @@
       "number": "03 / 03",
       "client": "Cape Shoal Energy",
       "sub": "ANNUAL JACKET SURVEY"
+    },
+    "c4_sheets": {
+      "number": "Chapter 4 / 01",
+      "client": "Telecom · Deck watch",
+      "sub": "CABLE · DAMAGE SURVEY"
+    },
+    "c4_frame": {
+      "number": "Chapter 4 / 02",
+      "client": "Repair vessel · Safety team",
+      "sub": "CABLE · PERIMETER SURVEY"
+    }
+  },
+  "career": {
+    "ch1": {
+      "number": "Chapter 1 / 01",
+      "client": "Qingyu Port Authority",
+      "sub": "HARBOUR · PILES AND HULL"
+    },
+    "ch2": {
+      "number": "Chapter 2 / 02",
+      "client": "Zhefan Bay aquaculture",
+      "sub": "NET PEN · AQUACULTURE"
     }
   }
 }

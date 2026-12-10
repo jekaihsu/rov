@@ -4,8 +4,8 @@ Usage (from the simulator directory):
   python tools/build_chapter_plates.py              # every scenario a campaign chapter uses
   python tools/build_chapter_plates.py coral_reef   # only the named scenarios
 
-Sources are the in-game overview captures in docs/design/scenes/ (written by tools/browser_scene_review.py) and
-docs/design/silt/. Each plate is a portrait 800x900 crop for the card's left half, toned slightly darker so the
+Sources are the in-game overview captures in docs/design/scenes/plates/ (tools/browser_scene_review.py, "third"
+view, with every aid hidden: markers, guide line, wrap rings) and docs/design/silt/. Each plate is a portrait 800x900 crop for the card's left half, toned slightly darker so the
 paper half stays the brightest area. Writes viewer/brand/plates/<scenario>.jpg (about 30-80 KB each).
 The card falls back to the small menu preview and then to a drawing of the chapter symbol, so a missing plate is
 never an error. Re-run after the scene captures are retaken.
@@ -22,15 +22,18 @@ OUT = ROOT / 'viewer' / 'brand' / 'plates'
 SIZE = (800, 900)
 # scenario → (capture under docs/design/, horizontal centre of the crop as a fraction of the capture's width).
 PLATES = {
-    'tutorial_pool': ('scenes/tutorial_pool-third-after.jpg', 0.46),
-    'harbor_inspection': ('scenes/harbor_inspection-third-after.jpg', 0.64),
-    'hull_inspection': ('scenes/hull_inspection-third-after.jpg', 0.58),
-    'jacket_inspection': ('scenes/jacket_inspection-third-after.jpg', 0.5),
-    'coral_reef': ('scenes/coral_reef-third-after.jpg', 0.5),
-    'wreck_survey': ('scenes/wreck_survey-third-after.jpg', 0.6),
-    'open_water': ('scenes/open_water-third-after.jpg', 0.5),
-    'monopile_current': ('scenes/monopile_current-third-after.jpg', 0.5),
+    'tutorial_pool': ('scenes/plates/tutorial_pool.jpg', 0.46),
+    'harbor_inspection': ('scenes/plates/harbor_inspection.jpg', 0.64),
+    'hull_inspection': ('scenes/plates/hull_inspection.jpg', 0.58),
+    'jacket_inspection': ('scenes/plates/jacket_inspection.jpg', 0.5),
+    'coral_reef': ('scenes/plates/coral_reef.jpg', 0.5),
+    'wreck_survey': ('scenes/plates/wreck_survey.jpg', 0.6),
+    'open_water': ('scenes/plates/open_water.jpg', 0.5),
+    'monopile_current': ('scenes/plates/monopile_current.jpg', 0.5),
     'incident_silt': ('silt/after_third_person.jpg', 0.5),
+    # Chapter four: clean onboard captures from tools/browser_repair_site.py (?trailer=1, no HUD or aids).
+    'cable_repair': ('scenes/plates/cable_repair.jpg', 0.5),
+    'cable_perimeter': ('scenes/plates/cable_perimeter.jpg', 0.5),
 }
 
 

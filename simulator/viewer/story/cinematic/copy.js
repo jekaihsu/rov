@@ -4,6 +4,11 @@ import {localize} from '../../i18n/index.js';
 export const STRINGS = localize('story.cinematic', {
   "harbor": "重看過場 · 修纜船出港（示範）",
   "ch3": "重看過場 · 第三章 外海也報障",
+  "cable_night": "夜班交接",
+  "innerBay": "礫環海峽 · 內灣",
+  "nextLift": "船影又繞回來了。明早吊班順延。",
+  "nightDate": "九月 · 入夜",
+  "speakerGu": "谷弦 · 甲板",
   "pause": "暫停",
   "resume": "繼續",
   "skip": "跳過  Esc  ／  長按 ○",

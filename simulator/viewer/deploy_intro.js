@@ -30,6 +30,7 @@ import { Cable } from './cable.js';
 import { LaunchRig } from './launch_rig.js';
 import { IntroEffects } from './intro_effects.js';
 import { assetTextureTier } from './render_quality.js';
+import { releaseLodQuality, watchLodQuality } from './model_lod.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -109,6 +110,7 @@ function setUpDetailLevels(model) {
     lod.addLevel(level, level.userData.lodDistance ?? 0);
   }
   parent.add(lod);
+  watchLodQuality(lod);
   return { lod, proxy };
 }
 
@@ -814,7 +816,10 @@ export class DeployIntro {
     if (this.disposed) return;
     this.disposed = true;
     this._restoreVehicleVisibility();
-    for (const o of this.objects) this.scene.remove(o);
+    for (const o of this.objects) {
+      releaseLodQuality(o);
+      this.scene.remove(o);
+    }
     for (const member of this.people) member.radio?.dispose();
     const humans = new Set([...this.people.map(member => member.human), this.tender, this.deckhand]);
     for (const human of humans) human?.dispose();

@@ -2,8 +2,18 @@
 from math import atan2, degrees, hypot
 
 
+def _is_still_photo(photo):
+    """Accept any still shutter file; reject recordings without depending on a particular image extension."""
+    name = str(photo.get('name', '')).upper()
+    if name.endswith('MP4') or name.endswith('MOV') or name.endswith('MKV'):
+        return False
+    if float(photo.get('time') or 0) > 0:
+        return False
+    return 'pose' in photo
+
+
 def photo_matches(target, photo):
-    if not photo['name'].endswith('.JPG'):
+    if not _is_still_photo(photo):
         return False
     pose = photo['pose']
     n, e, d = (coord - pose[axis] for coord, axis in zip(target, ('n', 'e', 'depth')))
@@ -45,7 +55,12 @@ class BeatRun:
         framed = bool(beat and beat.get('target') and any(
             photo_matches(beat['target'], photo) for photo in sim.camera.files[self.files:]))
         drift = abs(self.depth - sim.depth) if sim.t - self.neutral_since >= 1 else 0
-        return dict(framedPhoto=framed, drift=round(drift, 3))
+        evidence = dict(framedPhoto=framed, drift=round(drift, 3))
+        if beat and beat.get('condition', {}).get('path', '').startswith('surveyPhotos.'):
+            files = {photo['name'] for photo in sim.camera.files[self.files:]}
+            evidence['surveyPhotos'] = {subject: {'t': row['t']} for subject, row in sim.repair_evidence.items()
+                                       if row['photo'] in files}
+        return evidence
 
     def advance(self, node, msg, sim, matches):
         if not node or msg.get('beat') != node['id']:

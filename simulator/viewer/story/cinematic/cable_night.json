@@ -1,0 +1,116 @@
+{
+ "keyframes": [
+  {
+   "name": "night-card",
+   "t": 3.2
+  },
+  {
+   "name": "night-line",
+   "t": 8.4
+  }
+ ],
+ "sets": {
+  "bay": {
+   "world": "cable_perimeter",
+   "weather": {
+    "time_of_day": "night",
+    "cloud_cover": 0.35,
+    "sea_state": 2,
+    "rain": 0
+   },
+   "actors": [
+    {
+     "kind": "cableShip",
+     "position": [
+      -9,
+      0,
+      7
+     ],
+     "heading": 0,
+     "lights": 1,
+     "swell": 0.6
+    },
+    {
+     "kind": "cableShip",
+     "path": [
+      {
+       "t": 0,
+       "position": [
+        -330,
+        0,
+        -260
+       ],
+       "heading": 20
+      },
+      {
+       "t": 12,
+       "position": [
+        -322,
+        0,
+        -238
+       ],
+       "heading": 20
+      }
+     ],
+     "lights": 0.1,
+     "swell": 0.4
+    }
+   ]
+  }
+ },
+ "shots": [
+  {
+   "set": "bay",
+   "duration": 12,
+   "bars": 110,
+   "fade": 0.8,
+   "cue": "cinematic",
+   "ambient": 310,
+   "vignette": 0.5,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       150,
+       7,
+       95
+      ],
+      "target": [
+       -40,
+       8,
+       -40
+      ],
+      "fov": 30
+     },
+     {
+      "t": 12,
+      "position": [
+       142,
+       7.4,
+       88
+      ],
+      "target": [
+       -46,
+       8,
+       -44
+      ],
+      "fov": 29
+     }
+    ]
+   },
+   "card": {
+    "location": "innerBay",
+    "date": "nightDate",
+    "start": 0.8,
+    "end": 6.2
+   },
+   "subtitle": {
+    "speaker": "speakerGu",
+    "line": "nextLift",
+    "start": 5.4,
+    "end": 11.4
+   }
+  }
+ ]
+}

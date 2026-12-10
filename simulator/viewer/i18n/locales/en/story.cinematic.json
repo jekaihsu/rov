@@ -45,5 +45,10 @@
   "fileTether": "Tether tension log",
   "fileShore": "Offshore fault report",
   "speakerYu": "YU HE · TELECOM DUTY",
-  "lineW01": "We have an offshore fault report too. Keep the original timestamps."
+  "lineW01": "We have an offshore fault report too. Keep the original timestamps.",
+  "cable_night": "Night handover",
+  "innerBay": "Lihuan Strait · Inner bay",
+  "nextLift": "The vessel is back. Morning lift postponed.",
+  "nightDate": "SEPTEMBER · NIGHTFALL",
+  "speakerGu": "GU XIAN · DECK"
 }

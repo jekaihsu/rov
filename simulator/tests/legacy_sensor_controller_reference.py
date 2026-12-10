@@ -56,6 +56,7 @@ class FlightController:
         self.velocity_integral = np.zeros(3)
         self.position_integral = np.zeros(3)
         self.position_hold = None
+        self.hold_velocity = None
         self.yaw_rate = 0.0
         self.limited = False
         self.control_frame = None
@@ -97,14 +98,23 @@ class FlightController:
             self.position_integral[:] = 0
         elif self.position_hold is None and np.linalg.norm(v.world_velocity()) < 0.05:
             self.position_hold = v.s.pos.copy()
-        if self.position_hold is not None:
+        if self.position_hold is None:
+            self.hold_velocity = None
+        else:
+            # PA: filtered damping velocity (0.4 s), mirrored from qysim.controller.
+            ground = v.world_velocity()
+            if self.hold_velocity is None:
+                self.hold_velocity = ground.copy()
+            else:
+                self.hold_velocity = self.hold_velocity + (ground - self.hold_velocity) * (dt / (0.4 + dt))
             error = self.position_hold - v.s.pos
             if keep_depth:
                 error[2] = 0
             if not self.limited:
                 self.position_integral = np.clip(self.position_integral + error * dt, -0.5, 0.5)
-            target = q_rot(q_conj(frame), 0.8 * error + 0.15 * self.position_integral)
-            target -= 0.25 * velocity
+            # PA: hold gains retuned in qysim.controller (HOLD_KP/KI/KD); mirrored so only sensing differs.
+            target = q_rot(q_conj(frame), 1.0 * error + 0.5 * self.position_integral)
+            target -= 0.3 * q_rot(q_conj(frame), self.hold_velocity)
             target = np.clip(target, -limits, limits)
         jerk_command = 256.0 * (target - self.velocity_target) - 32.0 * self.acceleration
         self.acceleration = np.clip(
@@ -114,6 +124,10 @@ class FlightController:
         old_integral = self.velocity_integral.copy()
         settling = (np.abs(error) < 0.05) & (np.abs(self.acceleration) < 0.05)
         integration_error = error if self.position_hold is not None else np.where(settling, error, 0.0)
+        if not active:
+            # PA: release anti-windup from qysim.controller, mirrored so only sensing differs.
+            unwind = (~settling) & (error * old_integral < 0.0)
+            integration_error = np.where(unwind, error, integration_error)
         self.velocity_integral = np.clip(old_integral + integration_error * dt,
                                          -v.authority[:3] / v.M, v.authority[:3] / v.M)
         # Normalized gains derived from effective mass and independent axis authority.

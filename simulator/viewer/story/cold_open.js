@@ -267,12 +267,18 @@ export function installColdOpen({
     if (speaking || !queue.length) return;
     const next = queue.shift();
     const language = getLanguage();
-    speaking = {...next, until: time + lineSeconds(next.text, language) * (getFidelity().get("radioDuration") ?? 1)};
+    const scale = getFidelity().get('radioDuration') ?? 1;
+    const token = (speaking?.token || 0) + 1;
+    speaking = {...next, token, until: time + lineSeconds(next.text, language) * scale};
     speaker.textContent = next.speaker;
     words.textContent = next.text;
     radio.classList.add('speaking');
     log.push({id: next.id, at: Math.round(time * 10) / 10, text: next.text});
     Promise.resolve(voice.playLine?.({speaker: next.speaker, text: next.text, language}))
+      .then(function synced(result) {
+        if (!speaking || speaking.token !== token || !result?.duration) return;
+        speaking.until = Math.max(speaking.until, time + result.duration * scale);
+      })
       .catch(function quiet() {});
   }
   function hintLines(id) {
@@ -386,6 +392,9 @@ export function installColdOpen({
     if (!director || ended) return;
     report.skipped = source;
     queue = [];
+    speaking = null;
+    radio.classList.remove('speaking');
+    voice.stop?.();
     applyView(director.skip(now()));
   }
   function end() {
@@ -397,7 +406,7 @@ export function installColdOpen({
     radio.classList.remove('speaking');
     queue = [];
     voice.stop?.();
-    const data = chapterCardData({id: 'prologue', title: STRINGS.card.chapterTitle, scenario: 'tutorial_pool'});
+    const data = chapterCardData({id: 'prologue', title: STRINGS.card.chapterTitle, scenario: 'harbor_shallows'});
     data.id = 'cold_open_flashback';
     data.title = STRINGS.card.title;
     const card = showTitleCard(data, {duration: CARD_MS});

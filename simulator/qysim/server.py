@@ -38,6 +38,7 @@ from .qirc import QircControls
 from .link_loss import LINK_LOSS_S
 from .room import Room
 from .start_point import apply_near_target_start
+from .weather import parse_weather
 from .state_wire import STATIC_ONCE, StaticOnceTracker, parse_caps
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -761,7 +762,11 @@ class SimHost:
         elif t == "scenario":
             seed = msg.get("seed")
             tide_start = parse_tide_start(msg)
+            # Optional presentation weather (free dive's location card); validated before anything changes.
+            weather = parse_weather(msg["weather"]) if "weather" in msg else None
             room.reset(msg.get("key", "open_water"), int(seed) if seed not in (None, "") else None)
+            if weather is not None:
+                room.set_weather(weather)
             if tide_start is not None and room.primary.world.current.tide is not None:
                 room.primary.world.current.set_tide_start(tide_start)
             self.world_version += 1
