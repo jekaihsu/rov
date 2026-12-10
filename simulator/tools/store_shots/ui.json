@@ -7,9 +7,9 @@
     "09-results": "prologue",
     "06-deck": "harbor_inspection",
     "07-menu": "main",
-    "08-guide": "korean_castle",
+    "08-tear": "aquaculture_pen",
     "10-gamepad": "controls",
-    "04-wreck": "korean_castle",
+    "04-wreck": "free_dive_wreck",
     "11-reef": "coral_reef",
     "12-stick": "cold_open_jacket"
   },
@@ -18,16 +18,34 @@
     "04-wreck": {
       "subject": "wreck",
       "eye": [
-        16,
-        0,
-        25
+        26.5,
+        90,
+        28.5
       ],
-      "heading": 0,
-      "pitch": -6,
+      "heading": 287,
+      "pitch": -10,
+      "lamp": 2
+    },
+    "08-tear": {
+      "subject": "net",
+      "eye": [
+        4.3,
+        -0.6,
+        6.9
+      ],
+      "heading": 45,
+      "pitch": 20,
       "lamp": 2
     },
     "11-reef": {
       "subject": "coral",
+      "eye": [
+        14.5,
+        11.5,
+        8.8
+      ],
+      "heading": 206,
+      "pitch": -16,
       "lamp": 0
     }
   }
