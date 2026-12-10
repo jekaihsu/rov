@@ -34,7 +34,7 @@
   "chapters": {
     "prologue": {
       "title": "Prologue · Before qualifying",
-      "summary": "Qualify in the Qingyu harbour pool and sheltered water offshore."
+      "summary": "Qingyu harbour shallows and sheltered water: finish the procedures and qualify."
     },
     "ch1": {
       "title": "Chapter 1 · Harbours and ships",
@@ -47,13 +47,13 @@
   },
   "contracts": {
     "p0_induction": {
-      "title": "Pool induction",
+      "title": "Harbour shallows induction",
       "clientName": "YX Marine Services · Training",
-      "summary": "Ma Li flies alongside. Observe depth drift at the north wall, then photograph three plates.",
-      "brief": "Qingyu training pool. Fresh water, no current. Zhou Kai has the tether and Ma Li is coaching. Photograph the north, east and south wall plates in that order. Lin Cen will check the shots.",
+      "summary": "Ma Li flies alongside. Read pile 2, the crab pot and the pontoon shackle; learn depth hold when you drift.",
+      "brief": "Sheltered harbour shallows, overcast morning, slack water. Zhou Kai on the tether, Ma Li beside you. We train in the harbour and stay inside. Bring back photos of the pile plate, crab pot and chain shackle for Lin Cen.",
       "radio": {
         "speaker": "Lin Cen",
-        "start": "R-One, Tide Control. First watch together. Check in.",
+        "start": "R-One, Tide Control. We train in the harbour today. No trip outside.",
         "done": "Secure the deck. Procedure complete."
       }
     },

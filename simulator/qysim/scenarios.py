@@ -824,6 +824,12 @@ def cold_open_jacket() -> Scenario:
     return build_site()
 
 
+def harbor_shallows() -> Scenario:
+    """In-port shallows for the directed prologue (qysim/harbor_shallows.py); pool training stays on tutorial_pool."""
+    from .harbor_shallows import harbor_shallows as build_site
+    return build_site()
+
+
 def harbor_inspection_turbid() -> Scenario:
     """Chapter-1 turbid harbour turn (qysim/chapter1.py): 1.5 m vis and pile-A standoff spawn."""
     from .chapter1 import harbor_inspection_turbid as build_site
@@ -872,6 +878,7 @@ LIBRARY = {
     "coral_reef": coral_reef,
     "seagrass_meadow": seagrass_meadow,
     "harbor_inspection": harbor_inspection,
+    "harbor_shallows": harbor_shallows,
     "harbor_quay": harbor_quay,
     "harbor_growth": harbor_growth,
     "harbor_signoff": harbor_signoff,
