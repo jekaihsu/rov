@@ -4,7 +4,7 @@ import { createStateMerger, VIEWER_CAPS } from './state_merge.js';
 import { createCameraRig } from './camera_rig.js';
 import {getFidelity} from './fidelity.js';
 import { updateTetherOperations } from './tether/operations.js';
-import { tensionColor, warnLoad, gaugePercent } from './tether/tension.js';
+import { tensionColor, warnLoad, gaugePercent, CABLE_TUBE_SHADE } from './tether/tension.js';
 import { cableTensionColor } from './tether/snag_focus.js';
 import { installProcedure } from './procedure/index.js';
 import { rotorRate } from './procedure/deck_flow.js';
@@ -320,6 +320,7 @@ const brokenLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('posit
   new THREE.LineDashedMaterial({ color: 0xff4757, dashSize: .35, gapSize: .25 }));
 brokenLine.frustumCulled = false; brokenLine.visible = false; scene.add(brokenLine);
 const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: 0 });
+tubeMat.color.setScalar(CABLE_TUBE_SHADE);
 const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
 let tetherTarget = [], tetherDisp = [], tetherInfo = null;
 const cable = new Cable(tubeMat, {fadeNearCamera: true});

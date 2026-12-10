@@ -9,6 +9,12 @@ const colLow = new THREE.Color('#e9c534');
 const colWarn = new THREE.Color('#ffb020');
 const colBreak = new THREE.Color('#ff3040');
 
+// Albedo of the lit cable tube relative to the tension colours above, which are screen colours for the thin
+// helper line and the gauges. A wet, fouled jacket under shallow daylight then reads as a dark line, as in the
+// cold open, instead of clipping to a glowing worm next to the camera. Rendering only; an assumption, since the
+// vehicle's tether jacket colour and reflectance are not in docs/reference.
+export const CABLE_TUBE_SHADE = 0.35;
+
 function clamp01(value) {
   return Math.min(1, Math.max(0, value));
 }
