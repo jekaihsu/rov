@@ -28,9 +28,9 @@ CONDITIONS = {
     "Rough sea": ("day", 0.62, 6, 0),
     "Rain": ("day", 0.91, 3, 0.9),
 }
-# NED metres. Under water: 5 m deep south of leg C, looking north and slightly up, the sun from the left.
-UNDER_EYE = (10.67, -6.64, 5.0)
-UNDER_TARGET = (14.9, -5.1, 3.8)
+# NED metres. Under water: 5 m deep, 2.4 m south of leg C, looking north and slightly up, the sun from the left.
+UNDER_EYE = (12.11, -6.10, 5.0)
+UNDER_TARGET = (14.9, -5.1, 4.2)
 SURFACE_VIEW = [[-6, -9, -2.2], [20, 4, -9]]
 VIEWS = (("surface", 0), ("lamps-off", 0), ("lamps-on", 2))
 SETTLE_FRAMES = 36

@@ -40,7 +40,7 @@ const frameMetering = {...ambientMetering};
 // lamp-lit foreground and stops lifting the black water, whose only light is the lamps' own veil, towards grey.
 // The gain ceiling falls from the lamp setting to NIGHT_LAMP_CEILING with the darkness. Assumption, like every
 // metering number (fx/README.md); worlds without weather never use it.
-const NIGHT_LAMP_CEILING = 50;
+const NIGHT_LAMP_CEILING = 120;
 const lampMetering = {...EXPOSURE, balance: 1};
 
 function lampMeterFor(scene) {

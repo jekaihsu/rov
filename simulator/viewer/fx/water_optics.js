@@ -149,8 +149,9 @@ export const WATER_COMMON = /* glsl */ `
   float waterCaustic(vec3 world) {
     if (uWaterCaustic.x <= 0.0 || world.y > 0.0) return 1.0;
     // Project along the refracted sun onto the surface, so vertical faces carry the pattern too.
-    vec2 p = (world.xz - world.y * uWaterSunDir.xz / max(uWaterSunDir.y, 0.3)) * 1.15;
-    p += vec2(0.31, 0.17) * uWaterCaustic.z;
+    // Vertical faces also get a slow ripple with height, as focal lines sweep over them.
+    vec2 p = (world.xz - world.y * uWaterSunDir.xz / max(uWaterSunDir.y, 0.3)) * 1.9;
+    p += vec2(0.31, 0.17) * uWaterCaustic.z + vec2(sin(world.y * 2.3), cos(world.y * 1.9)) * 0.6;
     float a = sin(p.x * 3.2 + sin(p.y * 2.7 + uWaterCaustic.z * 1.1));
     float b = sin(p.y * 3.7 - sin(p.x * 2.2 - uWaterCaustic.z * 0.9));
     float network = pow(max(0.0, 1.0 - abs(a + b)), 5.0);
