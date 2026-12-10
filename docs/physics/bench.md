@@ -31,7 +31,7 @@ node --test simulator/tests/*.mjs
 | pile | 0.6 / 1.2 m/s 初速無動力正撞半徑 0.4 m 圓樁。依正式船體碰撞球第一次接觸與分離取樣，算反彈對地速度及動能損失比例（含接觸期間水阻、平移附加質量與轉動慣量）。仍呼叫 `World.vehicle_contact` 的懲罰力矩。PD（#151）尚未合併，合併後改走掃掠碰撞介面 | 0.330 / 0.655 m/s；損失 56.7% / 59.3%。樁材與保險桿剛度缺實測，依模擬曲線做回歸 |
 | station | 定深、定點輔助，初速零，均勻 0.4 m/s 橫流 15 s。指定有效 DVL 與理想位置回授，以真值計算對初始鎖點的水平距離 | 峰值 0.0671 m、RMS 0.0302 m、末值 0.0014 m。這是控制器測試，感測器漂移、失鎖與實際定位精度另需量測 |
 | stability | 從 1.5 m/s 前進做 600 s 中性浮力無動力滑行，每步檢查有限值與總動能；無外力做功時能量應單調下降 | 動能最大單步增加 3.5e-26 J（捨入），總位移 2.242 m |
-| coupled_stability | 正式 open_water 場景，感測器、洋流、載具與纜線同步。解鎖定深及定點輔助，交替前後推 4 s、鬆桿 6 s，共 60,000 步。逐步檢查纜節點與剛體有限值、四元數單位長度與纜線完整性 | 動能峰值 0.138 J、最大水平偏移 0.604 m、張力峰值 4.61 N。帶動力時用這三者檢查發散，能量可隨馬達輸出增加 |
+| coupled_stability | 正式 open_water 場景，感測器、洋流、載具與纜線同步。解鎖定深及定點輔助，交替前後推 4 s、鬆桿 6 s，共 60,000 步。逐步檢查纜節點與剛體有限值、四元數單位長度與纜線完整性 | 動能峰值 0.138 J、均值 0.0212 J；最大水平偏移 0.604 m；張力峰值 4.61 N（8.29 s）、均值 0.401 N、RMS 0.512 N。帶動力時用這些統計量檢查發散，能量可隨馬達輸出增加。張力與動能不逐點比曲線（見「跨 CPU 與曲線穩定性」），深度與水平偏移仍逐點比 |
 | full_speed | 滿推前進 60 s。俯仰振幅是期間最大絕對俯仰角，須小於 3°；偏航率是期間最大絕對偏航角速度，須小於 0.02 rad/s。上限是規格值，不放寬 | 俯仰 2.21°、偏航率 6e-15 rad/s（PA 前為 35.66°、0.746 rad/s 的已知失敗） |
 | timing | 同一正式場景解鎖定點，暖機 100 步，量接著 500 個完整 Simulator.step 的呼叫執行緒 CPU 與牆鐘時間；排除 JIT、繪圖和檔案 I/O | 驗收平均單執行緒 CPU ≤2 ms。另列 p95、p99、最慢一步和超過 2 / 10 ms 的次數，方便區分平均成本和漏掉即時期限 |
 
@@ -42,7 +42,7 @@ node --test simulator/tests/*.mjs
 1. 新實測依自有資料規格保存原始資料、校正方式與條件，確認 manifest 的 synthetic 標記、軸向、量綱、纜長、供電、初速與控制模式。相同工況優先引用 X1 實測，逐筆保留來源與不確定度。[量測清單](../reference/x1-measurement-checklist.md)
 2. 在改動前後各跑一次並保留不同的輸出目錄。先用舊參考判讀超帶項，再比較實測殘差。單純縮小跨機型差距，無法證明 X1 擬真度提升。
 3. 需要換版時，先逐項對照 `docs/reference/real-rov-research.md` 與 `docs/reference/own/` 檢查新值是否合理（極速不超過額定、停止距離與轉向率合理、沒有和研究相反的退步）；不合理的項目不換版，改列為物理後續。全部核准後執行 `python simulator/tools/physics_bench/regenerate.py --basis "<commit、日期>"`（可先加 `--dry-run`）。它跑一次全部工況，印出每個指標的舊帶與新值並標出超出舊帶者，再用 `checkpoints(result)` 抽出前 20 步與 64 個等距原始步寫入 `curves/<case>.csv`，並依固定規則改寫 `bands.json`。這些小型數值檔是測試輸入。保留逐步輸出供審查，於本文件與 PR 說明列出超出舊帶的項目、前後值與物理理由。
-4. 帶寬規則寫在 `regenerate.py`：摘要採基準值 ±5%，時間至少一個 tick；超越量 ±0.5 個百分點，末端偏差 ±0.001；`full_speed` 上限、stability 能量門檻與計時預算是固定值，不由執行結果推導。曲線以各欄基準峰值的 5% 作絕對容差，避免過零點的相對誤差失真。換版後重做跨 CPU 檢查（參考 BLAS，以及 OpenBLAS 的 1 與 4 執行緒），確認差距遠小於 5%，再重新執行上述三組指令。CPU 與牆鐘耗時請附 CPU 型號、Python 與 Numba 版本；筆電需在目標硬體另測。
+4. 帶寬規則寫在 `regenerate.py`：摘要採基準值 ±5%，時間至少一個 tick；超越量 ±0.5 個百分點，末端偏差 ±0.001；`full_speed` 上限、stability 能量門檻與計時預算是固定值，不由執行結果推導。曲線以各欄基準峰值的 5% 作絕對容差，避免過零點的相對誤差失真。換版後用 `cross_kernel.py` 重做跨 CPU 檢查（下節），它套用兩條規則並在違反時以非零狀態結束：(1) 每個摘要指標從基準值到較近帶緣的距離至少是跨核心最大差距的 10 倍（`STABLE_MARGIN`；下緣為 0 的非負量只看上緣）；(2) 曲線欄位在所有核心下的完整逐步最大偏差不超過其容差的 10%（`STABLE_FRACTION`）才逐點比對，否則列入 `bands.json` 的 `statistics_only_columns`，改以有物理意義的統計量（峰值、均值、RMS、峰值時刻）加入摘要指標。再重新執行上述三組指令。CPU 與牆鐘耗時請附 CPU 型號、Python 與 Numba 版本；筆電需在目標硬體另測。
 5. `full_speed` 的 3° 與 0.02 rad/s 是規格上限。不要為了讓它通過而放寬上限；若日後物理改動使它失敗，修物理，或在 `EXPECTED_FAILURES` 註明原因並開後續。
 
 ## PA 換版（2026-12-10）
@@ -72,6 +72,32 @@ node --test simulator/tests/*.mjs
 
 只有曲線超出 5% 峰值容差、摘要仍在帶內的工況：heave（附加質量 30→15 kg，暫態較快）、yaw（轉動附加慣量與轉速延遲）、bollard（推力隨轉速一階上升，穩態因裝機損失 293.2→288.4 N）、cable_6m_0.5ms 與 cable_10m_0.25ms（相對水速阻尼）、pile_0.6ms 與 pile_1.2ms（接觸前後的水阻與附加質量改變接觸力時序）。
 
-**跨 CPU 檢查**（全部工況，比較完整精度數值與逐步曲線雜湊）：OpenBLAS 0.3.34 的 1 與 4 執行緒逐位元相同。以 Debian netlib 參考 BLAS／LAPACK 3.12 重新編譯 NumPy 2.5.3 後，最大相對差 6.4e-5（coupled_stability.max_excursion_m），其餘 ≤8.4e-8 或在近零量（heading.final_error 約 5e-13、full_speed.yaw_rate 約 1e-14）的捨入層級；所有摘要與曲線檢查通過，所以半寬維持 5%。另以 `OPENBLAS_CORETYPE=Prescott`（較舊的 SIMD 核心）試跑：摘要最大相對差 3.9e-4（coupled_stability.peak_J），全部在帶內，但 coupled_stability 的 gland_N 曲線在 371.43 s 的一個取樣點差 0.158 N，超過 0.082 N 的曲線容差；同一取樣點的位置只差 0.15 mm。這是 600 s 耦合場景中纜張力尖峰對捨入的敏感，列為後續，不放寬容差。
+## 跨 CPU 與曲線穩定性（2026-12-10）
+
+CI 的 GitHub runner 在 coupled_stability 的 gland_N 逐點曲線上失敗（同一點本機 Prescott 核心也重現）。耦合纜線＋定點迴路約 8 s 後會把浮點運算順序的差異放大成張力尖峰出現在不同 tick，所以單一機器產生的逐點帶不適合跨 CPU 基準。量測方法：
+
+```bash
+for k in Prescott Nehalem Sandybridge Haswell SkylakeX; do for t in 1 4; do
+  OPENBLAS_CORETYPE=$k OPENBLAS_NUM_THREADS=$t python simulator/tools/physics_bench/cross_kernel.py run out/${k}_$t
+done; done
+python simulator/tools/physics_bench/cross_kernel.py run out/default            # 本機預設核心（SkylakeX）
+<NumPy 連到 netlib BLAS 的 python> simulator/tools/physics_bench/cross_kernel.py run out/refblas
+python simulator/tools/physics_bench/cross_kernel.py compare out --base default
+```
+
+OpenBLAS 0.3.34；`Prescott` 在這版選到 Katmai 核心，`Zen` 會選到 Haswell 核心所以不另列。參考 BLAS 為 Debian netlib BLAS／LAPACK 3.12，NumPy 2.5.3 以 `-Dblas=blas -Dlapack=lapack` 重新編譯。每個核心的 1 與 4 執行緒逐位元相同。下表是各核心相對預設核心的最大偏差：摘要為相對差，曲線欄位為完整 100 Hz 軌跡最大偏差除以該欄逐點容差。
+
+| 核心 | peak_J | mean_J | max_excursion_m | peak_N | mean_N | rms_N | peak_time_s | gland_N 逐點 | hull_kinetic_J 逐點 | 其他曲線欄位最大 | 其他摘要最大 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Prescott（Katmai） | 3.9e-4 | 5.8e-5 | 1.1e-4 | 5.4e-10 | 2.0e-5 | 1.4e-5 | 0 | 22.9× | 0.16× | 0.0082×（coupled excursion_m） | 1.3e-7（cable_10m_0.25ms.mean_N） |
+| Nehalem | 3.9e-4 | 1.4e-5 | 2.3e-4 | 3.5e-10 | 7.1e-5 | 1.1e-4 | 0 | 14.6× | 0.12× | 0.0065× | 2.0e-7 |
+| Sandybridge | 6.8e-8 | 4.6e-5 | 5.0e-5 | 7.0e-10 | 1.0e-5 | 7.0e-5 | 0 | 8.4× | 0.14× | 0.0046× | 1.5e-7 |
+| Haswell | 3.9e-4 | 2.8e-5 | 7.3e-5 | 3.3e-10 | 5.2e-7 | 8.4e-5 | 0 | 9.7× | 0.19× | 0.0087× | 2.3e-8 |
+| SkylakeX | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 參考 BLAS | 7.9e-10 | 1.1e-5 | 6.4e-5 | 7.5e-12 | 5.9e-5 | 5.5e-5 | 0 | 14.1× | 0.14× | 0.0066× | 8.4e-8 |
+
+結論：只有 coupled_stability 的 gland_N（最多 23 倍容差）與 hull_kinetic_J（0.19 倍，超過 0.1 的穩定門檻）不適合逐點比對，列入 `statistics_only_columns`，改比張力峰值、均值、RMS、峰值時刻與動能峰值、均值。這些統計量跨核心最大相對差 3.9e-4，離 5% 帶緣超過 100 倍；張力峰值在 8.29 s，早於軌跡開始分岔的約 8.5 s，第二高的尖峰只有 4.05 N，所以峰值時刻穩定。其他所有工況的曲線欄位最大只到容差的 0.009 倍，維持逐點比對；摘要最大相對差 2e-7（近零量 heading.final_error、full_speed.yaw_rate 為捨入層級，帶寬是絕對值）。`cross_kernel.py compare` 對目前的 `bands.json` 以 exit 0 通過兩條規則。
+
+**仍能抓到真的物理退步**：只在記憶體中把纜線法向阻力係數 `cd_normal` 乘 1.1（未提交），coupled_stability 的 `check()` 失敗：peak_N 4.129 N 超出〔4.376, 4.837〕，水平偏移曲線也超出容差。均值與 RMS 張力只變 +1.1% 與 +0.8%，在 5% 帶內；同樣的擾動在 cable_6m_0.5ms 只讓峰值 −1.9%、均值 +2.4%，該工況仍通過。也就是說 5% 帶對 10% 阻力係數的敏感度主要靠張力峰值，這是既有帶寬設計的限制，列為後續（以參數敏感度推導帶寬），本 PR 不改。
 
 離線工具重用 #111 的一維 `scalar_response`。`glide_time` 仍留在 `reference.py`，供和文獻的整段滑行位移對照；它不再當作 coast 的通過條件，因為 20 s 位移的 63.2% 時間會跟著 8 s 滿推後的偏航相位改變。[#111 程式版本](https://github.com/jekaihsu/rov/blob/5ace3fc28f0da0836307f25f59f7367914d575f6/simulator/qysim/model_o.py) · [#112 程式版本](https://github.com/jekaihsu/rov/blob/eed103a5ca27d8fa660d377f8f43ee2698ae1781/simulator/tools/sysid/field.py)

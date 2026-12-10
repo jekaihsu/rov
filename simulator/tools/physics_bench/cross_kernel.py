@@ -86,7 +86,9 @@ def violations(config, table):
                 problems.append(f"{name}.{column}: pointwise deviation {worst:.3g} of tolerance")
         for metric, (value, per_run) in entry["metrics"].items():
             low, high = config["cases"][name][metric]
-            room = min(value - low, high - value)
+            # A lower edge of exactly 0 is the floor of a non-negative quantity (a maximum of an absolute
+            # value, an energy gain, a fraction), not a band edge a numerical spread could cross.
+            room = high - value if low == 0 else min(value - low, high - value)
             worst = max(per_run.values())
             if room < STABLE_MARGIN * worst:
                 problems.append(f"{name}.{metric}: band room {room:.3g} is under {STABLE_MARGIN:g} x spread {worst:.3g}")

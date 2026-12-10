@@ -32,6 +32,16 @@ class PhysicsBench(unittest.TestCase):
         self.assertEqual(spec["pitch_amp_deg"][1], PITCH_LIMIT_DEG)
         self.assertEqual(spec["yaw_rate"][1], YAW_RATE_LIMIT)
 
+    def test_statistics_only_columns_exist(self):
+        """Columns exempt from the pointwise curve check must name real reference columns."""
+        from tools.physics_bench.report import HERE, REFERENCES
+
+        config = json.loads((HERE / "bands.json").read_text(encoding="utf8"))
+        for name, columns in config["statistics_only_columns"].items():
+            header = (REFERENCES / (name + ".csv")).read_text(encoding="utf8").splitlines()[0].split(",")
+            self.assertTrue(set(columns) <= set(header[1:]), name)
+            self.assertIn(name, config["rationale"]["statistics_only"])
+
     def test_full_speed_stability(self):
         """全速 60 秒穩定性：俯仰振幅須小於 3 度，偏航率須小於 0.02 rad/s。
 
