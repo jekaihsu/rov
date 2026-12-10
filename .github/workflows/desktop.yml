@@ -1,4 +1,4 @@
-# Manual Windows build only (workflow_dispatch). Never on pull_request or push — AGENTS.md CI budget.
+# Manual Windows build only (workflow_dispatch). Never on pull_request or push — CI budget, checked by tools/repo_contract.py.
 # Artifact name follows ROV_BUILD_EDITION: rov-windows-internal or rov-windows-steam.
 name: Windows desktop
 on:

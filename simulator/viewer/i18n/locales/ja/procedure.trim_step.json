@@ -1,0 +1,39 @@
+{
+  "kicker": "潜航前点検",
+  "title": "トリム",
+  "adjustTitle": "甲板に戻って調整",
+  "watchTitle": "トリム試験",
+  "rule": "海水でカメラと灯火だけなら、キールのバラストのまま。淡水、またはマニピュレータ・カメラ・灯火を足したら、もう一方。",
+  "adjustNote": "組み替えて、もう一度下ろせ。",
+  "watchNote": "スティックを離せ。浮くか、沈むか、傾くか。",
+  "water": {
+    "fresh": "淡水 {density} kg/m³",
+    "salt": "海水 {density} kg/m³",
+    "custom": "水密度 {density} kg/m³"
+  },
+  "gear": {
+    "camera": "カメラ",
+    "lamps": "灯火",
+    "gripper": "マニピュレータ",
+    "lamp": "灯火"
+  },
+  "baseline": "{name}：基準質量に含む",
+  "off": "{name}：未装着（{kg} kg）",
+  "extra": "{name}：追加 {kg} kg",
+  "keel": "キールのバラストのまま",
+  "both": "浮力材 {foam} L、錘 {lead} kg",
+  "foam": "浮力材 {foam} L",
+  "lead": "錘 {lead} kg",
+  "test": "トリム試験",
+  "back": "甲板に戻る",
+  "start": "作業を始める",
+  "anyway": "このまま作業を始める",
+  "again": "もう一度下ろす",
+  "verdicts": {
+    "ok": "この組み合わせでいい",
+    "sink": "沈んでいく",
+    "rise": "浮きすぎ",
+    "list": "艇体が傾いた",
+    "heavy": "沈みながら傾いた"
+  }
+}
