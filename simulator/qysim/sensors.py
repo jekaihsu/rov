@@ -100,7 +100,10 @@ class SensorConfig:
     depth_reference_c: float = 26.0
     depth_temp_m_per_c: float = 0.0004
     vertical_fusion_tau_s: float = 0.5      # pressure + vertical accelerometer complementary filter
-    tilt_tau_s: float = 0.7
+    # Accelerometer leveling gain of the attitude filter. 0.7 s made the estimate an inclinometer that tracks the
+    # full apparent-gravity tilt within 2 s; a gyro-led filter corrects over about 10 s, so a 1-2 s push leaves
+    # 10-20 % of atan(a/g), the usual MEMS dynamic-accuracy range [assumption, not X1 data].
+    tilt_tau_s: float = 10.0
     tilt_max_deg: float = 8.0
     dvl_max_tilt_deg: float = 45.0
     dvl_silt_limit: float = 0.85

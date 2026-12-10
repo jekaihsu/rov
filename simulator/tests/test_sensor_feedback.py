@@ -43,7 +43,9 @@ class FeedbackTests(unittest.TestCase):
             sim.vehicle.s.pos[2] += .002
             sim.sensors.step(.01, sim)
         roll, pitch, _ = sim.sensors.attitude(sim)
-        self.assertAlmostEqual(math.degrees(pitch), math.degrees(math.atan(1 / 9.81)), delta=.5)
+        # First-order approach to the apparent-gravity tilt over the 2 s push.
+        expected = math.atan(1 / 9.81) * -math.expm1(-2.0 / sim.sensor_config.tilt_tau_s)
+        self.assertAlmostEqual(math.degrees(pitch), math.degrees(expected), delta=.1)
         self.assertAlmostEqual(roll, 0)
         self.assertAlmostEqual(sim.sensors.frame.vz, .2, delta=.06)
         self.assertAlmostEqual(sim.sensors.frame.omega[2], sim.sensors.gyro_bias)
