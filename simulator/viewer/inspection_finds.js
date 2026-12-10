@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const FIND_COLORS = {grate_fish: 0x9caaa0, barnacle: 0xb9b29a, scuff: 0x714538, shackle: 0x57483d, feed: 0x846944};
+export const FIND_COLORS = {
+  grate_fish: 0x9caaa0, barnacle: 0xb9b29a, scuff: 0x714538, shackle: 0x57483d, feed: 0x846944,
+};
 
 export function findGeometry(kind) {
   const parts = [];

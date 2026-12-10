@@ -378,7 +378,8 @@ export function structureMaterial(kind, detail = 'medium') {
     if (kind === 'hull') material.defines.HULL_PLATE = 1;
     if (params.scan) addScanMaps(material, params, true, detail);
     material.customProgramCacheKey = function foulingProgramKey() {
-      return `structure-fouling-v7-${material.defines.FOUL_QUALITY}-${params.scan ? params.scan : '-'}-${kind === 'hull'}`;
+      const scan = params.scan ? params.scan : '-';
+      return `structure-fouling-v7-${material.defines.FOUL_QUALITY}-${scan}-${kind === 'hull'}`;
     };
   }
   if (params.alphaTest) {
