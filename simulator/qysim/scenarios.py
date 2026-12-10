@@ -205,13 +205,13 @@ def open_water() -> Scenario:
         "open_water", "開放水域熟悉", "四個檢查點圍成一圈，每段不到十二公尺。出去走西側，回來走東側，不要原路折返。",
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
         # The launch pose is main's (the physics bench flies it). The site mooring stands off the first leg so
-        # its buoy and riser stand on the right of the onboard frame (about 30 degrees off the bow), the riser
-        # dropping out of frame below.
+        # its buoy and riser stand on the right of the onboard frame (about 28 degrees off the bow, 9 m off), the
+        # riser dropping out of frame below.
         water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
-        tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 5.4, 2.9, 25.0),
+        tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 9.0, 3.8, 25.0),
         # The last school holds station round the mooring riser, as fish do round buoys and their lines. Its home
-        # is mid-water, 14 m from the launch, so the spawn frame draws it at card detail (no extra atlas load).
-        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (4.6, 4.0, 14.0), "count": 26}],
+        # is deep, 19 m from the launch, so the spawn frame draws it at card detail (no extra atlas load).
+        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (8.5, 4.0, 17.0), "count": 26}],
         objectives=[Objective("checkpoint", f"檢查點 {i + 1}", p, radius=2.2) for i, p in enumerate(pts)]
                    + [Objective("surface", "回到投放點上浮", (-2, 0, 0.8), radius=3.5)])
 

@@ -102,7 +102,7 @@ const BUOY_DEEP = new THREE.Color(0x2c3023);
 function buoyProfile(radius, top, bottom) {
   const points = [new THREE.Vector2(0, top + .08), new THREE.Vector2(radius * .7, top + .06),
     new THREE.Vector2(radius, top)];
-  for (let i = 0; i <= 18; i++) points.push(new THREE.Vector2(radius, top + (bottom - top) * i / 18));
+  for (let i = 0; i <= 12; i++) points.push(new THREE.Vector2(radius, top + (bottom - top) * i / 12));
   for (let i = 1; i <= 8; i++) {
     const angle = i / 8 * Math.PI / 2;
     points.push(new THREE.Vector2(Math.max(radius * Math.cos(angle), .001), bottom - radius * Math.sin(angle)));
@@ -134,7 +134,7 @@ function drawBuoy(set, obstacles, consumed) {
   const top = toThree(buoy.p0);
   const bottom = toThree(buoy.p1);
   const radius = buoy.radius - .01;
-  const geometry = new THREE.LatheGeometry(buoyProfile(radius, top.y, bottom.y), 40);
+  const geometry = new THREE.LatheGeometry(buoyProfile(radius, top.y, bottom.y), 32);
   geometry.translate(top.x, 0, top.z);
   buoyColours(geometry, buoy.name);
   consumed.add(buoy.name);
