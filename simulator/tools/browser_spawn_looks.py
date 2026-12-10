@@ -98,7 +98,8 @@ def main():
                     page.wait_for_function("!!window.__viewer.scene.getObjectByName('spool-station-boat')",
                                            timeout=timeout(90000))
                 if key == 'wreck_survey':
-                    wreck_ready = "window.__viewer.scene.getObjectByName('WreckChenjiaoLOD')?.levels.length === 3"
+                    # scene_models.js loads only the LOD level the camera is on (SceneModelLOD).
+                    wreck_ready = "window.__viewer.scene.getObjectByName('SceneModelLOD')?.levels.length >= 1"
                     page.wait_for_function(wreck_ready, timeout=timeout(90000))
                 page.evaluate('''() => new Promise((resolve) => {
                   requestAnimationFrame(() => requestAnimationFrame(resolve));

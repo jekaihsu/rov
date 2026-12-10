@@ -96,9 +96,40 @@ function seastarGeometry() {
 
 /** Blade rooted at the origin, 1 m tall along +Y (instances scale it); width for kelp or seagrass. */
 function bladeGeometry(kind) {
-  const g = new THREE.PlaneGeometry(kind === 'seagrass' ? .07 : .18, 1, 1, 7);
+  if (kind === 'seagrass') return seagrassShoot();
+  const g = new THREE.PlaneGeometry(.18, 1, 1, 7);
   g.translate(0, .5, 0);
   return g;
+}
+
+// One seagrass shoot: five narrow strap leaves of unequal length from a common sheath, fanned a little and arching
+// outwards (eelgrass-like, about 1-2 cm wide at instance scale). Still 1 m tall along +Y, rooted at the origin.
+const SHOOT_LEAVES = [[0, 1, .02], [1.3, .82, .05], [2.6, .93, .07], [3.9, .7, .09], [5.2, .86, .06]];
+function seagrassShoot() {
+  const leaves = SHOOT_LEAVES.map(function leaf([turn, length, lean]) {
+    const g = new THREE.PlaneGeometry(.022, length, 1, 5);
+    g.translate(0, length / 2, 0);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = p.getY(i) / length;
+      p.setZ(i, p.getZ(i) + lean * 4 * t * t);
+    }
+    g.rotateY(turn);
+    return g;
+  });
+  const out = new THREE.BufferGeometry();
+  const positions = [];
+  const indices = [];
+  for (const g of leaves) {
+    const base = positions.length / 3;
+    positions.push(...g.attributes.position.array);
+    for (const index of g.index.array) indices.push(base + index);
+    g.dispose();
+  }
+  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  out.setIndex(indices);
+  out.computeVertexNormals();
+  return out;
 }
 
 /** Plumose anemone placeholder: a short column with a frilled crown, 1 m tall along +Y (instances scale it). */

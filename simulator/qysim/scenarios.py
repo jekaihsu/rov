@@ -224,7 +224,7 @@ def jacket_inspection() -> Scenario:
         start_pos=(10.0, 0.0, 6.0), start_heading_deg=0, start_pitch_deg=-6, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=60.0,
         # Jackets work as artificial reefs: schools hold round the legs and braces (fish_kit offshore species).
-        fish_schools=[{"home": p, "count": 30} for p in ((12.5, -6.5, 7.0), (27.5, 6.5, 12.0),
+        fish_schools=[{"home": p, "count": 30} for p in ((13.0, -1.5, 4.0), (27.5, 6.5, 12.0),
                                                          (20.0, -9.5, 18.0), (12.0, 7.5, 24.0))],
         objectives=objs + [Objective("surface", "回收上浮", (-3, 0, 0.5), radius=3.0)], time_limit_s=1200)
 
@@ -238,11 +238,12 @@ def monopile_current() -> Scenario:
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
         visibility_m=10.0,
-        # Launch beside the pile, the boat landing and J-tubes in frame; depth hold keeps the pose in 1.8 kn.
-        start_pos=(5.0, -2.5, 5.0), start_heading_deg=20, start_pitch_deg=-6, start_depth_hold=True,
+        # Launch off the east face: the boat landing, the transition piece flange and the pile in frame.
+        # Depth hold keeps the pose in the 1.8 kn current until the pilot flies.
+        start_pos=(11.0, 8.5, 3.0), start_heading_deg=305, start_pitch_deg=-4, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
         # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
-        fish_schools=[{"home": p, "count": 30} for p in ((15.0, -6.5, 8.0), (9.5, 4.0, 15.0), (16.0, 6.0, 24.0))],
+        fish_schools=[{"home": p, "count": 30} for p in ((11.0, 4.5, 6.0), (9.5, -4.0, 15.0), (16.0, 6.0, 24.0))],
         objectives=[Objective("station_keep", "樁前 12 m 懸停 30 秒", stand, radius=1.0, hold_s=30.0,
                               face_point=(15.0, 0.0, 12.0))])
 

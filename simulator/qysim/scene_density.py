@@ -22,8 +22,8 @@ from .site_dressing import SNAG_HOLD_DEBRIS, snaggable
 from .world import Box, Cylinder, SnagFeature
 
 CHAIN_RADIUS = 0.09         # m, capsule round a stud-link chain of about 50 mm bar (same as the harbour chain)
-BUOY_RADIUS = 0.6           # m, 1.2 m marker buoy
-BUOY_DRAFT = 0.55           # m, depth of the buoy's lower pole
+BUOY_RADIUS = 0.45          # m, 0.9 m diameter spar-shaped mooring buoy
+BUOY_DRAFT = 0.95           # m, depth of the buoy's lower pole
 SINKER_HALF = (0.6, 0.6, 0.35)
 
 
@@ -49,7 +49,7 @@ def site_mooring(name: str, north: float, east: float, seabed: float) -> list:
         bow = 0.9 * math.sin(math.pi * t)
         riser.append((north + (top[0] - north) * t - bow * 0.4, east + (top[1] - east) * t + bow,
                       (seabed - SINKER_HALF[2] * 2) + (top[2] - (seabed - SINKER_HALF[2] * 2)) * t))
-    buoy = Cylinder(f"{name} buoy", _round((top[0], top[1], -0.25)), _round(top), BUOY_RADIUS, "marker_buoy")
+    buoy = Cylinder(f"{name} buoy", _round((top[0], top[1], -0.45)), _round(top), BUOY_RADIUS, "marker_buoy")
     seabed_parts = snaggable([sinker] + _chain(f"{name} ground chain", ground), SNAG_HOLD_DEBRIS)
     return seabed_parts + _chain(f"{name} riser", riser) + [buoy]
 

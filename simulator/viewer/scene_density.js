@@ -85,9 +85,9 @@ function buoyGrowth(set, obstacles) {
   if (!buoy) return;
   const turn = seededTurns(buoy.name);
   const modules = [];
-  for (let i = 0; i < 10; i++) {
-    const angle = i / 10 * Math.PI * 2 + turn() * .3;
-    const depth = .12 + (i % 3) * .14;
+  for (let i = 0; i < 12; i++) {
+    const angle = i / 12 * Math.PI * 2 + turn() * .3;
+    const depth = .2 + (i % 4) * .17;
     const name = i % 3 === 2 ? 'filaments-ascidians' : 'barnacles-' + (i % 2 ? 30 : 60);
     const at = new THREE.Vector3(-buoy.p0[1] + buoy.radius * Math.sin(angle), -depth,
       buoy.p0[0] + buoy.radius * Math.cos(angle));
