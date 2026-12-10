@@ -15,7 +15,9 @@ from _browser import http_base, launch, timeout, ws_base
 
 SCENES = ('cold_open_jacket', 'harbor_inspection', 'hull_inspection', 'aquaculture_pen',
           'open_water', 'wreck_survey', 'tutorial_pool')
-OUT = Path(__file__).resolve().parents[2] / 'docs/design/scene-look-v1'
+# ROV_LOOKS_SCENES picks another scene list (comma separated); ROV_LOOKS_OUT another output folder.
+EXTRA_SCENES = tuple(filter(None, os.getenv('ROV_LOOKS_SCENES', '').split(',')))
+OUT = Path(os.getenv('ROV_LOOKS_OUT') or Path(__file__).resolve().parents[2] / 'docs/design/scene-look-v1')
 
 
 def forward_commands(viewer, host):
@@ -71,7 +73,7 @@ def main():
     selected = set(filter(None, os.getenv('ROV_LOOKS_ONLY', '').split(',')))
     with sync_playwright() as playwright:
         browser = launch(playwright, headless=True)
-        for key in SCENES:
+        for key in EXTRA_SCENES or SCENES:
             if selected and key not in selected:
                 continue
             page = browser.new_page(viewport={'width': 1600, 'height': 900}, device_scale_factor=1)

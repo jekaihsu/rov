@@ -1,0 +1,105 @@
+// Scene density for the open-water and wreck scenes (task T1): attached growth and the lost pot that dress the
+// server's new fittings (qysim/scene_density.py). Everything reuses the CC0 harbour models already shipped in
+// models/harbor (credits in models/CREDITS.md), drawn through harbor_props.js with its distance bands, so no new
+// asset bytes are loaded. Collidable pieces (chains, plates, boom, buoy, sinker) are drawn by structures.js from
+// their obstacles; this module only adds growth thinner than the scene tolerance and draws the lost pot inside its
+// snag capsule.
+//
+//   sceneDensity(set, obstacles, consumed);   // from buildStructures(); a no-op for every other scenario
+import * as THREE from 'three';
+import {growth, prop} from './harbor_props.js';
+
+const UP = new THREE.Vector3(0, 1, 0);
+// Wreck-frame points (metres: +x bow, +y port, +z up from the model origin) on the listed forecastle.
+// Starboard rail, windlass and bitts, where encrusting growth gathers on an old wreck at this depth.
+const WRECK_GROWTH = [
+  [14.8, -4.95, 3.9, 0], [16.9, -4.95, 3.9, 1], [17.8, -4.9, 3.92, 2], [18.9, -4.7, 3.97, 0],
+  [19.8, -4.45, 4.06, 1], [20.9, -4.05, 4.17, 2], [21.8, -3.6, 4.27, 0], [22.7, -3.15, 4.42, 1],
+  [18.1, -1.3, 6.2, 2], [18.0, -2.4, 5.6, 0], [17.4, -3.3, 4.38, 1], [19.4, -0.2, 5.15, 2],
+];
+const GROWTH_MODELS = ['barnacles-60', 'filaments-ascidians', 'barnacles-30'];
+// The forecastle lists about 14 degrees to starboard (deck height falls from port to starboard).
+const WRECK_LIST = THREE.MathUtils.degToRad(14);
+
+function toThree(ned) {
+  return new THREE.Vector3(-ned[1], -ned[2], ned[0]);
+}
+
+/** Map a point in a scene model's frame (+x forward, +y to port, +z up) to three space. */
+function modelPoint(model, local) {
+  const h = THREE.MathUtils.degToRad(model.heading_deg);
+  const c = Math.cos(h);
+  const s = Math.sin(h);
+  const north = model.origin[0] + c * local[0] + s * local[1];
+  const east = model.origin[1] + s * local[0] - c * local[1];
+  const depth = model.origin[2] - local[2];
+  return toThree([north, east, depth]);
+}
+
+function seededTurns(text) {
+  let state = 2166136261;
+  for (const char of text) state = Math.imul(state ^ char.charCodeAt(0), 16777619) >>> 0;
+  return function nextTurn() {
+    state = Math.imul(state ^ (state >>> 15), 2246822519) >>> 0;
+    state = (state + 0x6d2b79f5) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+// Deck rotation of the wreck: turn to the ship's heading, then roll by the list about the ship's length.
+function deckRotation(model, spin) {
+  const heading = THREE.MathUtils.degToRad(model.heading_deg);
+  const yaw = new THREE.Quaternion().setFromAxisAngle(UP, -heading + spin);
+  const along = new THREE.Vector3(Math.sin(-heading), 0, Math.cos(heading)).normalize();
+  const roll = new THREE.Quaternion().setFromAxisAngle(along, WRECK_LIST);
+  return roll.multiply(yaw);
+}
+
+function wreckDressing(set, obstacles, consumed) {
+  const model = (set.world.obstacles || []).find((ob) => ob.type === 'model' && ob.kind === 'wreck');
+  if (!model) return;
+  const turn = seededTurns(model.name);
+  for (const [x, y, z, kind] of WRECK_GROWTH) {
+    const at = modelPoint(model, [x, y, z]);
+    const size = .8 + turn() * .5;
+    prop(set, GROWTH_MODELS[kind], at, {rotation: deckRotation(model, turn() * Math.PI * 2),
+      scale: new THREE.Vector3(size, size, size)});
+  }
+  // Fallen plates and the boom carry the same growth on their upper faces.
+  for (const ob of obstacles.filter((o) => o.kind === 'wreck_plate')) {
+    const top = toThree([ob.center[0], ob.center[1], ob.center[2] - ob.half[2]]);
+    const rotation = new THREE.Quaternion().setFromAxisAngle(UP, turn() * Math.PI * 2);
+    prop(set, GROWTH_MODELS[Math.floor(turn() * 3)], top, {rotation, scale: new THREE.Vector3(1.2, 1, 1.2)});
+  }
+  const pot = obstacles.find((o) => o.name === 'Wreck lost pot');
+  if (pot) {
+    const rotation = deckRotation(model, .6);
+    prop(set, 'crab-pot', toThree(pot.point), {rotation, scale: new THREE.Vector3(1, .6, 1), obstacles: [pot]});
+    consumed.add(pot.name);
+  }
+}
+
+// Barnacles and ascidians round the buoy's wetted hull, bent to its radius like the harbour pile growth.
+function buoyGrowth(set, obstacles) {
+  const buoy = obstacles.find((o) => o.kind === 'marker_buoy');
+  if (!buoy) return;
+  const turn = seededTurns(buoy.name);
+  const modules = [];
+  for (let i = 0; i < 10; i++) {
+    const angle = i / 10 * Math.PI * 2 + turn() * .3;
+    const depth = .12 + (i % 3) * .14;
+    const name = i % 3 === 2 ? 'filaments-ascidians' : 'barnacles-' + (i % 2 ? 30 : 60);
+    const at = new THREE.Vector3(-buoy.p0[1] + buoy.radius * Math.sin(angle), -depth,
+      buoy.p0[0] + buoy.radius * Math.cos(angle));
+    const rotation = new THREE.Quaternion().setFromAxisAngle(UP, angle);
+    modules.push({name, matrix: new THREE.Matrix4().compose(at, rotation, new THREE.Vector3(1, 1, 1))});
+  }
+  growth(set, buoy, modules);
+}
+
+/** Dress the T1 scenes; every other scenario is left untouched. */
+export function sceneDensity(set, obstacles, consumed) {
+  const key = set.world.scenario?.key;
+  if (key === 'wreck_survey') wreckDressing(set, obstacles, consumed);
+  else if (key === 'open_water') buoyGrowth(set, obstacles);
+}

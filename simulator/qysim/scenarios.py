@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 
 from . import site_dressing as dressing
+from . import scene_density
 from .fleet_names import WRECK_NAME
 from .flow import Tide
 from .silt import seabed_type_for as silt_seabed_type
@@ -198,8 +199,9 @@ def open_water() -> Scenario:
         "open_water", "開放水域熟悉", "四個檢查點圍成一圈，每段不到十二公尺。出去走西側，回來走東側，不要原路折返。",
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
         water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
-        tether_length=30.0,
-        fish_schools=[{"home": p, "count": 12} for p in pts],
+        tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 7.0, -4.5, 25.0),
+        # The last school holds station round the mooring riser, as fish do round buoys and their lines.
+        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (6.0, -3.5, 5.0), "count": 26}],
         objectives=[Objective("checkpoint", f"檢查點 {i + 1}", p, radius=2.2) for i, p in enumerate(pts)]
                    + [Objective("surface", "回到投放點上浮", (-2, 0, 0.8), radius=3.5)])
 
@@ -283,7 +285,12 @@ def wreck_survey() -> Scenario:
         pts.append((25 + c * lx - s * ly, 5 + s * lx + c * ly, sea - 4.0))
     return Scenario(
         "wreck_survey", "沉船調查", "水深 30 m、能見度 4 m，繞沉船一圈拍攝四個面。碰到海床會揚起泥沙；注意桅桿。",
-        seabed_depth=sea, obstacles=[wreck] + snag_features(wreck) + wreck_debris(25.0, 5.0, sea, yaw_deg=35.0),
+        seabed_depth=sea,
+        obstacles=[wreck] + snag_features(wreck) + wreck_debris(25.0, 5.0, sea, yaw_deg=35.0)
+        + scene_density.wreck_scatter(wreck),
+        # Site-attached schools over the forecastle, the starboard debris band, the stern and the port side.
+        fish_schools=[{"home": tuple(round(float(v), 2) for v in wreck.world_point(p)), "count": 28}
+                      for p in ((19.5, -1.0, 8.0), (4.0, -9.0, 3.6), (-18.0, -5.0, 4.5), (2.0, 7.0, 4.5))],
         current=CurrentProfile(0.8, 200, 0.6, 210, 0.3, 220, TI_OFFSHORE),
         visibility_m=4.0,
         # Off the starboard bow, at deck height, nose down so the stem crosses open water.
