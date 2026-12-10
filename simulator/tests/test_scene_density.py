@@ -128,12 +128,14 @@ class WreckScatterTest(unittest.TestCase):
 
 class WindFarmFramingTest(unittest.TestCase):
     def test_launches_frame_the_structure_inside_visibility(self):
-        for key, spool, cable in (("jacket_inspection", (-4, 0, 0), 60.0), ("monopile_current", (-4, 0, 0), 30.0)):
+        # The monopile launch stays locked without depth hold: the flow-field test moves the vehicle before unlock.
+        sites = (("jacket_inspection", (-4, 0, 0), 60.0, True), ("monopile_current", (-4, 0, 0), 30.0, False))
+        for key, spool, cable, hold in sites:
             site = scenarios.build(key)
             world = world_for(site)
             start = np.array(site.start_pos, float)
             with self.subTest(site=key):
-                self.assertTrue(site.start_depth_hold)
+                self.assertEqual(site.start_depth_hold, hold)
                 self.assertEqual(site.spool_pos, spool)
                 self.assertEqual(site.tether_length, cable)
                 clearance = world.sdf(start)[0]

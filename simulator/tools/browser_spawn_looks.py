@@ -32,8 +32,7 @@ def forward_commands(viewer, host):
 
 # These two launches arm depth hold. Wait until that hold is actually flying, so a slow mesh load
 # cannot freeze the shutter on the still-locked pose.
-HOLD_KEYS = () if os.getenv('ROV_LOOKS_NO_HOLD') else ('hull_inspection', 'wreck_survey', 'jacket_inspection',
-                                                     'monopile_current')
+HOLD_KEYS = () if os.getenv('ROV_LOOKS_NO_HOLD') else ('hull_inspection', 'wreck_survey', 'jacket_inspection')
 
 
 def frame_ready(packet, key, seen):

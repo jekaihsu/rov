@@ -204,13 +204,14 @@ def open_water() -> Scenario:
     return Scenario(
         "open_water", "開放水域熟悉", "四個檢查點圍成一圈，每段不到十二公尺。出去走西側，回來走東側，不要原路折返。",
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
-        # Launch turned 28 degrees to port so the mooring buoy and its riser sit on the left third of the onboard
-        # frame; the first checkpoint stays in view on the right.
-        water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=332, start_pitch_deg=-4,
-        tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 7.0, -4.5, 25.0),
+        # The launch pose is main's (the physics bench flies it). The site mooring stands off the first leg so
+        # its buoy and riser stand on the right of the onboard frame (about 30 degrees off the bow), the riser
+        # dropping out of frame below.
+        water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
+        tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 5.4, 2.9, 25.0),
         # The last school holds station round the mooring riser, as fish do round buoys and their lines. Its home
         # is mid-water, 14 m from the launch, so the spawn frame draws it at card detail (no extra atlas load).
-        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (6.2, -3.4, 14.0), "count": 26}],
+        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (4.6, 4.0, 14.0), "count": 26}],
         objectives=[Objective("checkpoint", f"檢查點 {i + 1}", p, radius=2.2) for i, p in enumerate(pts)]
                    + [Objective("surface", "回到投放點上浮", (-2, 0, 0.8), radius=3.5)])
 
@@ -246,10 +247,10 @@ def monopile_current() -> Scenario:
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
         visibility_m=10.0,
-        # Launch south of the pile on its line of least compass deviation: the pile and transition piece stand
-        # about 6 m off on the left third, the boat landing to the right. The current sets the vehicle slowly
-        # towards the pile (about 4 m in 12 s). Depth hold keeps the depth.
-        start_pos=(5.0, -0.3, 3.5), start_heading_deg=18, start_pitch_deg=-4, start_depth_hold=True,
+        # Launch south-east of the pile, motors locked as on main (a depth-hold launch would pin the vehicle to
+        # this point until it is unlocked). It weathervanes into the current with the pile and transition piece
+        # about 7 m off on the left third, the boat landing to the right of it.
+        start_pos=(5.0, 2.8, 3.5), start_heading_deg=2,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
         # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((11.0, 4.5, 6.0), (9.5, -4.0, 15.0), (16.0, 6.0, 24.0))],
