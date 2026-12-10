@@ -33,4 +33,8 @@
 
 取證節拍採用該次實飛存入玩家收藏的機載原片。其餘節拍擷取操作畫面或過場。
 
-固定機位供模型細節複核，與上面的實飛流程分開記錄。[出生](deployment.jpg) · [破口](fracture.jpg) · [外殼](housing.jpg) · [回收繩與船底](recovery.jpg)
+固定機位供模型細節複核，與上面的實飛流程分開記錄。[C4-1 出生](deployment.jpg) · [C4-2 交接後機位](perimeter.jpg) · [拖痕](furrow.jpg) · [破口](fracture.jpg) · [外殼](housing.jpg) · [回收繩與船底](recovery.jpg)
+
+## 與冷開場並排
+
+左為冷開場（`docs/design/cold-open/`，1600×900），右為本章同類節拍（1600×900）：出生、字卡、取證、斷面與夜班短片。[並排總表](compare/contact-sheet.jpg)。章節字卡底圖由 `tools/browser_repair_site.py` 的 `?trailer=1` 無 HUD 底片裁切（`tools/build_chapter_plates.py cable_repair cable_perimeter`）。
