@@ -823,6 +823,9 @@ Recovery rate and wave modulation are provisional training approximations, not m
   `tender` is still accepted. `skip` adds one penalty point per unfinished hands-on check and draws no random
   fault in this flow.
 * Optional `begin` fields: `checks:"crew"` (easier presets: every check reported done, no defect, no penalty),
+  `checks` as a non-empty list of check keys from the flow's order (directed story dives: only those are done by
+  hand, in the usual order, and `order` lists just them; when the last one is done the crew reports the others,
+  powers the vehicle and, with trim on, fits the matching plan; an unknown key is refused before anything moves),
   `defects:true` (career, campaign or exam context: with a seeded 50 % chance one defect is planted),
   `defect` (`line_fouled`, `guard_cracked`, `oring_debris`, `connector_unlocked` or `none`: force one, for
   scenario authors and tests) and `seed` (integer, mixed with the scenario key and seed; default 0). Without
@@ -1018,6 +1021,15 @@ feature tangent; small sphere capsules sample angled features without changing t
 load and release semantics apply. New scenario objective kinds are `pen_lap`,
 `pen_photo`, `pen_recover`; ordinary photo commands capture hole evidence.
 Net visual motion is bounded to 0.05 m and never changes server collision shapes.
+
+### Chapter-1 site variants (optional catalogue keys)
+
+Same clone pattern as the pen variants: each extends a Y5 launch and changes only scene data, so one physics turn
+happens reliably (see `qysim/chapter1.py`). Catalogue keys: `harbor_inspection_turbid` (`harbor_growth` with a
+strong near-bed turbid layer: about 1.5 m at the 12 m stations), `hull_inspection_berth` (`hull_quarter`, 5 m, a
+northward flow that draws the vehicle towards the propeller), `sonar_search_echoes` (`sonar_search` plus two
+decoy boulders: three echoes, one objective) and `harbor_inspection_signoff` (`harbor_signoff`, 5 m, pile A3
+snaggable). Every one starts with a short tether and no pile wrapped. Base keys stay unchanged.
 
 ## L1 多語文字（相容性方案，尚未新增 wire 欄位）
 

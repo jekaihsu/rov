@@ -1,0 +1,1298 @@
+[
+ {
+  "type": "cylinder",
+  "name": "Outer dolphin",
+  "p0": [
+   3.6,
+   -0.45,
+   -0.8
+  ],
+  "p1": [
+   3.6,
+   -0.45,
+   18.0
+  ],
+  "radius": 0.48,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Outer dolphin twin",
+  "p0": [
+   4.4,
+   1.15,
+   -0.8
+  ],
+  "p1": [
+   4.4,
+   1.15,
+   18.0
+  ],
+  "radius": 0.39,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Cutwater",
+  "p0": [
+   11,
+   -4,
+   2.1
+  ],
+  "p1": [
+   11,
+   -4,
+   18.0
+  ],
+  "radius": 0.72,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Cutwater twin",
+  "p0": [
+   12,
+   -3,
+   2.4
+  ],
+  "p1": [
+   12,
+   -3,
+   18.0
+  ],
+  "radius": 0.58,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Old lead pile",
+  "p0": [
+   16,
+   -7,
+   0.6
+  ],
+  "p1": [
+   16,
+   -7,
+   18.0
+  ],
+  "radius": 0.44,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Dolphin brace 0",
+  "p0": [
+   3.6,
+   -0.45,
+   1.0
+  ],
+  "p1": [
+   4.4,
+   1.15,
+   5.2
+  ],
+  "radius": 0.115,
+  "kind": "brace"
+ },
+ {
+  "type": "cylinder",
+  "name": "Dolphin brace 1",
+  "p0": [
+   4.4,
+   1.15,
+   1.0
+  ],
+  "p1": [
+   3.6,
+   -0.45,
+   5.2
+  ],
+  "radius": 0.115,
+  "kind": "brace"
+ },
+ {
+  "type": "cylinder",
+  "name": "Dolphin brace 2",
+  "p0": [
+   11,
+   -4,
+   3.1
+  ],
+  "p1": [
+   12,
+   -3,
+   7.4
+  ],
+  "radius": 0.115,
+  "kind": "brace"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 0-1",
+  "p0": [
+   3.6,
+   -0.75,
+   1.5
+  ],
+  "p1": [
+   4.525,
+   -1.225,
+   2.9
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 0-2",
+  "p0": [
+   4.525,
+   -1.225,
+   2.9
+  ],
+  "p1": [
+   5.45,
+   -1.7,
+   3.9499999999999997
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 0-3",
+  "p0": [
+   5.45,
+   -1.7,
+   3.9499999999999997
+  ],
+  "p1": [
+   6.375,
+   -2.175,
+   4.6499999999999995
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 0-4",
+  "p0": [
+   6.375,
+   -2.175,
+   4.6499999999999995
+  ],
+  "p1": [
+   7.300000000000001,
+   -2.65,
+   5.0
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 0-5",
+  "p0": [
+   7.300000000000001,
+   -2.65,
+   5.0
+  ],
+  "p1": [
+   8.225,
+   -3.125,
+   5.0
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 0-6",
+  "p0": [
+   8.225,
+   -3.125,
+   5.0
+  ],
+  "p1": [
+   9.15,
+   -3.5999999999999996,
+   4.6499999999999995
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 0-7",
+  "p0": [
+   9.15,
+   -3.5999999999999996,
+   4.6499999999999995
+  ],
+  "p1": [
+   10.075000000000001,
+   -4.074999999999999,
+   3.9499999999999993
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 0-8",
+  "p0": [
+   10.075000000000001,
+   -4.074999999999999,
+   3.9499999999999993
+  ],
+  "p1": [
+   11.0,
+   -4.55,
+   2.9
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 1-1",
+  "p0": [
+   11,
+   -4.55,
+   3.2
+  ],
+  "p1": [
+   11.625,
+   -4.8999999999999995,
+   4.725
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 1-2",
+  "p0": [
+   11.625,
+   -4.8999999999999995,
+   4.725
+  ],
+  "p1": [
+   12.25,
+   -5.25,
+   5.75
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 1-3",
+  "p0": [
+   12.25,
+   -5.25,
+   5.75
+  ],
+  "p1": [
+   12.875,
+   -5.6,
+   6.275
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 1-4",
+  "p0": [
+   12.875,
+   -5.6,
+   6.275
+  ],
+  "p1": [
+   13.5,
+   -5.949999999999999,
+   6.3
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 1-5",
+  "p0": [
+   13.5,
+   -5.949999999999999,
+   6.3
+  ],
+  "p1": [
+   14.125,
+   -6.3,
+   5.825
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 1-6",
+  "p0": [
+   14.125,
+   -6.3,
+   5.825
+  ],
+  "p1": [
+   14.75,
+   -6.6499999999999995,
+   4.85
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 1-7",
+  "p0": [
+   14.75,
+   -6.6499999999999995,
+   4.85
+  ],
+  "p1": [
+   15.375,
+   -7.0,
+   3.375
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Retired mooring line 1-8",
+  "p0": [
+   15.375,
+   -7.0,
+   3.375
+  ],
+  "p1": [
+   16.0,
+   -7.35,
+   1.4
+  ],
+  "radius": 0.092,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A",
+  "p0": [
+   21,
+   -10,
+   -1.45
+  ],
+  "p1": [
+   21,
+   -10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A inner",
+  "p0": [
+   21,
+   -6,
+   -1.45
+  ],
+  "p1": [
+   21,
+   -6,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A2",
+  "p0": [
+   26,
+   -10,
+   -1.45
+  ],
+  "p1": [
+   26,
+   -10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A2 inner",
+  "p0": [
+   26,
+   -6,
+   -1.45
+  ],
+  "p1": [
+   26,
+   -6,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A3",
+  "p0": [
+   31,
+   -10,
+   -1.45
+  ],
+  "p1": [
+   31,
+   -10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A3 inner",
+  "p0": [
+   31,
+   -6,
+   -1.45
+  ],
+  "p1": [
+   31,
+   -6,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A4",
+  "p0": [
+   36,
+   -10,
+   -1.45
+  ],
+  "p1": [
+   36,
+   -10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A4 inner",
+  "p0": [
+   36,
+   -6,
+   -1.45
+  ],
+  "p1": [
+   36,
+   -6,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A5",
+  "p0": [
+   41,
+   -10,
+   -1.45
+  ],
+  "p1": [
+   41,
+   -10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile A5 inner",
+  "p0": [
+   41,
+   -6,
+   -1.45
+  ],
+  "p1": [
+   41,
+   -6,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain A0",
+  "p0": [
+   21,
+   -10.15,
+   -1.4
+  ],
+  "p1": [
+   22,
+   -10.15,
+   0.32000000000000006
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain A1",
+  "p0": [
+   22,
+   -10.15,
+   0.32000000000000006
+  ],
+  "p1": [
+   23,
+   -10.15,
+   1.1800000000000002
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain A2",
+  "p0": [
+   23,
+   -10.15,
+   1.1800000000000002
+  ],
+  "p1": [
+   24,
+   -10.15,
+   1.1800000000000002
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain A3",
+  "p0": [
+   24,
+   -10.15,
+   1.1800000000000002
+  ],
+  "p1": [
+   25,
+   -10.15,
+   0.32000000000000006
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain A4",
+  "p0": [
+   25,
+   -10.15,
+   0.32000000000000006
+  ],
+  "p1": [
+   26,
+   -10.15,
+   -1.4
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B",
+  "p0": [
+   21,
+   10,
+   -1.45
+  ],
+  "p1": [
+   21,
+   10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B inner",
+  "p0": [
+   21,
+   14,
+   -1.45
+  ],
+  "p1": [
+   21,
+   14,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B2",
+  "p0": [
+   26,
+   10,
+   -1.45
+  ],
+  "p1": [
+   26,
+   10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B2 inner",
+  "p0": [
+   26,
+   14,
+   -1.45
+  ],
+  "p1": [
+   26,
+   14,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B3",
+  "p0": [
+   31,
+   10,
+   -1.45
+  ],
+  "p1": [
+   31,
+   10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B3 inner",
+  "p0": [
+   31,
+   14,
+   -1.45
+  ],
+  "p1": [
+   31,
+   14,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B4",
+  "p0": [
+   36,
+   10,
+   -1.45
+  ],
+  "p1": [
+   36,
+   10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B4 inner",
+  "p0": [
+   36,
+   14,
+   -1.45
+  ],
+  "p1": [
+   36,
+   14,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B5",
+  "p0": [
+   41,
+   10,
+   -1.45
+  ],
+  "p1": [
+   41,
+   10,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor pile B5 inner",
+  "p0": [
+   41,
+   14,
+   -1.45
+  ],
+  "p1": [
+   41,
+   14,
+   18.0
+  ],
+  "radius": 0.6,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain B0",
+  "p0": [
+   21,
+   9.85,
+   -1.4
+  ],
+  "p1": [
+   22,
+   9.85,
+   0.32000000000000006
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain B1",
+  "p0": [
+   22,
+   9.85,
+   0.32000000000000006
+  ],
+  "p1": [
+   23,
+   9.85,
+   1.1800000000000002
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain B2",
+  "p0": [
+   23,
+   9.85,
+   1.1800000000000002
+  ],
+  "p1": [
+   24,
+   9.85,
+   1.1800000000000002
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain B3",
+  "p0": [
+   24,
+   9.85,
+   1.1800000000000002
+  ],
+  "p1": [
+   25,
+   9.85,
+   0.32000000000000006
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Mooring chain B4",
+  "p0": [
+   25,
+   9.85,
+   0.32000000000000006
+  ],
+  "p1": [
+   26,
+   9.85,
+   -1.4
+  ],
+  "radius": 0.09,
+  "kind": "mooring_chain"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay fender 1",
+  "p0": [
+   41.55,
+   29.0,
+   -1.4
+  ],
+  "p1": [
+   41.55,
+   29.0,
+   1.6
+  ],
+  "radius": 0.42,
+  "kind": "fender"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay fender 2",
+  "p0": [
+   41.55,
+   17.0,
+   -1.4
+  ],
+  "p1": [
+   41.55,
+   17.0,
+   1.6
+  ],
+  "radius": 0.42,
+  "kind": "fender"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay fender 3",
+  "p0": [
+   41.55,
+   5.0,
+   -1.4
+  ],
+  "p1": [
+   41.55,
+   5.0,
+   1.6
+  ],
+  "radius": 0.42,
+  "kind": "fender"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay fender 4",
+  "p0": [
+   41.55,
+   -7.0,
+   -1.4
+  ],
+  "p1": [
+   41.55,
+   -7.0,
+   1.6
+  ],
+  "radius": 0.42,
+  "kind": "fender"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay fender 5",
+  "p0": [
+   41.55,
+   -19.0,
+   -1.4
+  ],
+  "p1": [
+   41.55,
+   -19.0,
+   1.6
+  ],
+  "radius": 0.42,
+  "kind": "fender"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay fender 6",
+  "p0": [
+   41.55,
+   -31.0,
+   -1.4
+  ],
+  "p1": [
+   41.55,
+   -31.0,
+   1.6
+  ],
+  "radius": 0.42,
+  "kind": "fender"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay bollard 1",
+  "p0": [
+   42.9,
+   32.0,
+   -2.2
+  ],
+  "p1": [
+   42.9,
+   32.0,
+   -2.65
+  ],
+  "radius": 0.22,
+  "kind": "bollard"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay bollard 2",
+  "p0": [
+   42.9,
+   23.0,
+   -2.2
+  ],
+  "p1": [
+   42.9,
+   23.0,
+   -2.65
+  ],
+  "radius": 0.22,
+  "kind": "bollard"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay bollard 3",
+  "p0": [
+   42.9,
+   14.0,
+   -2.2
+  ],
+  "p1": [
+   42.9,
+   14.0,
+   -2.65
+  ],
+  "radius": 0.22,
+  "kind": "bollard"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay bollard 4",
+  "p0": [
+   42.9,
+   5.0,
+   -2.2
+  ],
+  "p1": [
+   42.9,
+   5.0,
+   -2.65
+  ],
+  "radius": 0.22,
+  "kind": "bollard"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay bollard 5",
+  "p0": [
+   42.9,
+   -4.0,
+   -2.2
+  ],
+  "p1": [
+   42.9,
+   -4.0,
+   -2.65
+  ],
+  "radius": 0.22,
+  "kind": "bollard"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay bollard 6",
+  "p0": [
+   42.9,
+   -13.0,
+   -2.2
+  ],
+  "p1": [
+   42.9,
+   -13.0,
+   -2.65
+  ],
+  "radius": 0.22,
+  "kind": "bollard"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay bollard 7",
+  "p0": [
+   42.9,
+   -22.0,
+   -2.2
+  ],
+  "p1": [
+   42.9,
+   -22.0,
+   -2.65
+  ],
+  "radius": 0.22,
+  "kind": "bollard"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay bollard 8",
+  "p0": [
+   42.9,
+   -31.0,
+   -2.2
+  ],
+  "p1": [
+   42.9,
+   -31.0,
+   -2.65
+  ],
+  "radius": 0.22,
+  "kind": "bollard"
+ },
+ {
+  "type": "cylinder",
+  "name": "Quay toe rock",
+  "p0": [
+   41.4,
+   34.0,
+   18.45
+  ],
+  "p1": [
+   41.4,
+   -34.0,
+   18.45
+  ],
+  "radius": 1.05,
+  "kind": "toe_rock"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor tyre tread 1",
+  "p0": [
+   39.125,
+   6.5,
+   17.9
+  ],
+  "p1": [
+   38.9625,
+   6.7815,
+   17.9
+  ],
+  "radius": 0.125,
+  "kind": "tyre_tread"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor tyre tread 2",
+  "p0": [
+   38.9625,
+   6.7815,
+   17.9
+  ],
+  "p1": [
+   38.6375,
+   6.7815,
+   17.9
+  ],
+  "radius": 0.125,
+  "kind": "tyre_tread"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor tyre tread 3",
+  "p0": [
+   38.6375,
+   6.7815,
+   17.9
+  ],
+  "p1": [
+   38.475,
+   6.5,
+   17.9
+  ],
+  "radius": 0.125,
+  "kind": "tyre_tread"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor tyre tread 4",
+  "p0": [
+   38.475,
+   6.5,
+   17.9
+  ],
+  "p1": [
+   38.6375,
+   6.2185,
+   17.9
+  ],
+  "radius": 0.125,
+  "kind": "tyre_tread"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor tyre tread 5",
+  "p0": [
+   38.6375,
+   6.2185,
+   17.9
+  ],
+  "p1": [
+   38.9625,
+   6.2185,
+   17.9
+  ],
+  "radius": 0.125,
+  "kind": "tyre_tread"
+ },
+ {
+  "type": "cylinder",
+  "name": "Harbor tyre tread 6",
+  "p0": [
+   38.9625,
+   6.2185,
+   17.9
+  ],
+  "p1": [
+   39.125,
+   6.5,
+   17.9
+  ],
+  "radius": 0.125,
+  "kind": "tyre_tread"
+ },
+ {
+  "type": "cylinder",
+  "name": "Hawser tail 0",
+  "p0": [
+   24,
+   -6,
+   17.3
+  ],
+  "p1": [
+   24.8,
+   -6.2,
+   17.82
+  ],
+  "radius": 0.035,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Hawser tail 1",
+  "p0": [
+   24.8,
+   -6.2,
+   17.82
+  ],
+  "p1": [
+   25.6,
+   -6,
+   17.965
+  ],
+  "radius": 0.035,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Hawser tail 2",
+  "p0": [
+   25.6,
+   -6,
+   17.965
+  ],
+  "p1": [
+   26.2,
+   -6.4,
+   18.0
+  ],
+  "radius": 0.035,
+  "kind": "hawser"
+ },
+ {
+  "type": "cylinder",
+  "name": "Lane post south",
+  "p0": [
+   24,
+   -17.2,
+   -0.5
+  ],
+  "p1": [
+   24,
+   -17.2,
+   6
+  ],
+  "radius": 0.16,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Lane post cross",
+  "p0": [
+   30.2,
+   -2.0,
+   -0.5
+  ],
+  "p1": [
+   30.2,
+   -2.0,
+   8
+  ],
+  "radius": 0.16,
+  "kind": "pile"
+ },
+ {
+  "type": "cylinder",
+  "name": "Lane post north",
+  "p0": [
+   36,
+   4.0,
+   -0.5
+  ],
+  "p1": [
+   36,
+   4.0,
+   8
+  ],
+  "radius": 0.16,
+  "kind": "pile"
+ }
+]
