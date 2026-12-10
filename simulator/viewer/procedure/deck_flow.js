@@ -1,12 +1,17 @@
 // Pure helpers of the deck pre-dive check (server: qysim/procedure.py, flow "deck"). No DOM and no three.js, so the
 // node tests can load them: which step is current, which camera shot it wants, how fast a rotor turns while it is
 // pulsed on deck, which begin message the context allows, and which new crew or defect events a state carries.
+import {CHAPTER1_MISSIONS} from '../story/chapter1_model.js';
 
 // Visual rotor rate (rad/s) of a thruster pulsed in air: a short-test pulse turns the prop briskly. Presentation
 // only; the server's diagnostic thrust stays what it was.
 export const DECK_SPIN = 26;
 const SPIN_RESPONSE = 6;              // 1/s: spin-up and run-down of the prop after a pulse
 const LEGACY_RATE = 40;               // rad/s per unit of normalised thrust, as the viewer always drew it
+// Directed Chapter-1 dives (story/chapter1.js): the pilot does the walk-around and the trim choice by hand; the
+// crew reports power, thrusters, lights and camera over the radio (server: begin checks list).
+const DIRECTED_CONTRACTS = new Set(CHAPTER1_MISSIONS);
+const DIRECTED_HANDS_ON = ['walkaround', 'trim'];
 
 /** The current hands-on step of the deck flow ('walkaround', 'power', ...), or null outside it. */
 export function deckStep(p) {
@@ -51,6 +56,7 @@ export function deckShot(p) {
     return {key: 'thruster', thruster: Math.max(0, index)};
   }
   if (step === 'camera') return {key: 'onboard'};
+  if (step === 'trim') return {key: 'trim'};
   return {key: step};
 }
 
@@ -78,12 +84,19 @@ export function rotorRate(state, index, dt, memory) {
  * (a contract, an exam, the story campaign); ``?predive_defect=<kind|none>`` forces one for authors and tests.
  */
 export function beginFields(query, random = Math.random) {
-  const fields = {flow: 'deck'};
+  const fields = {flow: 'deck', trim: true};
+  const gear = query.get('trim_gear');
+  if (gear) {
+    fields.equipment = gear.split(',').map(function item(part) {
+      return part.trim();
+    }).filter(Boolean);
+  }
   const forced = query.get('predive_defect');
   if (forced) {
     fields.defect = forced;
     return fields;
   }
+  if (DIRECTED_CONTRACTS.has(query.get('contract'))) fields.checks = DIRECTED_HANDS_ON.slice();
   const career = query.has('contract') || query.get('exam') === '1' || query.get('mission') === 'campaign';
   if (career) {
     fields.defects = true;
@@ -119,4 +132,30 @@ export function createEventWatch() {
     seen.clear();
   }
   return {fresh, clear};
+}
+
+function fill(template, values) {
+  return String(template).replace(/\{(\w+)\}/g, function value(_, key) {
+    return String(values[key] ?? '');
+  });
+}
+
+/** Button text for one ballast kit. The pieces are the label; neither kit is marked correct. */
+export function trimChoiceText(choice, strings) {
+  const foam = Number(choice?.foam_l) || 0;
+  const lead = Number(choice?.lead_kg) || 0;
+  if (choice?.id === 'keel' || (foam === 0 && lead === 0)) return strings.keel;
+  if (foam > 0 && lead > 0) return fill(strings.both, {foam, lead});
+  if (foam > 0) return fill(strings.foam, {foam});
+  return fill(strings.lead, {lead});
+}
+
+/**
+ * What the hands-off watch column offers. A bad watch leads with the return to the deck; a level
+ * watch leads with starting the job. ``deck`` and ``start`` are the two actions, not a verdict.
+ */
+export function trimWatchPlan(verdict) {
+  if (!verdict) return {mode: 'watch'};
+  if (verdict === 'ok') return {mode: 'done', primary: 'start', link: 'deck'};
+  return {mode: 'done', primary: 'deck', link: 'start'};
 }

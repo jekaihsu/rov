@@ -173,7 +173,7 @@ The browser sends:
 | message | effect |
 |---|---|
 | `{"type":"rc","rc":{"left_ud":1500,...,"rc_lock":0,"keep_depth":1,"left_switch":1,"right_switch":0,"record":0,"photo":0}}` | physical RC state (any subset of keys). Channels are PWM 1000–2000 (1500 centre, `>1500` = up/right). Buttons are levels: `rc_lock` 1=locked, `record`/`photo` 1=pressed. `left_switch` 0/1/2 = A/S/C, `right_switch` 0/1/2 = LED. Send at ~30 Hz while input changes and at least every 0.5 s. |
-| `{"type":"scenario","key":"random","seed":123}` | load a scenario (`seed` optional; optional `tide_start` selects the time of tide when the scenario has a tide, see "Ocean current model") |
+| `{"type":"scenario","key":"random","seed":123}` | load a scenario (`seed` optional; optional `tide_start` selects the time of tide when the scenario has a tide, see "Ocean current model"; optional `weather` sets presentation weather, see "情境天候") |
 | `{"type":"reset"}` | restart the current scenario |
 | `{"type":"pause","value":true}` | pause / resume |
 | `{"type":"payout","metres":5}` | legacy: move the deployed length by +/− metres. Since the reel model the change is no longer instant: the reel pays out at the tender feed rate or hauls in at the motor rate until the target is reached, then resumes its previous mode (`state.tether.reel.target_length`) |
@@ -206,6 +206,9 @@ pos [n,e,d]      NED m                  q [w,x,y,z]   body→world
 euler [roll,pitch,yaw_0_360] deg        vel [u,v,w]   body m/s
 speed_kn         speed through water
 thrust [6]       -1..1 per thruster (order = world.thrusters)
+thrust_delivered [6]  optional. Hydrodynamic thrust / nominal forward bollard thrust, after
+                 inflow, hull and wake losses. `state.thrust` stays the lagged force demand
+                 and does not include those losses. Absent on older hosts.
 health [6]       0..1 thruster health (impact damage)
 rc {...}         active RC (SDK when remote_control) — same keys as the rc message, plus the
                  requested `assist` (0/1/2) and `profile` (optional additions; `state.assist`
@@ -362,11 +365,15 @@ current {surface_kn, surface_dir, mid_kn, mid_dir, bottom_kn, bottom_dir, turbul
                       has one; see "Ocean current model" below)
 scenario {key, name, brief, seed, visibility_m, time_limit_s, tether_length,
           biome, seabed_type, bnl_height_m, bnl_mg_l,       (the last three optional, see §4a)
-          water_type}       (optional: oceanic | coastal | shelf | harbour | fresh_clear; the optical water
+          water_type,       (optional: oceanic | coastal | shelf | harbour | fresh_clear; the optical water
                             type the viewer colours the water with, loosely after Jerlov's classes; default
                             from the biome: reef oceanic, seagrass coastal, harbor harbour, fresh water
                             fresh_clear, otherwise shelf. Presentation only: physics and visibility_m are
                             unchanged; clients that do not know it use their generic water.)
+          start_depth_hold} (optional bool. When true, the viewer turns depth hold on after the lock latch
+                            so the vehicle stays at start_pos depth and the spawn attitude until the pilot
+                            moves heave, pitch or yaw. Absent means the motors stay locked as before.
+                            Presentation of the launch only; the depth loop and SDK fields are unchanged.)
 spool [n,e,d]         tether spool / deployment point on the surface
 start_pos [n,e,d]     ROV start position (the viewer's deployment intro ends here)
 catalogue [{key, name, brief}]  scenarios for a picker (includes "random")
@@ -538,6 +545,12 @@ cold open, `cold_open`) likewise starts only through an explicit `campaign_start
 and does not unlock or require any story chapter. Clients that do not know the category can ignore it.
 The default is idle; existing mission modes and SDK semantics are unchanged.
 
+Internal instructor-authored courses use IDs prefixed with `custom_`. For these courses
+`state.campaign.instructor` carries the title, weighted percentage score, threshold verdict
+(`passed`), and reached/total objective counts (`done`, `total`). During a beat it includes
+`target` (kind, NED point, radius in metres, points) and `lines` by language in radio/hint/reminder order.
+The host checks position, shutter evidence and simulation time. Each beat advances on success or expiry.
+
 Host-only operation actions (reply: `operation_result` with `ok` and `action`):
 
 * `campaign_start`: optional `chapter` (default `prologue`), `course` (default false), `resume` (default false; starts at the saved checkpoint in a freshly loaded scene).
@@ -668,6 +681,15 @@ optional metadata. Clients that ignore the new fields keep today's behaviour.
 * Printable debrief HTML (browser print-to-PDF) includes score, event list, optional screenshots
   and instructor notes. Visible strings stay in the debrief `STRINGS` tables. Instructor codes are
   never written into reports or recordings.
+
+The internal viewer can store a local post-dive report in the optional `clip.dive` field.
+Its `samples` carry simulation time `t` (seconds), NED `pos` (m), depth (m), heading (degrees),
+speed (m/s), tension (N) and deployed length (m). Missing channels are omitted or null.
+`events` are ordered `{kind, t, detail}` observations on the same clock. Report rows seek to the event time.
+`metrics` contains the observed pile-approach peak speed, longest continuous snag overload in seconds,
+correct recoveries and collision count. `cable` contains the last observed tether nodes in NED metres.
+A completed S6 session may add `clip.trainee` with the local name, lesson and ISO start date.
+Replays without these fields derive available evidence from their frames.
 
 This draft does **not** yet implement lighting faults, course scheduling/aggregate grades,
 SDK measurement fault adapters or permanent report storage. It is not ready for formal
@@ -804,6 +826,9 @@ Recovery rate and wave modulation are provisional training approximations, not m
   `tender` is still accepted. `skip` adds one penalty point per unfinished hands-on check and draws no random
   fault in this flow.
 * Optional `begin` fields: `checks:"crew"` (easier presets: every check reported done, no defect, no penalty),
+  `checks` as a non-empty list of check keys from the flow's order (directed story dives: only those are done by
+  hand, in the usual order, and `order` lists just them; when the last one is done the crew reports the others,
+  powers the vehicle and, with trim on, fits the matching plan; an unknown key is refused before anything moves),
   `defects:true` (career, campaign or exam context: with a seeded 50 % chance one defect is planted),
   `defect` (`line_fouled`, `guard_cracked`, `oring_debris`, `connector_unlocked` or `none`: force one, for
   scenario authors and tests) and `seed` (integer, mixed with the scenario key and seed; default 0). Without
@@ -817,6 +842,34 @@ Recovery rate and wave modulation are provisional training approximations, not m
   the water; `guard_cracked` sets it to 0 after 15 s of running; `oring_debris` raises the existing leak alarm
   (`leak.detected`) at 3 m; `connector_unlocked` degrades the link (severity 0.6: video lag, freeze episodes,
   lower telemetry rate) 8 s into the dive below 1 m. All timings and thresholds are training assumptions.
+
+### Optional trim and ballast (Y1)
+
+`begin` may include `trim:true`, and only together with `flow:"deck"`. The hands-on order becomes
+`walkaround, trim, power, thrusters, lights, camera`. Without `trim`, that order, the crew `trim` report and
+the buoyancy model are unchanged.
+
+Optional `water_density` (kg/m³, 900–1100) and `equipment` (a list of `gripper`, `camera`, `lamp`) may be sent
+on that `begin`, or authored on the scenario (`water_density`, `equipment`). Absent: density follows
+`scenario.water` (`fresh` → 997, otherwise 1025) and no extra tool is fitted. The published camera and lamps
+stay inside the baseline mass; `camera` and `lamp` here mean tools added on top of it.
+
+`ballast` with `plan` `"keel"` or `"block"` fits one of the two kits. During `checks` it completes the `trim`
+step. During `trim_adjust` it refits and stays on deck. The offer's matching plan is not sent to the client.
+`keel` at 1025 kg/m³ with no extra tool leaves the load unset, so the rigid-body step is the same path as before.
+
+After `water_check`, `trim_test` holds the vehicle level at about 2.5 m with thrust locked for 4 s, then appends
+one `crew` event: `trim_ok`, `trim_sink`, `trim_rise`, `trim_list` or `trim_heavy`. `return_deck` (from
+`water_check` or `trim_test`) goes to `trim_adjust` on the cradle. `lower` from `trim_adjust` puts the vehicle
+back in the water. `water_confirm` is also accepted during `trim_test`. `checks:"crew"` with `trim:true` fits
+the plan that matches the water and the tools, and still plants no defect.
+
+`state.procedure.trim` is present only when `trim` was begun: `density`, `water` (`fresh`, `salt` or `custom`),
+`gear` (`id`, `state`, optional `kg`), `choices` (`id`, `foam_l`, `lead_kg`), `selected`, `verdict`, `watching`.
+
+`state.trim` is present only after a kit that is not the published residual was applied: `density`, `plan`,
+`mass`, `net_buoyancy`, `cg`, `cb`, `level:"estimated"`. Masses, stations and the 4 s thresholds are
+provisional, not measurements of a specific vehicle.
 
 ## Optional start point (assisted presentation)
 
@@ -963,14 +1016,26 @@ feature tangent; small sphere capsules sample angled features without changing t
 ### Aquaculture scene metadata (optional)
 
 `world.scenario.aquaculture` only appears for `aquaculture_pen` and its site variants `aquaculture_pen_slack`
-(slack-water current) and `aquaculture_pen_inside` (vehicle and spool start inside the net, slack water; only the
-`pen_recover` objective): `center` (N/E metres),
-`radius`, `net_depth`, `holes` (`id`, NED `pos`, metre `size`, `panel`) and
-`dead_fish` (`id`, initial NED `pos`). Live fish recovery positions come from existing
-`state.operations.objects`; `kind: "dead_fish"` is optional. Existing arm ownership,
-load and release semantics apply. New scenario objective kinds are `pen_lap`,
-`pen_photo`, `pen_recover`; ordinary photo commands capture hole evidence.
-Net visual motion is bounded to 0.05 m and never changes server collision shapes.
+(slack-water current), `aquaculture_pen_inside` (vehicle and spool start inside the net, slack water; only the
+`pen_recover` objective) and `aquaculture_pen_escape` (rising current, torn-net emergency): `center` (N/E metres),
+`radius`, `net_depth`, `holes` (`id`, NED `pos`, metre `size`, `panel`, optional `truth` with `clock` /
+`depth` for report UI), `dead_fish` (`id`, initial NED `pos`) and optional `basket` (`id`, NED `pos`,
+`radius`). The escape variant also may include optional `escape` (`hole_id`, `priority`, `window_s`, `truth`).
+Live fish and basket positions come from existing `state.operations.objects`; `kind: "dead_fish"` and
+`kind: "collection_basket"` (with `graspable: false`) are optional. Existing arm ownership, load and release
+semantics apply. Scenario objective kinds remain `pen_lap`, `pen_photo`, `pen_recover`; ordinary photo
+commands capture hole evidence. Net visual motion is bounded to 0.05 m and never changes server collision
+shapes. When `escape` is present the server may soften pen-school bounds toward the priority hole
+(presentation only; not a stock / economics model).
+
+### Chapter-1 site variants (optional catalogue keys)
+
+Same clone pattern as the pen variants: each extends a Y5 launch and changes only scene data, so one physics turn
+happens reliably (see `qysim/chapter1.py`). Catalogue keys: `harbor_inspection_turbid` (`harbor_growth` with a
+strong near-bed turbid layer: about 1.5 m at the 12 m stations), `hull_inspection_berth` (`hull_quarter`, 5 m, a
+northward flow that draws the vehicle towards the propeller), `sonar_search_echoes` (`sonar_search` plus two
+decoy boulders: three echoes, one objective) and `harbor_inspection_signoff` (`harbor_signoff`, 5 m, pile A3
+snaggable). Every one starts with a short tether and no pile wrapped. Base keys stay unchanged.
 
 ## L1 多語文字（相容性方案，尚未新增 wire 欄位）
 
@@ -1006,6 +1071,11 @@ Net visual motion is bounded to 0.05 m and never changes server collision shapes
 只能以選填、每連線的語言偏好協商，保留既有預設與 fallback，不可改共享狀態的語言。
 本 PR 尚未實作此選填欄位，因此不需要伺服器升級或能力探測。
 
+網箱側網障礙物的選填欄位 `torn_edge` 標出破洞邊緣，值為 `top` 或 `bottom`。省略時按完整網片繪製。
+網箱外的野生魚群在 `world.habitat.fish_schools[]` 附上選填的 `wild: true`。
+選填的 `species` 指定 kit 魚種識別碼（例如 `"aji"`）；前端有值才覆寫該場的預設魚種表。
+網箱內的魚群沿用原有資料格式。
+
 A host viewer can request directed presentation with optional `beats: true` on
 `campaign_start`. Chapters with a beat script expose `campaign.directed`,
 the current beat in `campaign.node` and wall plate positions in `campaign.plates`
@@ -1019,6 +1089,31 @@ neutral sticks), `framedPhoto` (this beat has a usable shutter pose) and
 `accepted` (accepted plates this run). Result entries for plate surveys add
 optional `photos_accepted` and `photos_required` counts. The host rechecks
 the condition or deadline before advancing and retains the count across reconnects.
+A beat may carry an optional `shot` string naming a scripted camera shot that the viewer
+plays while the beat lasts (the prologue's `ais` long shot). Viewers that do not know it ignore it.
+
+季末 directed campaign 的節點可附 `onBreak`（主機確認斷纜後優先跳往的節點），
+`outcome`（signed 或 aborted）與 `reward`（完成該節點才獲得）。
+結算的 `campaign.results[].outcome` 為選填；aborted 仍完成敘事，保留實際照片數與斷纜狀態。
+
+### 情境天候（選填）
+
+`world.scenario.weather` 為選填物件，供各觀點及回放共用。四個成員均可省略。
+
+| 欄位 | 值與作用 |
+|---|---|
+| `time_of_day` | `dawn`、`morning`、`day`、`dusk`、`night`。控制太陽仰角、天空及水下入射光。 |
+| `cloud_cover` | 0 至 1 的雲覆蓋率。 |
+| `sea_state` | 0 至 9 級海況，控制可見的湧浪與白沫。 |
+| `rain` | 0 至 1 的相對降雨強度，0 為無雨。 |
+
+缺省沿用場址天空、水下照明、原有水面與無雨設定。流場與纜力仍由主機的情境物理參數決定。
+
+只有劇情情境在自己的資料裡帶天候（`qysim/weather.py` 列出來源）；訓練與自由潛水的情境不帶，畫面用預設的晴天上午。
+`scenario` 指令可附選填的 `weather` 物件（成員同上，未知成員或超出範圍一律 `invalid_command`，且不載入情境），
+自由潛水的地點卡用它送出玩家選的天氣：
+`{"type":"scenario","key":"jacket_inspection","seed":42,"weather":{"time_of_day":"dusk","cloud_cover":0.3}}`。
+之後的 `reset` 保留這個天氣；載入其他情境時改用該情境自己的設定。舊主機忽略這個欄位。
 
 ### 海纜修復現場
 

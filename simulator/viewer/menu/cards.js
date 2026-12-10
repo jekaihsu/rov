@@ -9,7 +9,7 @@ import { localize } from '../i18n/index.js';
 
 const STRINGS = localize('menu.cards', {
   chapters: {
-    prologue: '在水池認識你的 ROV：解鎖、移動、定深、照明與拍照。',
+    prologue: '在港內淺水區認識你的 ROV：解鎖、移動、定深、照明與拍照。',
     harbor: '第一筆案子：在港內樁腳的巡檢站點穩定懸停，替船主拍清楚舊裂痕。',
     hull: '船底擦撞檢查。能見度差時放慢，不鑽進看不見的縫。',
     harbor_signoff: '交班前複查：照片要讓下一班找得到同一處，練習貼近結構與留退路。',
@@ -33,6 +33,9 @@ const STRINGS = localize('menu.cards', {
 });
 // Scenes without their own preview image use the closest site's image (same structure or seabed).
 const PREVIEW_FOR = {
+  wind_set: 'jacket_inspection',
+  wind_shadow: 'jacket_inspection',
+  wind_return: 'jacket_inspection',
   incident_jacket: 'jacket_inspection',
   incident_compass: 'jacket_inspection',
   incident_wreck: 'wreck_survey',

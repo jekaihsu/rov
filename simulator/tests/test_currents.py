@@ -648,6 +648,31 @@ class CompiledFlowTests(unittest.TestCase):
             StructureFlow.use_compiled = True
         np.testing.assert_allclose(sim.world.current_at_many(points), reference, atol=1e-12)
 
+    def test_box_and_wall_kernels_match_numpy(self):
+        from qysim.engine import Simulator
+        from qysim.flow import StructureFlow
+        for key in ("harbor_inspection", "hull_inspection", "wreck_survey"):
+            sim = Simulator(key, seed=2)
+            sim.world.current.step_gust(4.0)
+            rng = np.random.default_rng(5)
+            start = np.asarray(sim.scenario.start_pos, float)
+            points = start + rng.uniform([-25.0, -20.0, -4.0], [25.0, 20.0, 6.0], (120, 3))
+            points[:, 2] = np.clip(points[:, 2], 0.3, sim.world.seabed_depth - 0.3)
+            flow = sim.world.structure_flow()
+            for _obstacle, centre, _half, _yaw, solid in flow.boxes:
+                if solid:
+                    points = np.vstack((points, centre))
+            try:
+                StructureFlow.use_compiled = False
+                reference = sim.world.current_at_many(points)
+            finally:
+                StructureFlow.use_compiled = True
+            got = sim.world.current_at_many(points)
+            with self.subTest(scenario=key):
+                np.testing.assert_allclose(got, reference, atol=1e-12)
+                inside = np.linalg.norm(reference, axis=1) == 0.0
+                self.assertTrue(np.array_equal(got[inside], reference[inside]))
+
 
 if __name__ == "__main__":
     unittest.main()

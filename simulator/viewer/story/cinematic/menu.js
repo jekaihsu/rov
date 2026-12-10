@@ -4,7 +4,7 @@ import {STRINGS} from './copy.js';
 import {playBoard} from './player.js';
 
 export function replayFilms() {
-  return ['harbor', 'strait'].map(function film(id) {
+  return ['harbor', 'ch3'].map(function film(id) {
     const button = element('button', 'menu-site menu-play-card');
     button.type = 'button';
     button.dataset.chapter = 'film-' + id;

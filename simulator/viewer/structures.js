@@ -16,6 +16,9 @@
 //   'above'     above the waterline, out of the vehicle's reach
 import * as THREE from 'three';
 import {chainSegment, harborStructures} from './harbor.js';
+import {harborShallows} from './harbor_shallows_scene.js';
+import {seeded} from './pile_growth.js';
+import {addInspectionFittings, bladeGeometry, sectionBlade} from './hull_details.js';
 import {buildPenPart, penMaterial} from './aquaculture.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {aftEnd, halfBreadth, obstacleDistance, shipHullParams, snagCapsule} from './structure_sdf.js';
@@ -43,6 +46,7 @@ const P = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
  * entry-level GPU, where shading cost grows with every texture read (render_quality.js automaticSceneDetail).
  */
 export function structureDetail(renderer = null) {
+  if (new URLSearchParams(globalThis.location?.search).has('safe')) return 'low';
   let mode = 'auto';
   try {
     mode = globalThis.localStorage?.getItem('rov.quality') || 'auto';
@@ -53,18 +57,6 @@ export function structureDetail(renderer = null) {
   if (mode === 'high') return 'high';
   if (mode === 'auto' && renderer) return automaticSceneDetail(renderer);
   return 'medium';
-}
-
-function seeded(text) {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  let a = h >>> 0;
-  return function next() {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 // ── geometry helpers (all return geometry already placed in three world space) ──────────────────────────
@@ -232,10 +224,18 @@ class StructureSet {
   }
 
   raycastMeshes() {
-    return this.group.children.filter((o) => o.isMesh && o.userData.role !== 'above');
+    const meshes = [];
+    for (const object of this.group.children) {
+      if (object.isMesh && object.userData.role !== 'above') meshes.push(object);
+      if (object.isLOD && object.userData.role === 'solid' && object.levels.length) {
+        meshes.push(object.levels[0].object);
+      }
+    }
+    return meshes;
   }
 
   dispose() {
+    this.group.dispatchEvent({type: 'dispose'});
     this.group.removeFromParent();
     this.group.traverse((o) => {
       if (o.geometry && !rockCacheHas(o.geometry)) o.geometry.dispose();
@@ -471,6 +471,15 @@ function rockArmour(set, colliders, kind) {
     mesh.setMatrixAt(i, m);
   });
   mesh.instanceMatrix.needsUpdate = true;
+  // Instances and their scanned replacements fit inside these world-space spheres.
+  const bounds = new THREE.Box3();
+  const sphere = new THREE.Sphere();
+  const box = new THREE.Box3();
+  for (const {centre, rho} of items) {
+    sphere.set(centre, rho).getBoundingBox(box);
+    bounds.union(box);
+  }
+  set.rocks.push({mesh, bounds});
   mesh.userData.colliders = colliders.map((ob) => ob.name);
   mesh.userData.role = 'solid';
   mesh.userData.paintable = true;
@@ -624,51 +633,40 @@ function rudder(set, ob) {
   set.add(g, 'steelPlate', [ob.name], 'solid', [ob]);
 }
 
-/** Flat blade between its two edge capsules (names "... blade <k>a" / "<k>b"). */
-function bladeGeometry(edgeA, edgeB) {
-  const hub = P(edgeA.p0).add(P(edgeB.p0)).multiplyScalar(0.5);
-  const tip = P(edgeA.p1).add(P(edgeB.p1)).multiplyScalar(0.5);
-  const chord = P(edgeB.p0).sub(P(edgeA.p0));
-  const maxHalf = chord.length() / 2 + edgeA.radius - 0.04;
-  chord.normalize();
-  const radial = tip.clone().sub(hub);
-  const reach = radial.length() + edgeA.radius - 0.05;
-  radial.normalize();
-  const normal = new THREE.Vector3().crossVectors(radial, chord).normalize().multiplyScalar(0.025);
-  const rows = [];
-  const n = 10;
-  for (let i = 0; i <= n; i++) {
-    const s = 0.3 + (reach - 0.3) * i / n;
-    const halfChord = maxHalf * (0.55 + 0.45 * Math.sin(Math.PI * (0.25 + 0.6 * i / n))) * (i === n ? 0.35 : 1);
-    const c = hub.clone().addScaledVector(radial, s);
-    rows.push([c.clone().addScaledVector(chord, -halfChord), c.clone().addScaledVector(chord, halfChord)]);
-  }
-  const positions = [];
-  for (const sign of [-1, 1]) {
-    for (let i = 0; i < n; i++) {
-      const [a0, a1] = rows[i].map((p) => p.clone().addScaledVector(normal, sign));
-      const [b0, b1] = rows[i + 1].map((p) => p.clone().addScaledVector(normal, sign));
-      positions.push(...a0.toArray(), ...a1.toArray(), ...b1.toArray(), ...a0.toArray(), ...b1.toArray(),
-        ...b0.toArray());
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.computeVertexNormals();
-  return g;
+function inspectionBoss(hub) {
+  const start = P(hub.p0);
+  const axis = P(hub.p1).sub(start);
+  const radius = hub.radius;
+  const profile = [[0, .76], [.18, 1], [.72, .97], [1, .75], [1.3, .36], [1.44, .02]];
+  const boss = new THREE.LatheGeometry(profile.map(([s, r]) => new THREE.Vector2(r * radius, s * axis.length())), 32);
+  boss.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()));
+  boss.translate(...start.toArray());
+  return boss;
 }
 
 function propeller(set, obs) {
   const hub = obs.find((o) => o.name.endsWith('hub'));
   if (!hub) return;
   const edges = obs.filter((o) => o.name.includes('blade'));
-  const parts = [tube(P(hub.p0), P(hub.p1), hub.radius - 0.02, 16),
-    ...exposedCaps(set.world, hub, hub.radius - 0.02, 16)];
+  const sections = edges.filter(ob => ob.name.includes(' section '));
+  const parts = sections.length ? [inspectionBoss(hub)] : [tube(P(hub.p0), P(hub.p1), hub.radius - .02, 16),
+    ...exposedCaps(set.world, hub, hub.radius - .02, 16)];
+  const blades = new Map();
+  for (const section of sections) {
+    const key = section.name.split(' section ')[0];
+    if (!blades.has(key)) blades.set(key, []);
+    blades.get(key).push(section);
+  }
+  for (const blade of blades.values()) {
+    blade.sort((a, b) => a.name.localeCompare(b.name));
+    parts.push(sectionBlade(blade));
+  }
   for (const a of edges.filter((o) => o.name.endsWith('a'))) {
     const b = edges.find((o) => o.name === a.name.slice(0, -1) + 'b');
     if (b) parts.push(bladeGeometry(a, b));
   }
-  const mesh = set.add(merged(parts), 'bronze', [hub.name, ...edges.map((o) => o.name)], 'solid', [hub, ...edges]);
+  const material = set.world.scenario?.key === 'free_dive_wreck' ? 'steelPlate' : 'bronze';
+  const mesh = set.add(merged(parts), material, [hub.name, ...edges.map((o) => o.name)], 'solid', [hub, ...edges]);
   mesh.material.side = THREE.DoubleSide;
 }
 
@@ -686,15 +684,40 @@ function bilgeKeel(set, ob, hull) {
   const thick = local.across.clone().multiplyScalar(starboard * Math.SQRT1_2).addScaledVector(UP, Math.SQRT1_2)
     .cross(b.clone().sub(a).normalize()).normalize().multiplyScalar(0.015);
   const corners = [a.clone().add(inner), a.clone().add(outer), b.clone().add(outer), b.clone().add(inner)];
+  const length = a.distanceTo(b);
+  const height = inner.distanceTo(outer);
+  // metre UVs (along the keel, out from the shell) so the hull shader lays welds, growth and rust on it
+  const cornerUv = [[0, 0], [0, height], [length, height], [length, 0]];
   const positions = [];
+  const uvs = [];
   for (const sgn of [-1, 1]) {
     const c = corners.map((p) => p.clone().addScaledVector(thick, sgn));
-    positions.push(...c[0].toArray(), ...c[1].toArray(), ...c[2].toArray(), ...c[0].toArray(), ...c[2].toArray(),
-      ...c[3].toArray());
+    for (const k of [0, 1, 2, 0, 2, 3]) {
+      positions.push(...c[k].toArray());
+      uvs.push(...cornerUv[k]);
+    }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.computeVertexNormals();
+  const plate = new THREE.BufferGeometry();
+  plate.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  plate.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  plate.computeVertexNormals();
+  // flat-bar stiffened outer edge and a ground bar along the shell: the keel reads as a built-up plate
+  const edge = new THREE.CylinderGeometry(.03, .03, length, 8, 1, true);
+  const ground = new THREE.CylinderGeometry(.045, .045, length, 8, 1, true);
+  const along = b.clone().sub(a).normalize();
+  const turn = new THREE.Quaternion().setFromUnitVectors(UP, along);
+  for (const [bar, offset] of [[edge, outer.clone().multiplyScalar(.97)], [ground, inner.clone().multiplyScalar(.8)]]) {
+    bar.applyQuaternion(turn);
+    bar.translate(...a.clone().add(b).multiplyScalar(.5).add(offset).toArray());
+    const count = bar.attributes.position.count;
+    const barUv = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      barUv[i * 2] = bar.attributes.uv.getY(i) * length;
+      barUv[i * 2 + 1] = bar.attributes.uv.getX(i) * .2;
+    }
+    bar.setAttribute('uv', new THREE.BufferAttribute(barUv, 2));
+  }
+  const g = merged([plate, edge.toNonIndexed(), ground.toNonIndexed()]);
   const mesh = set.add(g, 'hull', [ob.name], 'solid', [ob]);
   mesh.material.side = THREE.DoubleSide;
   void rb;
@@ -787,7 +810,7 @@ export function shipHullGeometry(ob, detail = DETAIL.medium) {
       const order = n[0] * out[0] + n[1] * out[1] + n[2] * out[2] >= 0 ? [pa, pb, pc] : [pa, pc, pb];
       for (const q of order) {
         positions.push(...toWorld(q[0], q[1], q[2]).toArray());
-        uvs.push(q[0] / 10, q[2] / 2.5);
+        uvs.push(q[0], a[1] === b[1] && b[1] === c[1] ? q[2] : q[1]);
       }
     };
     const quad = (p00, p01, p10, p11, s00, s01, s10, s11) => {
@@ -820,6 +843,7 @@ function shipHull(set, ob) {
   // zinc anodes welded flush on the hull near the stern, 0.06 m proud
   const hp = shipHullParams(ob);
   const {toWorld} = shipLocalFrame(ob);
+  addInspectionFittings(set, ob, hp, toWorld, boxAt, merged);
   const zincs = [];
   for (const side of [-1, 1]) {
     for (let k = 0; k < 4; k++) {
@@ -956,7 +980,7 @@ function buildOne(set, ob, consumed) {
  * Build the visible structures for a world message. Habitat colliders and GLB models are left to the caller.
  * ``makeMaterial(kind)`` defaults to the procedural structure materials (browser only).
  */
-export function buildStructures(world, {detail = 'medium', makeMaterial} = {}) {
+export function buildStructures(world, {detail = 'medium', makeMaterial, harborLoader} = {}) {
   const rockHex = siteRockColor(world);
   const baseMaterial = makeMaterial || ((kind) => structureMaterial(kind, detail));
   const paint = (kind) => {
@@ -966,9 +990,12 @@ export function buildStructures(world, {detail = 'medium', makeMaterial} = {}) {
     return material;
   };
   const set = new StructureSet(world, detail, paint);
+  set.harborLoader = harborLoader;
+  if (harborLoader) set.pendingHarbor = [];
   const consumed = new Set();
   const obstacles = (world.obstacles || []).filter((ob) => ob.kind !== 'habitat' && ob.type !== 'model' && !ob.embedded);
   harborStructures(set, obstacles, consumed, seeded, boxAt);
+  harborShallows(set, obstacles, consumed, seeded, boxAt);
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'scour_rock'), 'scour_rock');
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'toe_rock'), 'toe_rock');
   for (const ob of obstacles) {

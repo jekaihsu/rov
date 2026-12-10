@@ -1,0 +1,20 @@
+{
+  "title": "Audio",
+  "master": "Master",
+  "vehicle": "Vehicle",
+  "environment": "Environment",
+  "ui": "Interface",
+  "warning": "Warnings",
+  "music": "Music",
+  "voice": "Voice",
+  "mute": "Mute",
+  "radioScene": "Radio scene",
+  "radioUnderwater": "Underwater radio",
+  "radioDeck": "Deck intercom",
+  "radioDry": "Clean source",
+  "radioCustom": "Custom",
+  "radioBandwidth": "Bandwidth limit",
+  "radioCompression": "Compression",
+  "radioNoise": "Noise",
+  "radioClicks": "Key clicks"
+}
