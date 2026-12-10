@@ -140,7 +140,7 @@ function furrowPatch(floor, material, terrain) {
     for (let k = -reach; k <= reach + 1e-6; k += 0.07) {
       const x = -(east + across[0] * k);
       const z = north + across[1] * k;
-      row.push([x, floor(x, z) + 0.012, z]);
+      row.push([x, floor(x, z) + 0.025, z]);
       const d = Math.abs(k);
       let shade = 1 - 0.34 * (1 - smooth(FURROW.width * 0.3, FURROW.width * 0.62, d));
       shade += 0.12 * Math.exp(-(((d - FURROW.bank) / 0.22) ** 2));
@@ -261,7 +261,12 @@ function cableRuns(floor, ground) {
     const spec = {route: runRoute(side, outer), radius: CABLE_RADIUS, broken: 'end', burial: side < 0 ? 0.5 : 0.35,
       tipLift: TIP_LIFT, tipReach: TIP_REACH};
     const made = seabedCable(spec, {world: null, relief, ground, floor: floorAt}).object;
-    made.children[0].material.userData.cableArmour = true;
+    // Years on the bed: the armour wires' lay under a dull film of silt and slime, not bright steel.
+    const armour = made.children[0].material;
+    armour.userData.cableArmour = true;
+    armour.metalness = 0.12;
+    armour.roughness = 0.72;
+    armour.color.setHex(0xc9c3a8);
     group.add(made);
   });
   return mergeByLook(group);

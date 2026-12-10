@@ -101,10 +101,11 @@ def perimeter_site():
     site.key = "cable_perimeter"
     site.name = "海纜外圍複查"
     site.brief = "以岩面為基準，從外側記錄灰殼的位置。"
-    # Clear of the altitude warning, the housing and the reference rock about 3 m ahead in the lower half.
-    # No spawn hold: the neutral drift across the station is part of the survey.
-    site.start_pos = bed.point(-1.8, 2.4, 1.85)
-    site.start_heading_deg = 6
+    # Clear of the near-seabed warning. No spawn hold: the neutral drift across the station is part of the
+    # survey, and over the five-second handover the crossflow and buoyancy carry the vehicle about a metre east
+    # and 0.3 m up, which leaves the housing and the reference rock about 3 m ahead in the lower third.
+    site.start_pos = bed.point(-1.7, 1.0, 1.45)
+    site.start_heading_deg = 12
     site.start_depth_hold = False
     site.start_pitch_deg = 0
     site.weather = story_weather("morning", .25, 1)

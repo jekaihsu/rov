@@ -23,6 +23,18 @@ def aim(eye, target):
     return (eye, *look_pose(eye, target))
 
 
+def handover(scenario, seconds=5.0):
+    """Pose after the opening beat: the vehicle left neutral from the scenario's start pose (C4-2 drifts)."""
+    import math
+    from qysim.engine import Simulator
+    sim = Simulator(scenario, seed=42)
+    for _ in range(int(seconds / 0.01)):
+        sim.step(0.01)
+    heading = math.degrees(float(sim.vehicle.euler[2]))
+    pitch = math.degrees(float(sim.vehicle.euler[1]))
+    return [float(v) for v in sim.vehicle.s.pos], heading, pitch
+
+
 def poses():
     """name -> (scenario key, (eye NED, heading, pitch), lamp level, clean plate)."""
     bed = RepairBed()
@@ -32,7 +44,7 @@ def poses():
     housing = bed.point(1.3, 2.1, .2)
     return {
         'deployment': (repair.key, (repair.start_pos, repair.start_heading_deg, repair.start_pitch_deg), 0, False),
-        'perimeter': (perimeter.key, (perimeter.start_pos, perimeter.start_heading_deg, 0), 0, False),
+        'perimeter': (perimeter.key, handover(perimeter.key), 0, False),
         'fracture': (repair.key, aim(bed.point(-1.55, -.2, .95), shore_tip), 1, False),
         'furrow': (repair.key, aim(bed.point(-4.2, -2.1, 1.6), bed.point(0, 0, 0)), 1, False),
         'housing': (perimeter.key, aim(bed.point(-.4, 2.3, .95), housing), 1, False),
