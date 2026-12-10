@@ -1,12 +1,13 @@
 """Evidence records for catalogue parameters.
 
-Reseller listings and engineering estimates stay labelled as such. A source
-that mentions a measurement has to say the value is not an X1 measurement.
+Reseller listings and engineering estimates stay labelled as such. `published`
+marks a model default taken from public literature; it is not an X1 value. A
+source that mentions a measurement has to say the value is not an X1 measurement.
 There is no `measured` level until a checklist entry records one.
 """
 from __future__ import annotations
 
-LEVELS = frozenset({'official', 'reseller', 'estimated'})
+LEVELS = frozenset({'official', 'reseller', 'published', 'estimated'})
 _NOT_A_MEASUREMENT = ('非', '未', '無', '待')
 
 

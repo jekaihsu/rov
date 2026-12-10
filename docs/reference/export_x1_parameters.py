@@ -11,7 +11,8 @@ def main():
              '唯一數值來源：`simulator/qysim/vehicles.py` 的 `X1_PARAMETERS`、`X1_TETHER_PARAMETERS`、'
              '`X1_TRIM_PARAMETERS`、`HYDRO_FITS`。',
              '實測後只改該表，再執行 `python docs/reference/export_x1_parameters.py`。',
-             '目前沒有 measured；official 是廠商宣稱，reseller 是單一經銷商，estimated 是假設。',
+             '目前沒有 measured。official 是廠商宣稱，reseller 是單一經銷商，'
+             'published 是公開文獻採為模型預設（不是 X1 實測），estimated 是假設。',
              '`trim.*` 全部是暫定值，不是 X1 實測。', '',
              '| 參數 | 值（SI） | 等級 | 依據 |', '|---|---|---|---|']
     tables = {**X1_PARAMETERS,
