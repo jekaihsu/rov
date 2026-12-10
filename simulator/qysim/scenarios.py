@@ -202,8 +202,9 @@ def open_water() -> Scenario:
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
         water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
         tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 7.0, -4.5, 25.0),
-        # The last school holds station round the mooring riser, as fish do round buoys and their lines.
-        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (6.0, -3.5, 5.0), "count": 26}],
+        # The last school holds station round the mooring riser, as fish do round buoys and their lines. Its home
+        # is mid-water, 14 m from the launch, so the spawn frame draws it at card detail (no extra atlas load).
+        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (6.2, -3.4, 14.0), "count": 26}],
         objectives=[Objective("checkpoint", f"檢查點 {i + 1}", p, radius=2.2) for i, p in enumerate(pts)]
                    + [Objective("surface", "回到投放點上浮", (-2, 0, 0.8), radius=3.5)])
 

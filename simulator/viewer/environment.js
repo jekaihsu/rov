@@ -20,7 +20,6 @@ import {seabedMaterial, siteProfile} from './seabed.js';
 import {HABITAT_ROCKS, habitatRockGeometry, rockLod, upgradeRockMesh} from './scan_materials.js';
 import {harborToolGeometry} from './harbor_tools.js';
 import {buildSurfaceSet} from './surface_set.js';
-import {wreckModelGrowth} from './scene_density.js';
 
 const P = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);          // NED -> three
 const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0.05, ...o });
@@ -123,8 +122,18 @@ export class Environment {
       this._fish(R, world);
     }
     this._structureLife(world, this.detail);
-    wreckModelGrowth(this.group, world);
+    this._wreckGrowth(world);
     this._surface(R);
+  }
+
+  // Wreck forecastle growth (scene_density.js), loaded only for the wreck survey so every other scene keeps the
+  // module graph and load order it had.
+  _wreckGrowth(world) {
+    if (world.scenario?.key !== 'wreck_survey') return;
+    const group = this.group;
+    import('./scene_density.js').then(function addWreckGrowth(module) {
+      if (group.parent) module.wreckModelGrowth(group, world);
+    });
   }
 
   // ── sessile life on structures: kelp in the top metres, anemones deeper (registry kinds, no collision) ──

@@ -41,6 +41,21 @@ class OpenWaterMooringTest(unittest.TestCase):
         self.assertAlmostEqual(sinker.center[2] + sinker.half[2], self.site.seabed_depth)
         self.assertLess(math.dist(riser[0].p0[:2], sinker.center[:2]), 1.0)
 
+    def test_riser_is_chain_at_both_ends_and_rope_between(self):
+        riser = named(self.site, "Site mooring riser")
+        for leg in (riser[0], riser[-1]):
+            self.assertEqual(leg.kind, "mooring_chain", leg.name)
+            self.assertEqual(leg.radius, CHAIN_RADIUS)
+        self.assertLessEqual(math.dist(riser[-1].p0, riser[-1].p1), 1.5)
+        for leg in riser[1:-1]:
+            self.assertEqual(leg.kind, "hawser", leg.name)
+            self.assertLess(leg.radius, CHAIN_RADIUS)
+
+    def test_riser_school_stays_out_of_detail_range_at_launch(self):
+        home = np.array(self.site.fish_schools[-1]["home"], float)
+        # Orbit radius 5 m; the kit fish distance level loads within 8 m of the camera.
+        self.assertGreater(math.dist(home, self.site.start_pos) - 5.0, 8.0)
+
     def test_seabed_fittings_snag_and_lie_on_the_bed(self):
         for ob in named(self.site, "Site mooring ground chain") + named(self.site, "Site mooring sinker"):
             self.assertEqual(ob.snag_hold, (150.0, 400.0))

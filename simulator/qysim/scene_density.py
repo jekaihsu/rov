@@ -3,9 +3,11 @@
 Each builder returns ordinary obstacles for one scenario only; no other site, terrain or habitat changes.
 The viewer (viewer/scene_density.js and structures.js) draws them by ``kind``:
 
-- open water: a permanent site mooring a few metres off the start: a concrete sinker, ground chain and a chain
-  riser up to a fouled marker buoy. Moorings like this are where dive and survey boats tie up at an offshore
-  site, and fish gather round them (the scenario places one school there).
+- open water: a permanent site mooring a few metres off the start: a concrete sinker, ground chain, a short chain
+  leg off the sinker, a synthetic rope riser and a short chain pendant under a fouled marker buoy (the usual
+  make-up of a buoy mooring: chain where it chafes on the bed and under the float, light rope between).
+  Moorings like this are where dive and survey boats tie up at an offshore site, and fish gather round them
+  (the scenario places one school there).
 - wreck survey: the bow anchor chain still runs from the windlass across the listed forecastle and over the
   starboard rail to the seabed, and a debris band of fallen plates, a collapsed derrick boom and a loose chain
   lies along the starboard side (wreck frame: +x bow, +y port, +z up, seabed at z = 1.2).
@@ -22,6 +24,8 @@ from .site_dressing import SNAG_HOLD_DEBRIS, snaggable
 from .world import Box, Cylinder
 
 CHAIN_RADIUS = 0.09         # m, capsule round a stud-link chain of about 50 mm bar (same as the harbour chain)
+ROPE_RADIUS = 0.024         # m, 48 mm synthetic mooring rope
+PENDANT = 1.0               # m, chain pendant (with its swivel) hanging under the buoy
 BUOY_RADIUS = 0.45          # m, 0.9 m diameter spar-shaped mooring buoy
 BUOY_DRAFT = 0.95           # m, depth of the buoy's lower pole
 SINKER_HALF = (0.6, 0.6, 0.35)
@@ -37,21 +41,34 @@ def _chain(prefix: str, nodes) -> list:
 
 
 def site_mooring(name: str, north: float, east: float, seabed: float) -> list:
-    """Sinker, ground chain and a slightly curved chain riser to a marker buoy floating at the surface."""
+    """Sinker, ground chain and a slightly curved riser (chain leg, then rope) to a marker buoy at the surface."""
     sinker = Box(f"{name} sinker", _round((north, east, seabed - SINKER_HALF[2])), SINKER_HALF, 25.0, "debris_block")
     ground = [(north + 0.5, east - 0.3, seabed - CHAIN_RADIUS), (north - 1.6, east + 1.2, seabed - CHAIN_RADIUS),
               (north - 3.4, east + 1.6, seabed - CHAIN_RADIUS)]
     # The riser leaves the sinker and rises with a little scope towards the buoy, which the current sets down-drift.
     top = (north - 0.8, east + 0.5, BUOY_DRAFT)
     riser = []
+    bottom = seabed - SINKER_HALF[2] * 2
+    rope_top = top[2] + PENDANT
     for i in range(7):
         t = i / 6
         bow = 0.9 * math.sin(math.pi * t)
         riser.append((north + (top[0] - north) * t - bow * 0.4, east + (top[1] - east) * t + bow,
-                      (seabed - SINKER_HALF[2] * 2) + (top[2] - (seabed - SINKER_HALF[2] * 2)) * t))
+                      bottom + (rope_top - bottom) * t))
+    riser.append(top)
     buoy = Cylinder(f"{name} buoy", _round((top[0], top[1], -0.45)), _round(top), BUOY_RADIUS, "marker_buoy")
     seabed_parts = snaggable([sinker] + _chain(f"{name} ground chain", ground), SNAG_HOLD_DEBRIS)
-    return seabed_parts + _chain(f"{name} riser", riser) + [buoy]
+    last = len(riser) - 2
+    legs = [Cylinder(f"{name} riser {i}", _round(a), _round(b), *_riser_make_up(i, last))
+            for i, (a, b) in enumerate(zip(riser, riser[1:]))]
+    return seabed_parts + legs + [buoy]
+
+
+def _riser_make_up(index: int, last: int) -> tuple:
+    """Radius and kind of one riser segment: a chain leg off the sinker, rope, then the buoy's chain pendant."""
+    if index in (0, last):
+        return CHAIN_RADIUS, "mooring_chain"
+    return ROPE_RADIUS, "hawser"
 
 
 # Wreck-frame nodes (metres). The deck run follows the listed forecastle 0.07 m above the plating.

@@ -1,9 +1,10 @@
-// Scene density for the open-water and wreck scenes (task T1): attached growth and the lost pot that dress the
-// server's new fittings (qysim/scene_density.py), and growth on the wreck model's forecastle. Everything reuses the CC0 harbour models already shipped in
+// Scene density for the open-water and wreck scenes (task T1): attached growth, the mooring's rope riser and the
+// lost pot that dress the server's new fittings (qysim/scene_density.py), and growth on the wreck model's
+// forecastle. Everything reuses the CC0 harbour models already shipped in
 // models/harbor (credits in models/CREDITS.md), drawn through harbor_props.js with its distance bands, so no new
 // asset bytes are loaded. Collidable pieces (chains, plates, boom, buoy, sinker) are drawn by structures.js from
-// their obstacles; this module only adds growth thinner than the scene tolerance and draws the lost pot inside its
-// snag capsule.
+// their obstacles; this module only adds growth thinner than the scene tolerance, draws the rope riser on its
+// collider and draws the lost pot inside its snag capsule.
 //
 //   sceneDensity(set, obstacles, consumed);   // from buildStructures(); a no-op for every other scenario
 //   wreckModelGrowth(envGroup, world);         // from the environment; null for every other scenario
@@ -18,6 +19,8 @@ const WRECK_GROWTH = [
   [19.8, -4.45, 4.06, 1], [20.9, -4.05, 4.17, 2], [21.8, -3.6, 4.27, 0], [22.7, -3.15, 4.42, 1],
   [18.1, -1.3, 6.2, 2], [18.0, -2.4, 5.6, 0], [17.4, -3.3, 4.38, 1], [19.4, -0.2, 5.15, 2],
 ];
+// Structure material for the rope riser: dark grey under a thin growth cover, as a fouled mooring line.
+const ROPE_LOOK = 'monopileSteel';
 const GROWTH_MODELS = ['barnacles-60', 'filaments-ascidians', 'barnacles-30'];
 // The forecastle lists about 14 degrees to starboard (deck height falls from port to starboard).
 const WRECK_LIST = THREE.MathUtils.degToRad(14);
@@ -111,9 +114,28 @@ function buoyGrowth(set, obstacles) {
   growth(set, buoy, modules);
 }
 
+// The buoy's synthetic rope riser: a dark, fouled line. The default hawser look (light rubber) reads as a
+// bright streak in sunlit open water, so the rope is drawn here and consumed.
+function ropeRiser(set, obstacles, consumed) {
+  for (const ob of obstacles.filter((o) => o.kind === 'hawser' && o.name.startsWith('Site mooring riser'))) {
+    const start = toThree(ob.p0);
+    const end = toThree(ob.p1);
+    const length = start.distanceTo(end);
+    const geometry = new THREE.CylinderGeometry(ob.radius - .004, ob.radius - .004, length, 8, 1, true);
+    const rotation = new THREE.Quaternion().setFromUnitVectors(UP, end.clone().sub(start).normalize());
+    geometry.applyQuaternion(rotation);
+    geometry.translate((start.x + end.x) / 2, (start.y + end.y) / 2, (start.z + end.z) / 2);
+    set.add(geometry, ROPE_LOOK, [ob.name], 'solid', [ob]);
+    consumed.add(ob.name);
+  }
+}
+
 /** Dress the T1 scenes; every other scenario is left untouched. */
 export function sceneDensity(set, obstacles, consumed) {
   const key = set.world.scenario?.key;
   if (key === 'wreck_survey') wreckDressing(set, obstacles, consumed);
-  else if (key === 'open_water') buoyGrowth(set, obstacles);
+  else if (key === 'open_water') {
+    buoyGrowth(set, obstacles);
+    ropeRiser(set, obstacles, consumed);
+  }
 }
