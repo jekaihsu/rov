@@ -105,7 +105,7 @@ class Scenario:
                 "bnl_height_m": self.bnl_height_m, "bnl_mg_l": self.bnl_mg_l,
                 "water_type": water_type_for(self.biome, self.water_type, self.water),
                 **({"start_depth_hold": True} if self.start_depth_hold else {}),
-                **({"aquaculture": layout()[1]}
+                **({"aquaculture": _aquaculture_summary(self.key)}
                    if is_pen_site(self.key) else {})}
 
 
@@ -625,9 +625,18 @@ PEN_VARIANT_STRINGS = {
     "slack_brief": "同一座箱網，平潮時段下水：表層流較弱。繞網檢查與繫泊檢查用。",
     "inside_name": "離岸養殖箱網（網內下水）",
     "inside_brief": "從箱網走道把載具直接放進網內，平潮時段。網底死魚回收用；需要機械臂。",
+    "escape_name": "離岸養殖箱網（破網逃魚）",
+    "escape_brief": "監測密度異常下降：優先破洞向外逃魚。先定位主破洞並回報，再監看至場方到位。",
 }
 # Slack-water current of the pen site variants (assumed, like every scenario current; not a vehicle limit).
 PEN_SLACK_CURRENT = (.3, 90, .2, 95, .1, 100)
+# C2-3 launch point in front of the breach; the work order recovers here (viewer/career/contracts.json c2_escape_event).
+ESCAPE_START = (1.5, -3., 5.)
+# C2-1 tether paid out: enough for the downstream half-lap (about 70 m round the net) with a little slack. The full
+# 120 m drifts downstream on the current and drapes over the south-east corner's anchor leg (assumed, not measured).
+NET_TETHER_M = 85.
+# C2-1 tender inside the mooring grid (its south rope runs along north = 0 at 3 m), so the tether never crosses it.
+NET_SPOOL = (1.5, -1.5, 0.)
 
 # Chapter-1 site variants (qysim/chapter1.py): same geometry and physics as the Y5 launches they extend.
 HARBOR_VARIANT_STRINGS = {
@@ -647,13 +656,36 @@ def is_pen_site(key: str) -> bool:
     return str(key).startswith("aquaculture_pen")
 
 
+def _aquaculture_summary(key: str) -> dict:
+    """Site metadata for the viewer; Chapter 2 variants add turning-point blocks (qysim/chapter2.py)."""
+    from .aquaculture import layout, hole_truth
+    from .chapter2 import ESCAPE_WINDOW_S, chapter2_summary
+    data = dict(layout()[1])
+    data["holes"] = [dict(hole, **{"truth": hole_truth(hole)}) for hole in data["holes"]]
+    chapter2 = chapter2_summary(key)
+    if chapter2:
+        data["chapter2"] = chapter2
+    if str(key) == "aquaculture_pen_escape":
+        primary = data["holes"][0]
+        data["escape"] = {
+            "hole_id": primary["id"],
+            "priority": True,
+            "window_s": ESCAPE_WINDOW_S,
+            "truth": primary["truth"],
+        }
+    return data
+
+
 def is_harbor_site(key: str) -> bool:
     """Harbor inspection and its visibility variants share one quay / pile layout."""
     return str(key).startswith("harbor_inspection")
 
 
 def aquaculture_pen_slack() -> Scenario:
-    """Same pen and physics at slack water: a weaker current for the career's first pen work orders."""
+    """Same pen and physics at slack water: a weaker current for the career's first pen work orders.
+
+    Current still sets east (90°), so the lee face is the east arc — the C2-1 billow / snag band
+    (qysim/chapter2.py)."""
     sc = aquaculture_pen()
     sc.key = "aquaculture_pen_slack"
     sc.start_pos = (3., 0., 7.)
@@ -667,16 +699,43 @@ def aquaculture_pen_slack() -> Scenario:
 
 def aquaculture_pen_inside() -> Scenario:
     """Mortality retrieval as done on real farms: the vehicle is launched from the pen walkway into the net.
-    Only the start point, the tether spool and the current setting differ; the site and physics are the same."""
+
+    The seabed is the net floor with a fluff bed, and the polygonal floor panels are removed so thruster
+    jets reach the silt model when the pilot stirs near the morts (C2-2; qysim/chapter2.py)."""
+    from . import chapter2 as c2
     sc = aquaculture_pen_slack()
     sc.key = "aquaculture_pen_inside"
     sc.name, sc.brief = PEN_VARIANT_STRINGS["inside_name"], PEN_VARIANT_STRINGS["inside_brief"]
     # Just above the nearest dead fish, looking down at it, still inside the net.
     sc.start_pos = (11., 0.4, 10.)
-    sc.start_heading_deg = 196.
-    sc.spool_pos = (11., 0.4, 0.)
-    sc.tether_length = 40.
+    sc.start_heading_deg = 300.     # facing the nearest mort (13, -3) on the net floor
+    # The tender stands on the walkway above the collection basket.
+    sc.spool_pos = (16., 0., 0.)
+    sc.tether_length = 60.
+    sc.seabed_depth = c2.INSIDE_SEABED
+    sc.seabed_type = c2.INSIDE_SEABED_TYPE
+    sc.bnl_height_m = c2.INSIDE_BNL_HEIGHT_M
+    sc.bnl_mg_l = c2.INSIDE_BNL_MG_L
+    sc.obstacles = [o for o in sc.obstacles if not str(getattr(o, "name", "")).startswith("pen-floor-")]
     sc.objectives = [o for o in sc.objectives if o.kind == "pen_recover"]
+    return sc
+
+
+def aquaculture_pen_escape() -> Scenario:
+    """Emergency variant: same pen at rising current; world.aquaculture.escape marks the priority hole."""
+    sc = aquaculture_pen_slack()
+    sc.key = "aquaculture_pen_escape"
+    sc.name = PEN_VARIANT_STRINGS["escape_name"]
+    sc.brief = PEN_VARIANT_STRINGS["escape_brief"]
+    sc.current = CurrentProfile(.7, 90, .5, 95, .35, 100, TI_SHELTERED)
+    sc.time_limit_s = 900.
+    # The tender lies inside the mooring grid, in front of the breached south face and upstream of the breach: the
+    # current (east) streams the tether along the face, not onto the net. The breach is about 6 m ahead.
+    sc.start_pos = ESCAPE_START
+    sc.start_heading_deg = 42.
+    sc.spool_pos = (1.5, -4.5, 0.)
+    sc.tether_length = 60.
+    sc.objectives = [o for o in sc.objectives if o.kind in ("pen_photo", "pen_lap")]
     return sc
 
 
@@ -738,11 +797,15 @@ def hull_sides() -> Scenario:
 
 
 def aquaculture_pen_net() -> Scenario:
-    """Slack-water net round, launched just outside the damaged panels so the holes are the first thing in view."""
+    """Slack-water net round, launched just outside the damaged panels so the holes are the first thing in view.
+
+    The lee (east, downstream) wall bellies out in the current (qysim/chapter2.py): the C2-1 turning point."""
+    from .chapter2 import billowed
     sc = aquaculture_pen_slack()
+    sc.obstacles = billowed(sc.obstacles)
     return _variant(sc, "aquaculture_pen_net", "箱網外側巡檢",
                     "從破洞那一側下水，先拍洞，再順時針繞網，回到同一側回收。",
-                    (1.2, 0, 6), 12, (-4, 0, 0), 120, visibility=20)
+                    (1.2, 0, 6), 12, NET_SPOOL, NET_TETHER_M, visibility=20)
 
 
 def aquaculture_pen_mooring() -> Scenario:
@@ -819,6 +882,7 @@ LIBRARY = {
     "aquaculture_pen": aquaculture_pen,
     "aquaculture_pen_slack": aquaculture_pen_slack,
     "aquaculture_pen_inside": aquaculture_pen_inside,
+    "aquaculture_pen_escape": aquaculture_pen_escape,
     "aquaculture_pen_net": aquaculture_pen_net,
     "aquaculture_pen_mooring": aquaculture_pen_mooring,
     "cold_open_jacket": cold_open_jacket,

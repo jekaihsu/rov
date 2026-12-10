@@ -5,6 +5,7 @@ Not a pass/fail check: it writes review JPEGs and a JSON performance report.
   python tools/run_browser_checks.py browser_scene_review        # through the runner (free ports)
   ROV_SCENE_TAG=after python tools/browser_scene_review.py       # tag selects the file suffix
   ROV_SCENE_SITES=hull_inspection ROV_SCENE_TIERS=medium ...     # subsets (comma-separated)
+  ROV_SCENE_SETTLE_MS=30000 ...                                  # wait longer for the site to load
 
 Views are free cameras placed in the running viewer (window.__viewer): the "third" view is an overview with
 the long training fog, the "onboard" view sits at the first inspection stand-off with the operator's real
@@ -71,6 +72,10 @@ CAPTURE = '''([view, real, width, height, quality, frames]) => {
   scene.traverse((o) => {
     if (o.visible && (o.isGridHelper || o.material?.wireframe)) helpers.push(o);
   });
+  // objective markers, guide line, current arrow, tether wrap rings and contact dots: the aids the cold open hides
+  for (const o of v.aids || []) {
+    if (o?.visible) helpers.push(o);
+  }
   for (const o of helpers) o.visible = false;
   const gl = renderer.getContext(), pixel = new Uint8Array(4);
   // Let the camera's auto-exposure and white balance (fx/exposure.js) settle on this view: between captures the
@@ -117,7 +122,8 @@ def open_site(browser, key, tier):
     page.goto(url)
     page.wait_for_function(f'window.__viewer?.W?.scenario?.key==="{key}" && !!window.__viewer?.renderer',
                            timeout=timeout(60000))
-    page.wait_for_timeout(timeout(5000))
+    # Large sites (wreck, hull) stream their models for longer than the default 5 s on a software renderer.
+    page.wait_for_timeout(timeout(int(os.environ.get('ROV_SCENE_SETTLE_MS', '5000'))))
     return page, errors
 
 

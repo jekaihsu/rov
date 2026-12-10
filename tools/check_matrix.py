@@ -54,6 +54,7 @@ DEFAULT_CHECKS = (
     'browser_cinematic_smoke',
     'browser_prologue_smoke',
     'browser_career_smoke',
+    'browser_chapter2_smoke',
     # Chapter 1 C1-1…C1-4 documentary beats + physics turns (parameterized --mission).
     'browser_chapter1_smoke',
     'observation_smoke',
@@ -90,6 +91,7 @@ BROWSER_PATHS = {
     'simulator/viewer/training/': ('browser_training_smoke', 'browser_menu_smoke', 'browser_campaign_smoke'),
     'simulator/viewer/feedback/': ('browser_feedback_smoke', 'browser_menu_smoke', 'browser_hud_smoke',
                                    'browser_menu_gamepad_smoke'),
+    'simulator/viewer/career/': ('browser_career_smoke', 'browser_chapter2_smoke', 'browser_results_smoke'),
 }
 
 
