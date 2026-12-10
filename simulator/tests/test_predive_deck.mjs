@@ -62,6 +62,9 @@ test("defects are requested only in career, exam and campaign contexts", () => {
   const random = () => 0.25;
   assert.deepEqual(beginFields(new URLSearchParams("play=1"), random), { flow: "deck", trim: true });
   assert.deepEqual(beginFields(new URLSearchParams("scene=open_water"), random), { flow: "deck", trim: true });
+  const directed = beginFields(new URLSearchParams("contract=c1_signoff_exam"), random);
+  assert.deepEqual(directed.checks, ["walkaround", "trim"]);
+  assert.equal(beginFields(new URLSearchParams("contract=c2_net_round"), random).checks, undefined);
   for (const query of ["contract=c1", "exam=1", "mission=campaign"]) {
     assert.deepEqual(beginFields(new URLSearchParams(query), random), {
       flow: "deck", trim: true, defects: true, seed: 250000000,

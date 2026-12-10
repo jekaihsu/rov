@@ -826,6 +826,9 @@ Recovery rate and wave modulation are provisional training approximations, not m
   `tender` is still accepted. `skip` adds one penalty point per unfinished hands-on check and draws no random
   fault in this flow.
 * Optional `begin` fields: `checks:"crew"` (easier presets: every check reported done, no defect, no penalty),
+  `checks` as a non-empty list of check keys from the flow's order (directed story dives: only those are done by
+  hand, in the usual order, and `order` lists just them; when the last one is done the crew reports the others,
+  powers the vehicle and, with trim on, fits the matching plan; an unknown key is refused before anything moves),
   `defects:true` (career, campaign or exam context: with a seeded 50 % chance one defect is planted),
   `defect` (`line_fouled`, `guard_cracked`, `oring_debris`, `connector_unlocked` or `none`: force one, for
   scenario authors and tests) and `seed` (integer, mixed with the scenario key and seed; default 0). Without
@@ -1013,14 +1016,26 @@ feature tangent; small sphere capsules sample angled features without changing t
 ### Aquaculture scene metadata (optional)
 
 `world.scenario.aquaculture` only appears for `aquaculture_pen` and its site variants `aquaculture_pen_slack`
-(slack-water current) and `aquaculture_pen_inside` (vehicle and spool start inside the net, slack water; only the
-`pen_recover` objective): `center` (N/E metres),
-`radius`, `net_depth`, `holes` (`id`, NED `pos`, metre `size`, `panel`) and
-`dead_fish` (`id`, initial NED `pos`). Live fish recovery positions come from existing
-`state.operations.objects`; `kind: "dead_fish"` is optional. Existing arm ownership,
-load and release semantics apply. New scenario objective kinds are `pen_lap`,
-`pen_photo`, `pen_recover`; ordinary photo commands capture hole evidence.
-Net visual motion is bounded to 0.05 m and never changes server collision shapes.
+(slack-water current), `aquaculture_pen_inside` (vehicle and spool start inside the net, slack water; only the
+`pen_recover` objective) and `aquaculture_pen_escape` (rising current, torn-net emergency): `center` (N/E metres),
+`radius`, `net_depth`, `holes` (`id`, NED `pos`, metre `size`, `panel`, optional `truth` with `clock` /
+`depth` for report UI), `dead_fish` (`id`, initial NED `pos`) and optional `basket` (`id`, NED `pos`,
+`radius`). The escape variant also may include optional `escape` (`hole_id`, `priority`, `window_s`, `truth`).
+Live fish and basket positions come from existing `state.operations.objects`; `kind: "dead_fish"` and
+`kind: "collection_basket"` (with `graspable: false`) are optional. Existing arm ownership, load and release
+semantics apply. Scenario objective kinds remain `pen_lap`, `pen_photo`, `pen_recover`; ordinary photo
+commands capture hole evidence. Net visual motion is bounded to 0.05 m and never changes server collision
+shapes. When `escape` is present the server may soften pen-school bounds toward the priority hole
+(presentation only; not a stock / economics model).
+
+### Chapter-1 site variants (optional catalogue keys)
+
+Same clone pattern as the pen variants: each extends a Y5 launch and changes only scene data, so one physics turn
+happens reliably (see `qysim/chapter1.py`). Catalogue keys: `harbor_inspection_turbid` (`harbor_growth` with a
+strong near-bed turbid layer: about 1.5 m at the 12 m stations), `hull_inspection_berth` (`hull_quarter`, 5 m, a
+northward flow that draws the vehicle towards the propeller), `sonar_search_echoes` (`sonar_search` plus two
+decoy boulders: three echoes, one objective) and `harbor_inspection_signoff` (`harbor_signoff`, 5 m, pile A3
+snaggable). Every one starts with a short tether and no pile wrapped. Base keys stay unchanged.
 
 ## L1 多語文字（相容性方案，尚未新增 wire 欄位）
 
@@ -1069,6 +1084,8 @@ neutral sticks), `framedPhoto` (this beat has a usable shutter pose) and
 `accepted` (accepted plates this run). Result entries for plate surveys add
 optional `photos_accepted` and `photos_required` counts. The host rechecks
 the condition or deadline before advancing and retains the count across reconnects.
+A beat may carry an optional `shot` string naming a scripted camera shot that the viewer
+plays while the beat lasts (the prologue's `ais` long shot). Viewers that do not know it ignore it.
 
 季末 directed campaign 的節點可附 `onBreak`（主機確認斷纜後優先跳往的節點），
 `outcome`（signed 或 aborted）與 `reward`（完成該節點才獲得）。

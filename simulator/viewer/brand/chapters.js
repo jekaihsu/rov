@@ -12,7 +12,7 @@ export const STRINGS = localize('brand.chapters', {
   generic: {number: '任務', client: 'YX', sub: 'DIVE BRIEF'},
   cards: {
     cold_open: {number: '開場 / 00', client: 'YX · 離岸風場', sub: 'JACKET · TETHER SNAG'},
-    prologue: {number: '序章 / 00', client: 'YX 海事服務 · 訓練', sub: 'CHECKOUT DIVE · TRAINING POOL'},
+    prologue: {number: '序章 / 00', client: 'YX 海事服務 · 訓練', sub: 'CHECKOUT DIVE · HARBOUR SHALLOWS'},
     harbor: {number: '第一章 / 01', client: '港務單位', sub: 'PILES · CRACK SURVEY'},
     hull: {number: '第一章 / 02', client: '船東', sub: 'HULL · IN-WATER SURVEY'},
     harbor_signoff: {number: '第一章 / 03', client: '港務單位 · 交班', sub: 'PILES · RE-INSPECTION'},
@@ -41,12 +41,17 @@ export const STRINGS = localize('brand.chapters', {
     course_a03: {number: '進階課程 / A03', client: 'YX · 訓練中心', sub: 'COURSE · STRONG CURRENT EXIT'},
     course_a04: {number: '進階課程 / A04', client: 'YX · 訓練中心', sub: 'COURSE · FINAL ASSESSMENT'},
   },
+  // Career story chapters (contracts.json ch1/ch2): not campaign scripts; used by chapter1 closing cards.
+  career: {
+    ch1: {number: '第一章 / 01', client: '青嶼港務局', sub: 'HARBOUR · PILES AND HULL'},
+    ch2: {number: '第二章 / 02', client: '折帆灣養殖', sub: 'NET PEN · AQUACULTURE'},
+  },
 });
 
 // Chapter id → symbol name in brand/marks.js (CHAPTER_SYMBOL_IDS).
 const SYMBOLS = {
   cold_open: 'offshore',
-  prologue: 'pool',
+  prologue: 'harbor',
   harbor: 'harbor',
   hull: 'hull',
   harbor_signoff: 'harbor',
@@ -63,7 +68,7 @@ const PREFIX_SYMBOLS = [['incident_', 'incident'], ['course_', 'course']];
 // does not carry the scenario, so the card keeps its own copy; tests compare it with simulator/campaign/*.json.
 const SCENES = {
   cold_open: 'cold_open_jacket',
-  prologue: 'tutorial_pool',
+  prologue: 'harbor_shallows',
   harbor: 'harbor_inspection',
   hull: 'hull_inspection',
   harbor_signoff: 'harbor_inspection',
@@ -98,16 +103,33 @@ const PLATE_ALIASES = {
   wind_shadow: 'jacket_inspection',
   wind_set: 'jacket_inspection',
   cold_open_jacket: 'jacket_inspection',
+  harbor_shallows: 'harbor_inspection',
   incident_jacket: 'jacket_inspection',
   incident_wreck: 'wreck_survey',
   incident_compass: 'harbor_inspection',
   incident_current: 'monopile_current',
 };
 const TITLE_SEPARATOR = '｜';
+const CAREER_SYMBOLS = Object.freeze({ch1: 'harbor', ch2: 'pen'});
+const CAREER_SCENES = Object.freeze({ch1: 'harbor_inspection', ch2: 'aquaculture_pen'});
 
 /** File stem of the plate in brand/plates/ for a scenario key. */
 export function plateFor(scenario) {
   return Object.hasOwn(PLATE_ALIASES, scenario || '') ? PLATE_ALIASES[scenario] : scenario || '';
+}
+
+/** Title-card payload for a career chapter id (ch1 / ch2). overrides may set title or scenario. */
+export function careerChapterCardData(id, overrides = {}) {
+  const lines = STRINGS.career?.[id] || STRINGS.generic;
+  return {
+    id,
+    symbol: CAREER_SYMBOLS[id] || 'generic',
+    number: lines.number || STRINGS.generic.number,
+    client: lines.client || STRINGS.generic.client,
+    sub: lines.sub || STRINGS.generic.sub,
+    title: cardTitle(overrides.title) || id,
+    scenario: overrides.scenario || CAREER_SCENES[id] || '',
+  };
 }
 
 function symbolFor(chapterId) {

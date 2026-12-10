@@ -3,9 +3,11 @@
 // In reality the boat that launched the vehicle stays at the launch point while it works and the tether runs
 // up to its stern, where the winch is. The deployment intro (deploy_intro.js) brings its own boat; whenever no
 // intro exists (`?nointro`, the intro switched off, a joined room, a replay) this module shows the same boat,
-// placed the same way: transom at the spool, bow pointing away from the dive site, one crew member idling by
-// the tether reel. It is presentation only: the server has no boat collider, so the hull must stay clear of
-// where the vehicle surfaces (see docs/design/wind-farm/README.md).
+// placed the same way: transom at the spool, bow pointing away from the dive site. The four deck crew
+// from crew/shots.json ("deck-hold") use skinned silhouette LODs, and the full character rigs only
+// for a camera on the deck at medium quality or above (crew/distance.js). Both levels come from the
+// same authored meshes and actions. Presentation only: the server has no boat collider, so the hull
+// must stay clear of where the vehicle surfaces (see docs/design/wind-farm/README.md).
 //
 //   const station = new SpoolStation(scene, loadIntroAssets, renderer);   // renderer optional: pre-uploads maps
 //   station.build(world, startNed);          // after every world (re)build
@@ -13,8 +15,11 @@
 //   station.labelPosition(world)             // where the "spool" label sits: the boat's stern
 import * as THREE from 'three';
 import {deinterleaveGeometry, mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {assetTextureTier} from './render_quality.js';
+import {assetTextureTier, renderQualityState} from './render_quality.js';
 import {Humanoid} from './humanoid.js';
+import {releaseLodQuality} from './model_lod.js';
+import {shotById} from './crew/stage.js';
+import {DistanceCrew, crewDetailAllowed} from './crew/distance.js';
 import {placeWorkBoat} from './deploy_intro.js';
 import {surfacePlan} from './surface_set.js';
 import {hiddenByWater, localBoundingSphere} from './water_cull.js';
@@ -95,6 +100,7 @@ export class SpoolStation {
     this.loadAssets = loadAssets;
     this.boat = null;
     this.crew = null;
+    this.people = [];
     this.sphere = null;
     this.generation = 0;
     this.t = 0;
@@ -111,7 +117,15 @@ export class SpoolStation {
     const boat = placeWorkBoat(assets, world.spool, start);
     boat.name = 'spool-station-boat';
     const ud = boat.userData;
-    if (assets.human) {
+    const held = shotById(assets.shots, 'deck-hold');
+    if (held) {
+      const renderer = this.renderer;
+      this.distanceCrew = new DistanceCrew(boat, held, ud, assets.human, {
+        allowDetail: function detailTier() {
+          return crewDetailAllowed(renderer && renderQualityState(renderer));
+        },
+      });
+    } else if (assets.human) {
       this.crew = new Humanoid(assets.human, {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13, helmet: 0xf4f4ef});
       this.crew.root.position.set(-0.62, ud.deckY, ud.sternZ + 1.1);
       this.crew.root.rotation.y = Math.PI * 0.85;
@@ -163,7 +177,10 @@ export class SpoolStation {
     if (!this.boat) return;
     const hidden = introBoat || (!!camera && hiddenByWater(this.boat, this.sphere, camera, this.scene));
     this.boat.visible = !hidden;
-    if (hidden) return;
+    if (hidden) {
+      this.distanceCrew?.update(0, this.t, camera, false);
+      return;
+    }
     const submerged = !!camera && camera.position.y < -0.5;
     if (submerged !== this.submerged) {
       if (this.detailLevels) {
@@ -180,6 +197,7 @@ export class SpoolStation {
     this.boat.rotation.x = Math.sin(this.t * 0.7 + 1) * 0.012;
     this.boat.position.y = Math.sin(this.t * 0.8) * 0.05;
     if (!submerged) this.crew?.update(dt);
+    this.distanceCrew?.update(dt, this.t, camera, !submerged);
   }
 
   /** The spool label: on the boat's stern above the winch when the boat is shown, else over the spool point. */
@@ -193,13 +211,19 @@ export class SpoolStation {
   }
 
   clear() {
+    this.distanceCrew?.dispose();
+    this.distanceCrew = null;
     this.deckMeshes = [];
     this.detailLevels = null;
     for (const geometry of this.batches || []) geometry.dispose();
     this.batches = [];
     this.generation++;
-    if (this.boat) this.scene.remove(this.boat);
+    if (this.boat) {
+      releaseLodQuality(this.boat);
+      this.scene.remove(this.boat);
+    }
     this.boat = null;
     this.crew = null;
+    this.people = [];
   }
 }

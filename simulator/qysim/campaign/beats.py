@@ -2,8 +2,18 @@
 from math import atan2, degrees, hypot
 
 
+def _is_still_photo(photo):
+    """Accept any still shutter file; reject recordings without depending on a particular image extension."""
+    name = str(photo.get('name', '')).upper()
+    if name.endswith('MP4') or name.endswith('MOV') or name.endswith('MKV'):
+        return False
+    if float(photo.get('time') or 0) > 0:
+        return False
+    return 'pose' in photo
+
+
 def photo_matches(target, photo):
-    if not photo['name'].endswith('.JPG'):
+    if not _is_still_photo(photo):
         return False
     pose = photo['pose']
     n, e, d = (coord - pose[axis] for coord, axis in zip(target, ('n', 'e', 'depth')))
@@ -53,10 +63,11 @@ class BeatRun:
         evidence = self.evidence(sim, node)
         condition = node.get('condition')
         passed = condition and matches(condition, {**sim.viewer_state(), **evidence})
+        storyboard = bool(node.get('storyboard'))
         broken = node.get('onBreak') if sim.tether.broken else None
-        if not broken and not passed and sim.t - self.since < node['limit']:
+        if not storyboard and not broken and not passed and sim.t - self.since < node['limit']:
             return None
-        target = node['next'] if passed else node.get('timeout', node['next'])
+        target = node['next'] if passed or storyboard else node.get('timeout', node['next'])
         target = broken or target
         if msg.get('next') != target:
             return None

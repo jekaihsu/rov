@@ -4,7 +4,7 @@ import { createStateMerger, VIEWER_CAPS } from './state_merge.js';
 import { createCameraRig } from './camera_rig.js';
 import {getFidelity} from './fidelity.js';
 import { updateTetherOperations } from './tether/operations.js';
-import { tensionColor, warnLoad, gaugePercent } from './tether/tension.js';
+import { tensionColor, warnLoad, gaugePercent, CABLE_TUBE_SHADE, CABLE_TUBE_ROUGHNESS } from './tether/tension.js';
 import { cableTensionColor } from './tether/snag_focus.js';
 import { installProcedure } from './procedure/index.js';
 import { rotorRate } from './procedure/deck_flow.js';
@@ -45,6 +45,7 @@ import { obstacleDistance } from './structure_sdf.js';
 import { createFlowField } from './flow_field.js';
 import { PilotPiP } from './pilot_pip.js';
 import { createVehicleModel } from './vehicle_models.js';
+import { releaseLodQuality } from './model_lod.js';
 import { Fleet } from './fleet.js';
 import { installCockpit } from './cockpit.js';
 import { applyVehicleSticker } from './vehicle_stickers.js';
@@ -52,10 +53,13 @@ import { installSurfacePaint } from './surface_paint.js';
 import {updateRenderQuality, renderQualityInfo, canvasAntialias} from './render_quality.js';
 import {installFreeDive} from './free_dive.js';
 import {installDirectedWatches} from './story/wind_watch.js';
-import {prologueControlsBlocked} from './story/prologue.js';
+import {activeStoryboard, prologueControlsBlocked} from './story/prologue.js';
+import {installChapter2, chapter2ControlsBlocked} from './story/chapter2.js';
+import {installCardAids} from './brand/card_aids.js';
 import {installCampaign} from './story/campaign.js';
 import {installColdOpen} from './story/cold_open.js';
 import {installTrainingSession} from './training/session.js';
+import {installChapter1, chapter1ControlsBlocked} from './story/chapter1.js';
 import {installChapterCards} from './brand/chapter_card.js';
 import {installMissionPanel} from './mission_panel.js';
 import {installCollectionPanel} from './collection_panel.js';
@@ -247,13 +251,14 @@ const objG = new THREE.Group(); scene.add(objG);
 let objMarkers = [];
 let structureSet = null;                // structures.js: detailed meshes drawn inside the collision shapes
 
-const spoolStation = new SpoolStation(scene, () => loadIntroAssets(), renderer);
+const spoolStation = new SpoolStation(scene, () => DeployIntro.sharedBoatAssets('models/'), renderer);
 const worldQueue = createWorldBuildQueue({budgetMs: 8});
 let env = null;
 function buildWorld() {
   surfacePaint.update(null);
   for(const ring of wrapG.children){ring.geometry.dispose();ring.material.dispose();}wrapG.clear();
   fleet.reset(W);
+  releaseLodQuality(worldG);
   worldG.clear(); obstacleMeshes.clear();
   if (env) env.dispose();
   const detail = structureDetail(renderer);
@@ -317,7 +322,8 @@ tetherLine.frustumCulled = false; scene.add(tetherLine);
 const brokenLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXN * 3), 3)),
   new THREE.LineDashedMaterial({ color: 0xff4757, dashSize: .35, gapSize: .25 }));
 brokenLine.frustumCulled = false; brokenLine.visible = false; scene.add(brokenLine);
-const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: 0 });
+const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: CABLE_TUBE_ROUGHNESS, metalness: 0 });
+tubeMat.color.setScalar(CABLE_TUBE_SHADE);
 const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
 let tetherTarget = [], tetherDisp = [], tetherInfo = null;
 const cable = new Cable(tubeMat, {fadeNearCamera: true});
@@ -591,6 +597,10 @@ function onWorld(m) {
 }
 
 function onState(m) {
+  if (activeStoryboard(m) !== activeStoryboard(S)) {
+    if (activeStoryboard(m)) ws?.release?.();
+    else if (activeStoryboard(S)) needResync = true;
+  }
   sonarPanel.receive(m);
   if(m.model_id !== S?.model_id)needResync=true;
   if(m.control_generation !== S?.control_generation)needResync=true;
@@ -610,6 +620,8 @@ function onState(m) {
   trainingSession.update(m);
   coldOpen.update(m, W);
   if (!REPLAY) watches.update(m);
+  chapter1.update(m, W);
+  if (!REPLAY) chapter2.update(m, W);
   chapterCards.update(m);
   expeditionPanel.update(m);photoClient.update(m);
   pilotGuide.update(m);
@@ -684,7 +696,7 @@ const studio = installPhotoMode({scene, camera, renderer, vehicle: rovG, world: 
   pad: () => input.padSnapshot(), model: () => activeModel?.model || placeholder,
   resume: () => pauseMenu.releasePause()});
 const input = installInput({blocked: () => studio.active || freeDive?.blocked || prologueControlsBlocked(S) || collectionOpen || pauseMenuOpen()
-    || resultsOpen() || feedbackOpen(),
+    || chapter2ControlsBlocked(S, careerDive) || chapter1ControlsBlocked() || resultsOpen() || feedbackOpen(),
   camera: () => cameraRig.cycle(), tick: () => inputTick(),
   preferred: () => preferredPad, gain: () => +$('kbGain').value,
   setMode: mode => { $('opMode').value = mode; $('opMode').dispatchEvent(new Event('change')); },
@@ -745,7 +757,7 @@ function inputTick() {
   if (rep && S?.rc) for (const c of CH) out[c] = clamp(((S.rc[c] ?? 1500) - 1500) / 500, -1, 1);   // replay: recorded sticks
   const msg = rcMessage();
   // Replay must not send RC or keep the worker repeating a packet (AGENTS.md input heartbeat).
-  const live = rcResendLive({
+  const live = !activeStoryboard(S) && rcResendLive({
     replay: REPLAY, photoMode: studio.active, hidden: document.hidden, session: !!session, needResync, collectionOpen});
   rcPump.offer(msg, { live, generation: S?.controller?.generation });
   $('padInfo').textContent = S?.controller
@@ -1129,7 +1141,9 @@ async function ensurePip() {
   if (!on || pip || ensurePip.loading) return;
   ensurePip.loading=true;
   const assets = await loadIntroAssets();
-  pip = new PilotPiP($('pip'), { mirror: renderer.domElement, human: assets.human, width: 300, height: 190 });
+  pip = new PilotPiP($('pip'), {
+    mirror: renderer.domElement, human: DeployIntro.pilotFigure(assets), width: 300, height: 190,
+  });
   ensurePip.loading=false;
   $('pip').hidden = !$('optPip').checked || params.has('nopip');
 }
@@ -1280,6 +1294,10 @@ const surveyView = {hidden: [objG, guide, curArrow, wrapG, contactMesh],
   plain: () => structureSet?.highlight(new Set())};
 const watches = installDirectedWatches({input, send, camera, scene, rovG, setCam, music, ...surveyView});
 const coldOpen = installColdOpen({input, setCam, camera, rovG, music, readOnly: !!REPLAY, ...surveyView});
+const chapter1 = installChapter1({input, setCam, camera, rovG, music, getWorld: () => W, readOnly: !!REPLAY,
+  ...surveyView, send, renderer, scene});
+const chapter2 = installChapter2({input, camera, rovG, setCam, music, career: careerDive, ...surveyView});
+const cardAids = installCardAids(surveyView.hidden);
 const freeDive = installFreeDive({params, rc, camera, rovG, setCam, radio: procedurePanel.radio, readOnly: !!REPLAY});
 const flightFeedback = installFlightFeedback({canvas: renderer.domElement, radio: procedurePanel.radio,
   onboard: () => camMode === 'onboard'});
@@ -1292,7 +1310,9 @@ const frame = REPLAY ? guardPlayback(renderFrame) : renderFrame;
 function renderFrame(now) {
   linkInbox.flush();
   worldQueue.update(now);
-  if (!CAPTURE && skipFrame(now)) {
+  const inStoryboard = activeStoryboard(S);
+  if (inStoryboard) last = now;
+  if (!CAPTURE && (inStoryboard || skipFrame(now))) {
     requestAnimationFrame(frame);
     return;
   }
@@ -1366,6 +1386,9 @@ function renderFrame(now) {
     !!(rep || introActive() || pauseMenuOpen() || collectionOpen || resultsOpen()));
   coldOpen.frame(dt);
   watches.frame();
+  chapter1.frame(dt);
+  chapter2.frame();
+  cardAids();
   freeDive?.frame(now, W, S, env);
   cameraLook.update();
   if (!window.__skipRender && !coldOpen.coversCamera) renderer.render(scene, camera);
@@ -1399,6 +1422,7 @@ window.__viewer = {
   setCam, rc, touch, toggleLock,
   takePhoto: options => photoClient.takePhoto(options),
   send, trailer,
+  aids: surveyView.hidden,
 };
 Object.defineProperties(window.__viewer, { debrief: { get: () => debrief }, rep: { get: () => rep } });
 window.__viewer.performance=()=>({fps,...renderQualityInfo(renderer)});

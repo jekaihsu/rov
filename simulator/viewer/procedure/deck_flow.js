@@ -1,12 +1,17 @@
 // Pure helpers of the deck pre-dive check (server: qysim/procedure.py, flow "deck"). No DOM and no three.js, so the
 // node tests can load them: which step is current, which camera shot it wants, how fast a rotor turns while it is
 // pulsed on deck, which begin message the context allows, and which new crew or defect events a state carries.
+import {CHAPTER1_MISSIONS} from '../story/chapter1_model.js';
 
 // Visual rotor rate (rad/s) of a thruster pulsed in air: a short-test pulse turns the prop briskly. Presentation
 // only; the server's diagnostic thrust stays what it was.
 export const DECK_SPIN = 26;
 const SPIN_RESPONSE = 6;              // 1/s: spin-up and run-down of the prop after a pulse
 const LEGACY_RATE = 40;               // rad/s per unit of normalised thrust, as the viewer always drew it
+// Directed Chapter-1 dives (story/chapter1.js): the pilot does the walk-around and the trim choice by hand; the
+// crew reports power, thrusters, lights and camera over the radio (server: begin checks list).
+const DIRECTED_CONTRACTS = new Set(CHAPTER1_MISSIONS);
+const DIRECTED_HANDS_ON = ['walkaround', 'trim'];
 
 /** The current hands-on step of the deck flow ('walkaround', 'power', ...), or null outside it. */
 export function deckStep(p) {
@@ -91,6 +96,7 @@ export function beginFields(query, random = Math.random) {
     fields.defect = forced;
     return fields;
   }
+  if (DIRECTED_CONTRACTS.has(query.get('contract'))) fields.checks = DIRECTED_HANDS_ON.slice();
   const career = query.has('contract') || query.get('exam') === '1' || query.get('mission') === 'campaign';
   if (career) {
     fields.defects = true;

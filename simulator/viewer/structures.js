@@ -16,6 +16,8 @@
 //   'above'     above the waterline, out of the vehicle's reach
 import * as THREE from 'three';
 import {chainSegment, harborStructures} from './harbor.js';
+import {harborShallows} from './harbor_shallows_scene.js';
+import {seeded} from './pile_growth.js';
 import {buildPenPart, penMaterial} from './aquaculture.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {aftEnd, halfBreadth, obstacleDistance, shipHullParams, snagCapsule} from './structure_sdf.js';
@@ -54,18 +56,6 @@ export function structureDetail(renderer = null) {
   if (mode === 'high') return 'high';
   if (mode === 'auto' && renderer) return automaticSceneDetail(renderer);
   return 'medium';
-}
-
-function seeded(text) {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  let a = h >>> 0;
-  return function next() {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 // ── geometry helpers (all return geometry already placed in three world space) ──────────────────────────
@@ -233,10 +223,18 @@ class StructureSet {
   }
 
   raycastMeshes() {
-    return this.group.children.filter((o) => o.isMesh && o.userData.role !== 'above');
+    const meshes = [];
+    for (const object of this.group.children) {
+      if (object.isMesh && object.userData.role !== 'above') meshes.push(object);
+      if (object.isLOD && object.userData.role === 'solid' && object.levels.length) {
+        meshes.push(object.levels[0].object);
+      }
+    }
+    return meshes;
   }
 
   dispose() {
+    this.group.dispatchEvent({type: 'dispose'});
     this.group.removeFromParent();
     this.group.traverse((o) => {
       if (o.geometry && !rockCacheHas(o.geometry)) o.geometry.dispose();
@@ -960,7 +958,7 @@ function buildOne(set, ob, consumed) {
  * Build the visible structures for a world message. Habitat colliders and GLB models are left to the caller.
  * ``makeMaterial(kind)`` defaults to the procedural structure materials (browser only).
  */
-export function buildStructures(world, {detail = 'medium', makeMaterial} = {}) {
+export function buildStructures(world, {detail = 'medium', makeMaterial, harborLoader} = {}) {
   const rockHex = siteRockColor(world);
   const baseMaterial = makeMaterial || ((kind) => structureMaterial(kind, detail));
   const paint = (kind) => {
@@ -970,9 +968,12 @@ export function buildStructures(world, {detail = 'medium', makeMaterial} = {}) {
     return material;
   };
   const set = new StructureSet(world, detail, paint);
+  set.harborLoader = harborLoader;
+  if (harborLoader) set.pendingHarbor = [];
   const consumed = new Set();
   const obstacles = (world.obstacles || []).filter((ob) => ob.kind !== 'habitat' && ob.type !== 'model' && !ob.embedded);
   harborStructures(set, obstacles, consumed, seeded, boxAt);
+  harborShallows(set, obstacles, consumed, seeded, boxAt);
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'scour_rock'), 'scour_rock');
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'toe_rock'), 'toe_rock');
   for (const ob of obstacles) {
