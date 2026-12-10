@@ -37,6 +37,21 @@ class CableMechanics(unittest.TestCase):
         self.assertLess(max(energies), energies[0] + 1e-12)
         self.assertLess(energies[-1], 0.9 * energies[0])
 
+    def test_folded_slack_segment_keeps_a_bounded_bending_force(self):
+        """A slack segment folded to ~0 length must not turn EI / length into an explicit kick."""
+        for accelerated in (False, True):
+            with self.subTest(accelerated=accelerated):
+                p = TetherParams(segments=3, density=RHO, added_mass_normal=0, reel_mode="hold", ei=0.004,
+                                 accelerated=accelerated)
+                points = np.array([[0., 0., 8.], [0.5, 0., 8.], [0.5 + 1e-5, 1e-5, 8.], [0., 0.3, 8.]])
+                cable = Tether(World(40), points[0], points[-1], 3, p, gland_body=np.zeros(3))
+                cable.layout(points)
+                cable.x = points.copy()                        # layout resamples evenly; fold one segment
+                cable.l0[:] = 1.0                              # every segment slack
+                cable.step(0.001, 0.0, points[-1], np.array([1., 0., 0., 0.]), np.zeros(3))
+                # Floored lever 0.1 m: about 0.04 N on a 0.07 kg node for 1 ms, not ~6 m/s.
+                self.assertLess(float(np.abs(cable.v).max()), 0.01)
+
     def test_long_span_cannot_pass_through_a_seabed_crest(self):
         world = World(20)
         world.terrain = SeabedTerrain(20, 42, 1.0)

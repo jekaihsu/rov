@@ -37,6 +37,10 @@ REEL_VISCOUS = 8        # viscous drum drag (slip clutch), N s/m
 REEL_SIZE = 9
 # Largest travel of a clear contact point before its plane is refreshed (see _contact_valid).
 CLEAR_TRAVEL_M = 0.05
+# Shortest lever, as a fraction of rest length, in the bending gradient. A slack segment can fold
+# to near zero length; below this its direction is not a cable tangent and EI / length would
+# exceed the explicit substep's stability limit.
+BEND_MIN_STRETCH = 0.1
 
 
 def _inv_mass_dot(ms, ma, tx, ty, tz, ax, ay, az, bx, by, bz):
@@ -115,15 +119,18 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
         force[j, 1] += fk * ay + ma[j] * (ay - a_t * t[j, 1])
         force[j, 2] += fk * az + ma[j] * (az - a_t * t[j, 2])
     # Gradient of EI * (1 - dot(u_left, u_right)) / dual rest length.
+    # The lever is floored at BEND_MIN_STRETCH of rest length for folded slack segments.
     bend_end = np.zeros(3)
-    for j in range(1, n):
+    for j in range(1, n if ei > 0.0 else 1):
         cosine = 0.0
         for axis in range(3):
             cosine += u[j - 1, axis] * u[j, axis]
         stiffness = ei / lw[j]
+        lever_left = max(length[j - 1], BEND_MIN_STRETCH * l0[j - 1], 1e-9)
+        lever_right = max(length[j], BEND_MIN_STRETCH * l0[j], 1e-9)
         for axis in range(3):
-            left = stiffness * (u[j, axis] - cosine * u[j - 1, axis]) / max(length[j - 1], 1e-9)
-            right = stiffness * (u[j - 1, axis] - cosine * u[j, axis]) / max(length[j], 1e-9)
+            left = stiffness * (u[j, axis] - cosine * u[j - 1, axis]) / lever_left
+            right = stiffness * (u[j - 1, axis] - cosine * u[j, axis]) / lever_right
             force[j - 1, axis] -= left
             force[j, axis] += left - right
             force[j + 1, axis] += right
