@@ -1,15 +1,14 @@
-// Scene density for the open-water and wreck scenes (task T1): attached growth, the mooring's rope riser and the
-// lost pot that dress the server's new fittings (qysim/scene_density.py), and growth on the wreck model's
-// forecastle. Everything reuses the CC0 harbour models already shipped in
-// models/harbor (credits in models/CREDITS.md), drawn through harbor_props.js with its distance bands, so no new
-// asset bytes are loaded. Collidable pieces (chains, plates, boom, buoy, sinker) are drawn by structures.js from
-// their obstacles; this module only adds growth thinner than the scene tolerance, draws the rope riser on its
-// collider and draws the lost pot inside its snag capsule.
+// Scene density for the open-water and wreck scenes (task T1). It dresses the server's new fittings
+// (qysim/scene_density.py): growth on the wreck's fallen plates and forecastle and the lost crab pot, reusing the
+// CC0 harbour models already shipped in models/harbor (credits in models/CREDITS.md) through harbor_props.js and
+// its distance bands, so no new asset bytes are loaded; and the open-water mooring's buoy and rope riser, drawn
+// on their colliders with plain textureless materials. Chains, plates, the boom and the sinker are drawn by
+// structures.js from their obstacles.
 //
 //   sceneDensity(set, obstacles, consumed);   // from buildStructures(); a no-op for every other scenario
 //   wreckModelGrowth(envGroup, world);         // from the environment; null for every other scenario
 import * as THREE from 'three';
-import {growth, prop} from './harbor_props.js';
+import {prop} from './harbor_props.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 // Wreck-frame points (metres: +x bow, +y port, +z up from the model origin) on the listed forecastle.
@@ -19,8 +18,6 @@ const WRECK_GROWTH = [
   [19.8, -4.45, 4.06, 1], [20.9, -4.05, 4.17, 2], [21.8, -3.6, 4.27, 0], [22.7, -3.15, 4.42, 1],
   [18.1, -1.3, 6.2, 2], [18.0, -2.4, 5.6, 0], [17.4, -3.3, 4.38, 1], [19.4, -0.2, 5.15, 2],
 ];
-// Structure material for the rope riser: dark grey under a thin growth cover, as a fouled mooring line.
-const ROPE_LOOK = 'monopileSteel';
 const GROWTH_MODELS = ['barnacles-60', 'filaments-ascidians', 'barnacles-30'];
 // The forecastle lists about 14 degrees to starboard (deck height falls from port to starboard).
 const WRECK_LIST = THREE.MathUtils.degToRad(14);
@@ -96,26 +93,68 @@ export function wreckModelGrowth(group, world) {
   return holder;
 }
 
-// Barnacles and ascidians round the buoy's wetted hull, bent to its radius like the harbour pile growth.
-function buoyGrowth(set, obstacles) {
+// The marker buoy: weathered yellow paint above the waterline grading into olive growth below, a rounded bottom
+// over its capsule. Vertex colours, no textures: the open-water spawn frame stays inside its texture budget.
+const BUOY_PAINT = new THREE.Color(0xb88f2c);
+const BUOY_GROWTH = new THREE.Color(0x5b5431);
+const BUOY_DEEP = new THREE.Color(0x2c3023);
+
+function buoyProfile(radius, top, bottom) {
+  const points = [new THREE.Vector2(0, top + .08), new THREE.Vector2(radius * .7, top + .06),
+    new THREE.Vector2(radius, top)];
+  for (let i = 0; i <= 18; i++) points.push(new THREE.Vector2(radius, top + (bottom - top) * i / 18));
+  for (let i = 1; i <= 8; i++) {
+    const angle = i / 8 * Math.PI / 2;
+    points.push(new THREE.Vector2(Math.max(radius * Math.cos(angle), .001), bottom - radius * Math.sin(angle)));
+  }
+  return points;
+}
+
+// Paint above the waterline; below it, patchy growth that thickens and darkens with depth.
+function buoyColours(geometry, seed) {
+  const turn = seededTurns(seed);
+  const position = geometry.attributes.position;
+  const colours = new Float32Array(position.count * 3);
+  const colour = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    const wet = THREE.MathUtils.clamp(-y / .3, 0, 1);
+    const patch = turn() < .45 ? 1 : .35;
+    colour.copy(BUOY_PAINT).lerp(BUOY_GROWTH, wet * (.55 + .45 * patch));
+    colour.lerp(BUOY_DEEP, wet * patch * .55 + THREE.MathUtils.clamp(-(y + .9) / .5, 0, 1) * .4);
+    colour.multiplyScalar(.8 + turn() * .3);
+    colour.toArray(colours, i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+}
+
+function drawBuoy(set, obstacles, consumed) {
   const buoy = obstacles.find((o) => o.kind === 'marker_buoy');
   if (!buoy) return;
-  const turn = seededTurns(buoy.name);
-  const modules = [];
-  for (let i = 0; i < 12; i++) {
-    const angle = i / 12 * Math.PI * 2 + turn() * .3;
-    const depth = .2 + (i % 4) * .17;
-    const name = i % 3 === 2 ? 'filaments-ascidians' : 'barnacles-' + (i % 2 ? 30 : 60);
-    const at = new THREE.Vector3(-buoy.p0[1] + buoy.radius * Math.sin(angle), -depth,
-      buoy.p0[0] + buoy.radius * Math.cos(angle));
-    const rotation = new THREE.Quaternion().setFromAxisAngle(UP, angle);
-    modules.push({name, matrix: new THREE.Matrix4().compose(at, rotation, new THREE.Vector3(1, 1, 1))});
-  }
-  growth(set, buoy, modules);
+  const top = toThree(buoy.p0);
+  const bottom = toThree(buoy.p1);
+  const radius = buoy.radius - .01;
+  const geometry = new THREE.LatheGeometry(buoyProfile(radius, top.y, bottom.y), 40);
+  geometry.translate(top.x, 0, top.z);
+  buoyColours(geometry, buoy.name);
+  consumed.add(buoy.name);
+  const mesh = set.add(geometry, 'steel', [buoy.name], 'solid', [buoy]);
+  if (!mesh) return;
+  mesh.material.dispose();
+  mesh.material = new THREE.MeshStandardMaterial({vertexColors: true, roughness: .8, metalness: .05});
+  mesh.material.userData.structureKind = 'markerBuoy';
 }
 
 // The buoy's synthetic rope riser: a dark, fouled line. The default hawser look (light rubber) reads as a
-// bright streak in sunlit open water, so the rope is drawn here and consumed.
+// bright streak in sunlit open water, so the rope is drawn here and consumed (plain material, no textures).
+// Plain material for the rope riser: a dark fouled line (no textures). Its own kind keeps structures.js
+// mergeByMaterial from merging the rope with the buoy or the site steel.
+function ropeMaterial() {
+  const material = new THREE.MeshStandardMaterial({color: 0x2f2e27, roughness: .9, metalness: 0});
+  material.userData.structureKind = 'mooringRope';
+  return material;
+}
+
 function ropeRiser(set, obstacles, consumed) {
   for (const ob of obstacles.filter((o) => o.kind === 'hawser' && o.name.startsWith('Site mooring riser'))) {
     const start = toThree(ob.p0);
@@ -125,7 +164,11 @@ function ropeRiser(set, obstacles, consumed) {
     const rotation = new THREE.Quaternion().setFromUnitVectors(UP, end.clone().sub(start).normalize());
     geometry.applyQuaternion(rotation);
     geometry.translate((start.x + end.x) / 2, (start.y + end.y) / 2, (start.z + end.z) / 2);
-    set.add(geometry, ROPE_LOOK, [ob.name], 'solid', [ob]);
+    const mesh = set.add(geometry, 'steel', [ob.name], 'solid', [ob]);
+    if (mesh) {
+      mesh.material.dispose();
+      mesh.material = ropeMaterial();
+    }
     consumed.add(ob.name);
   }
 }
@@ -135,7 +178,7 @@ export function sceneDensity(set, obstacles, consumed) {
   const key = set.world.scenario?.key;
   if (key === 'wreck_survey') wreckDressing(set, obstacles, consumed);
   else if (key === 'open_water') {
-    buoyGrowth(set, obstacles);
+    drawBuoy(set, obstacles, consumed);
     ropeRiser(set, obstacles, consumed);
   }
 }
