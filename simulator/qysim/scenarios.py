@@ -222,10 +222,10 @@ def jacket_inspection() -> Scenario:
         seabed_depth=sea, obstacles=obs, current=CurrentProfile(1.5, 80, 1.0, 95, 0.4, 110, TI_OFFSHORE,
                                                               tide=Tide(kind="rotary", minor_ratio=0.3)),
         visibility_m=8.0,
-        # Launch up-current of the C-D face in the 1.5 kn surface current: in the 12 s before the pilot flies the
-        # vehicle sets about 7 m east, which brings leg D to 6 m on the right third with the braces to leg A
-        # receding. Depth hold keeps depth and attitude.
-        start_pos=(11.0, -6.8, 6.0), start_heading_deg=31, start_pitch_deg=-6, start_depth_hold=True,
+        # Launch 4 m down-current of leg D, outside the legs' compass deviation, looking back along the leg's wake:
+        # the leg stands on the right third, and while the pilot settles the current only backs the vehicle away
+        # along that line of sight (4 m to under 8 m in 12 s). Depth hold keeps depth and attitude.
+        start_pos=(14.8, 10.0, 6.0), start_heading_deg=254, start_pitch_deg=-6, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=60.0,
         # Jackets work as artificial reefs: schools hold round the legs and braces (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((13.0, -1.5, 4.0), (27.5, 6.5, 12.0),
@@ -242,9 +242,10 @@ def monopile_current() -> Scenario:
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
         visibility_m=10.0,
-        # Launch on the pile's lee quarter (the current sets south). After 12 s of set the pile and transition
-        # piece fill the left third and the boat landing the right third. Depth hold keeps the depth.
-        start_pos=(7.0, 4.5, 3.5), start_heading_deg=5, start_pitch_deg=-4, start_depth_hold=True,
+        # Launch south of the pile on its line of least compass deviation: the pile and transition piece stand
+        # about 6 m off on the left third, the boat landing to the right. The current sets the vehicle slowly
+        # towards the pile (about 4 m in 12 s). Depth hold keeps the depth.
+        start_pos=(5.0, -0.3, 3.5), start_heading_deg=18, start_pitch_deg=-4, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
         # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((11.0, 4.5, 6.0), (9.5, -4.0, 15.0), (16.0, 6.0, 24.0))],
@@ -312,9 +313,10 @@ def wreck_survey() -> Scenario:
                       for p in ((19.5, -1.0, 8.0), (4.0, -9.0, 3.6), (-18.0, -5.0, 4.5), (2.0, 7.0, 4.5))],
         current=CurrentProfile(0.8, 200, 0.6, 210, 0.3, 220, TI_OFFSHORE),
         visibility_m=4.0,
-        # Low off the starboard bow, 3 m from the hull in the 4 m visibility: the bow's side and the anchor chain
-        # draped down it fill the frame, the lost pot lies on the silt to the right.
-        start_pos=(35.79, 23.06, 28.0), start_heading_deg=332, start_pitch_deg=-14, start_depth_hold=True,
+        # Low off the starboard bow, 2-3 m from the flare in the 4 m visibility (any farther and the hull is lost
+        # in the gloom without lamps): the bow's side and the anchor chain draped down it fill the left of the
+        # frame, a fallen plate lies at its foot and the lost pot on the silt to the right.
+        start_pos=(36.2, 22.12, 28.2), start_heading_deg=340, start_pitch_deg=-14, start_depth_hold=True,
         near_from=(67.0, 20.5, 3.0),
         spool_pos=(-4, 0, 0), tether_length=80.0,
         seabed_type="silt", bnl_height_m=1.5, bnl_mg_l=1.0,      # provisional silted wreck site

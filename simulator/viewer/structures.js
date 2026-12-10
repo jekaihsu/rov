@@ -928,7 +928,7 @@ function buildOne(set, ob, consumed) {
     if (ob.kind === 'ladder') ladder(set, ob);
     else if (ob.kind === 'tyre') tyre(set, ob);
     else if (ob.kind === 'rudder') rudder(set, ob);
-    else if (ob.kind === 'wreck') plainBox(set, ob, 'wreck');
+    else if (ob.kind === 'wreck' || ob.kind === 'wreck_plate') plainBox(set, ob, 'wreck');
     else if (ob.kind === 'deck' || ob.kind === 'debris_block' || ob.kind === 'mudmat') plainBox(set, ob, 'concrete');
     else plainBox(set, ob, 'steelPlate');
     return;

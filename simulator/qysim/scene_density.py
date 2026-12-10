@@ -77,12 +77,12 @@ WRECK_ANCHOR_CHAIN = ((18.3, -1.4, 6.05), (19.0, -2.0, 4.82), (20.0, -3.0, 4.47)
 # (centre, half size, yaw in the wreck frame, z tilt) of hull plates fallen along the starboard side.
 WRECK_PLATES = (((12.0, -8.2), (1.1, 0.7, 0.03), 18.0), ((6.5, -9.4), (0.8, 0.55, 0.03), -32.0),
                 ((-3.0, -8.0), (1.3, 0.6, 0.03), 64.0), ((-11.5, -9.0), (0.9, 0.7, 0.03), 8.0),
-                ((16.6, -7.6), (0.7, 0.5, 0.03), -58.0))
+                ((21.1, -4.8), (0.7, 0.5, 0.03), -58.0))
 WRECK_BOOM = ((1.5, -7.0, 1.45), (8.2, -10.8, 1.38))
 WRECK_LOOSE_CHAIN = ((-6.0, -7.4, 1.29), (-7.8, -8.8, 1.29), (-9.0, -8.4, 1.29), (-10.4, -10.2, 1.29))
 # A lost crab pot fetched up under the starboard bow on the seabed (the viewer draws the harbour crab-pot model
 # inside this capsule, as for the harbour's mooring block).
-WRECK_LOST_POT = (21.3, -7.0, 1.2)
+WRECK_LOST_POT = (21.7, -5.9, 1.2)
 POT_RADIUS = 0.5
 
 

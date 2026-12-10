@@ -9,7 +9,7 @@ class LaunchLayoutTest(unittest.TestCase):
     def test_inspections_launch_from_the_original_tether_layout(self):
         framed = (
             (hull_inspection(), (-5, 0, 0), 70, (49.0, 13.0, 5.6), 270, -12),
-            (wreck_survey(), (-4, 0, 0), 80, (35.79, 23.06, 28.0), 332, -14),
+            (wreck_survey(), (-4, 0, 0), 80, (36.2, 22.12, 28.2), 340, -14),
         )
         for site, spool, length, pos, heading, pitch in framed:
             with self.subTest(site=site.key):
