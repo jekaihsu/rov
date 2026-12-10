@@ -62,7 +62,10 @@ def check_once_per_save(page):
     script = """async ([contract, expectPlay]) => {
       const {playAfterReport} = await import('./story/between_flow.js');
       return await new Promise(resolve => {
-        playAfterReport(contract, 'complete', () => resolve(true));
+        let shown = false;
+        const watch = new MutationObserver(() => { shown ||= !!document.querySelector('#cinematicPlayer'); });
+        watch.observe(document.body, {childList: true});
+        playAfterReport(contract, 'complete', () => { watch.disconnect(); resolve(shown); });
         if (expectPlay) {
           const poll = setInterval(() => {
             if (!document.querySelector('#cinematicPlayer')) return;
@@ -74,15 +77,13 @@ def check_once_per_save(page):
     }"""
     page.evaluate('() => localStorage.setItem("rov.career.v1", JSON.stringify({createdAt: "2026-12-10T00:00:00Z"}))')
     page.evaluate('() => localStorage.removeItem("rov.between.v1")')
-    page.evaluate(script, ['c1_pier_level2', True])
+    assert page.evaluate(script, ['c1_pier_level2', True]), 'a filed report plays its fragment'
     assert seen(page) == ['c11'], seen(page)
-    started = time.monotonic()
-    page.evaluate(script, ['c1_pier_level2', False])
-    assert time.monotonic() - started < 2, 'a seen fragment must not replay in the same save'
+    assert not page.evaluate(script, ['c1_pier_level2', False]), 'a seen fragment must not replay in the same save'
     assert page.locator(PLAYER).count() == 0
     page.evaluate('() => localStorage.setItem("rov.career.v1", JSON.stringify({createdAt: "2026-12-11T00:00:00Z"}))')
     assert seen(page) == ['c11']  # the stored list still names the old save until the next write
-    page.evaluate(script, ['c1_pier_level2', True])
+    assert page.evaluate(script, ['c1_pier_level2', True]), 'another save plays it again'
     record = json.loads(page.evaluate('localStorage.getItem("rov.between.v1")'))
     assert record['save'] == '2026-12-11T00:00:00Z' and record['seen'] == ['c11'], record
 
