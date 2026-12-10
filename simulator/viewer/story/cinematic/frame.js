@@ -4,6 +4,7 @@
 // Everything is a function of film time, so the player and the review capture draw identical frames.
 import {drawChart} from './chart.js';
 import {STRINGS} from './copy.js';
+import {drawPhone, drawSheet} from './documents.js';
 
 export const WIDTH = 1600;
 export const HEIGHT = 900;
@@ -13,6 +14,16 @@ const ACCENT = '#4fd1e0';
 const INK = '#eaf4f7';
 const DIM = '#a9bcc4';
 const scratch = {};
+const merged = new WeakMap();
+// Text of the board being drawn: the film copy, plus the board's own strings (board.copy) when it brings them.
+let words = STRINGS;
+
+/** The strings a board's text keys resolve to. */
+export function boardWords(board) {
+  if (!board?.copy) return STRINGS;
+  if (!merged.has(board)) merged.set(board, {...STRINGS, ...board.copy});
+  return merged.get(board);
+}
 
 function layer(name) {
   if (!scratch[name]) {
@@ -139,8 +150,8 @@ function card(ctx, spec, t, bottom) {
   const y = bottom - 120;
   ctx.fillStyle = ACCENT;
   ctx.fillRect(x, y - 2, 2, 74);
-  write(ctx, STRINGS[spec.location], x + 18, y + 32, {size: 32, weight: 600, spacing: 0.08});
-  if (spec.date) write(ctx, STRINGS[spec.date], x + 18, y + 64, {size: 17, colour: DIM, spacing: 0.18});
+  write(ctx, words[spec.location], x + 18, y + 32, {size: 32, weight: 600, spacing: 0.08});
+  if (spec.date) write(ctx, words[spec.date], x + 18, y + 64, {size: 17, colour: DIM, spacing: 0.18});
   ctx.restore();
 }
 
@@ -152,16 +163,17 @@ function subtitle(ctx, spec, t, bottom) {
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.font = `500 31px ${FONT}`;
-  const line = STRINGS[spec.line];
+  const line = words[spec.line];
   const width = ctx.measureText(line).width;
-  const y = bottom - 46;
+  // lift: pixels above the usual line, to clear a news lower third.
+  const y = bottom - 46 - (spec.lift || 0);
   const box = ctx.createLinearGradient(0, y - 70, 0, y + 22);
   box.addColorStop(0, 'rgba(4, 14, 20, 0)');
   box.addColorStop(0.35, 'rgba(4, 14, 20, 0.55)');
   box.addColorStop(1, 'rgba(4, 14, 20, 0.55)');
   ctx.fillStyle = box;
   ctx.fillRect(WIDTH / 2 - width / 2 - 40, y - 70, width + 80, 92);
-  write(ctx, STRINGS[spec.speaker], WIDTH / 2, y - 40, {size: 15, colour: ACCENT, weight: 600, spacing: 0.22,
+  write(ctx, words[spec.speaker], WIDTH / 2, y - 40, {size: 15, colour: ACCENT, weight: 600, spacing: 0.22,
     align: 'center'});
   write(ctx, line, WIDTH / 2, y, {size: 31, align: 'center'});
   ctx.restore();
@@ -177,29 +189,29 @@ function news(ctx, spec, t) {
   ctx.fillRect(72, 54, 250, 64);
   ctx.fillStyle = ACCENT;
   ctx.fillRect(72, 54, 6, 64);
-  write(ctx, STRINGS[spec.station], 96, 96, {size: 28, weight: 700, spacing: 0.12, shadow: false});
-  write(ctx, STRINGS[spec.programme], 340, 93, {size: 18, colour: INK, weight: 600, spacing: 0.16});
+  write(ctx, words[spec.station], 96, 96, {size: 28, weight: 700, spacing: 0.12, shadow: false});
+  write(ctx, words[spec.programme], 340, 93, {size: 18, colour: INK, weight: 600, spacing: 0.16});
   const slide = 1 - ease((t - (spec.start ?? 0.5) - 0.2) / 0.6);
   const left = 72 - slide * 60;
   ctx.fillStyle = '#c23a2b';
   ctx.fillRect(left, 616, 150, 40);
-  write(ctx, STRINGS[spec.tag], left + 75, 644, {size: 20, weight: 700, spacing: 0.2, align: 'center',
+  write(ctx, words[spec.tag], left + 75, 644, {size: 20, weight: 700, spacing: 0.2, align: 'center',
     shadow: false});
   ctx.fillStyle = 'rgba(244, 246, 240, 0.96)';
   ctx.fillRect(left, 656, WIDTH - 144, 78);
-  write(ctx, STRINGS[spec.headline], left + 28, 707, {size: 34, colour: '#0f2533', weight: 700, spacing: 0.02,
+  write(ctx, words[spec.headline], left + 28, 707, {size: 34, colour: '#0f2533', weight: 700, spacing: 0.02,
     shadow: false});
   ctx.fillStyle = 'rgba(8, 30, 44, 0.94)';
   ctx.fillRect(left, 734, WIDTH - 144, 48);
   ctx.fillStyle = ACCENT;
   ctx.fillRect(left, 734, 150, 48);
-  write(ctx, STRINGS[spec.tickerLabel], left + 75, 766, {size: 19, colour: '#062030', weight: 700, spacing: 0.12,
+  write(ctx, words[spec.tickerLabel], left + 75, 766, {size: 19, colour: '#062030', weight: 700, spacing: 0.12,
     align: 'center', shadow: false});
   ctx.beginPath();
   ctx.rect(left + 150, 734, WIDTH - 294, 48);
   ctx.clip();
   ctx.font = `500 24px ${FONT}`;
-  const items = spec.ticker.map(key => STRINGS[key]).join('     ◆     ') + '     ◆     ';
+  const items = spec.ticker.map(key => words[key]).join('     ◆     ') + '     ◆     ';
   const span = ctx.measureText(items).width;
   let x = left + 170 - (t * 95) % span;
   while (x < WIDTH) {
@@ -295,13 +307,13 @@ function files(ctx, spec, t) {
   ctx.fillRect(x, y, 490, height);
   ctx.fillStyle = ACCENT;
   ctx.fillRect(x, y, 3, height);
-  write(ctx, STRINGS[spec.title], x + 26, y + 44, {size: 22, weight: 600, spacing: 0.14});
+  write(ctx, words[spec.title], x + 26, y + 44, {size: 22, weight: 600, spacing: 0.14});
   spec.rows.forEach(function row([name, time], i) {
     const lit = ease((t - spec.start - 0.8 - i * 1.1) / 0.4);
     const top = y + 66 + i * 52;
     ctx.fillStyle = `rgba(79, 209, 224, ${0.16 * lit})`;
     ctx.fillRect(x + 14, top, 462, 44);
-    write(ctx, STRINGS[name], x + 26, top + 30, {size: 19, colour: DIM, shadow: false});
+    write(ctx, words[name], x + 26, top + 30, {size: 19, colour: DIM, shadow: false});
     write(ctx, time, x + 464, top + 31, {size: 22, colour: lit > 0.5 ? INK : 'rgba(234, 244, 247, 0.4)', weight: 600,
       align: 'right', font: '"JetBrains Mono", ui-monospace, monospace', shadow: false});
   });
@@ -324,6 +336,7 @@ function fade(ctx, shot, t) {
  */
 export function drawFrame(ctx, board, time, {render = null, images = {}, variant = 'photo'} = {}) {
   const {shot, t, index} = shotAt(board, time);
+  words = boardWords(board);
   const gl = shot.set && render ? render(shot, t, time) : null;
   picture(ctx, gl, shot);
   if (shot.map) drawChart(ctx, t, shot.map);
@@ -334,6 +347,8 @@ export function drawFrame(ctx, board, time, {render = null, images = {}, variant
   if (shot.logbook) logbook(ctx, shot.logbook, t, images, variant);
   if (shot.files) files(ctx, shot.files, t);
   if (shot.news) news(ctx, shot.news, t);
+  if (shot.sheet) drawSheet(ctx, shot.sheet, t, words);
+  if (shot.phone) drawPhone(ctx, shot.phone, t, words);
   if (shot.card) card(ctx, shot.card, t, bottom);
   if (shot.subtitle) subtitle(ctx, shot.subtitle, t, bottom);
   fade(ctx, shot, t);

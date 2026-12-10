@@ -235,3 +235,7 @@ Source review: `docs/design/theme-film/music.md`. Public-domain credit is volunt
 
 海床高度場、斷纜鋼線、保護套、無標記外殼及回收佈置均為本專案原創程序幾何（CC0）。
 場景使用既有船殼、鏈環、附著生物及材質，原素材授權見本文件各項。
+
+## Steam 商店美術
+
+膠囊和聯絡表以系統安裝的 Noto Sans Bold（SIL OFL 1.1）出圖。字型來源、版本指紋與遊戲畫面授權對照見[商店素材清冊](../../../docs/store/steam/assets/CREDITS.md)。

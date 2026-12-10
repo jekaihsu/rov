@@ -203,13 +203,17 @@ const ACTORS = {
 };
 const ON_SEABED = new Set(['seabedCable', 'scar']);
 
+// A set may carry U5 scenario weather (qysim/weather.py fields); the daylight rig reads world.scenario.weather.
+function withWeather(world, weather) {
+  if (!world || !weather) return world;
+  return {...world, scenario: {...world.scenario, weather}};
+}
+
 export async function buildSet(spec, {worlds, detail = 'medium', assets = {}, lod = 1}) {
   const root = new THREE.Group();
   root.name = 'film-set';
-  const site = worlds[spec.world];
-  if (!site) throw new Error('Unknown film world: ' + spec.world);
-  // A set may light its site with its own weather (simulator/PROTOCOL.md 情境天候), e.g. the same bay at night.
-  const world = spec.weather ? {...site, scenario: {...site.scenario, weather: spec.weather}} : site;
+  const world = withWeather(worlds[spec.world], spec.weather);
+  if (!world) throw new Error('Unknown film world: ' + spec.world);
   const env = new Environment(root, world, {detail});
   const structures = buildStructures(world, {detail});
   root.add(structures.group);
