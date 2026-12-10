@@ -1,0 +1,89 @@
+{
+  "format": "rov-trailer-1",
+  "title": "八月導管架倒敘",
+  "fps": 60,
+  "width": 1920,
+  "height": 1080,
+  "shots": [
+    {
+      "id": "09-flashback",
+      "title": "八月導管架倒敘",
+      "duration": 16,
+      "scenario": "cold_open_jacket",
+      "seed": 1,
+      "camera": {
+        "mode": "follow",
+        "keyframes": [
+          {
+            "t": 0,
+            "offset": [
+              1.5,
+              1.2,
+              -3.5
+            ],
+            "lookOffset": [
+              0,
+              0,
+              1.5
+            ],
+            "fov": 52
+          },
+          {
+            "t": 16,
+            "offset": [
+              2,
+              1.5,
+              -3
+            ],
+            "lookOffset": [
+              0,
+              0,
+              1.5
+            ],
+            "fov": 50
+          }
+        ]
+      },
+      "drive": [
+        {
+          "t": 0,
+          "surge": 0.6,
+          "sway": -0.5,
+          "yaw": 0,
+          "keep_depth": true,
+          "led": 2,
+          "locked": false
+        },
+        {
+          "t": 10,
+          "surge": 0,
+          "sway": 0
+        },
+        {
+          "t": 12,
+          "surge": -0.6,
+          "sway": 0.5
+        }
+      ],
+      "hud": [
+        "depth",
+        "heading",
+        "telemetry",
+        "warning"
+      ],
+      "weather": {
+        "current_kn": 0.15,
+        "surface_dir": 345,
+        "visibility_m": 22
+      },
+      "hero_at": 9.2,
+      "cards": {
+        "zh-Hant": "回想｜八月二十八日・風場 C 腿\n這是自己的臍帶纜。",
+        "en": "Recollection | August 28 · Wind farm, leg C\nThis is our own tether.",
+        "zh-Hans": "回想｜八月二十八日・风场 C 腿\n这是自己的脐带缆。",
+        "ja": "回想｜八月二十八日・風場 C 脚\nこれは機体のテザー。"
+      },
+      "notes": "Theme film 070–086s. See docs/design/theme-film/storyboard.md for available-image limits; all numbers are scenario assumptions."
+    }
+  ]
+}

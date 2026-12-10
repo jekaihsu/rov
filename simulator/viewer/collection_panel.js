@@ -1,8 +1,13 @@
+import {listDives, diveUrl} from './replay_store.js';
+import {STRINGS as photoCopy} from './photo_settings.js';
+import {STRINGS as DIVE} from './free_dive_copy.js';
 import {FLEET_IDS, siteName, vehicleName} from './fleet_names.js';
 import {COLLECTION_CATEGORIES,listCollection,getPhotoBlob,setCover,exportCollection,importCollection,downloadCollectionFile} from './collection_store.js';
 
 const element=(tag,text,className)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;};
 const date=value=>{const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleString('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'日期未記錄';};
+// The general wildlife guide shows its empty slots. Site-specific finds appear after the first sighting.
+const wildlife = new Set(['coral', 'seastar', 'seagrass', 'kelp', 'fish_school']);
 const categoryName=value=>COLLECTION_CATEGORIES[value]||'紀念照';
 const valueText=value=>typeof value==='string'||typeof value==='number'?String(value):value?.name||value?.label||'—';
 // Photos store internal keys; show the player-facing fleet and site names (fleet_names.js).
@@ -10,7 +15,7 @@ function modelText(value) {
   return FLEET_IDS.includes(value) ? vehicleName(value) : valueText(value);
 }
 function sceneText(value) {
-  return siteName(value) || valueText(value);
+  return DIVE[value] || siteName(value) || valueText(value);
 }
 
 export function installCollectionPanel({host=document.body,onOpen=()=>{},onClose=()=>{}}={}){
@@ -22,6 +27,7 @@ export function installCollectionPanel({host=document.body,onOpen=()=>{},onClose
   const exportButton=element('button','匯出備份'),importButton=element('button','匯入備份'),file=document.createElement('input');file.type='file';file.accept='application/json,.json';file.hidden=true;actions.append(exportButton,importButton,file);toolbar.append(tabs,actions);
   const notice=element('p','', 'collection-notice');notice.setAttribute('role','status');const content=element('div',undefined,'collection-content');dialog.append(header,toolbar,notice,content);host.append(dialog);
   let tab='guides',selected=null,collection=null,pageSize=24,isOpen=false,destroyed=false,loadGeneration=0,previousFocus=null;
+  let dives = [];
   const urls=new Map(),pending=new Map();
   const notify=(text,error=false)=>{notice.textContent=text;notice.dataset.error=String(error);};
   const revoke=()=>{loadGeneration++;for(const url of urls.values())URL.revokeObjectURL(url);urls.clear();pending.clear();};
@@ -37,6 +43,7 @@ export function installCollectionPanel({host=document.body,onOpen=()=>{},onClose
     const grid=element('div',undefined,'collection-grid');
     for(const [category,name]of Object.entries(COLLECTION_CATEGORIES)){
       const guide=collection.guides.find(g=>g.category===category),photo=guide&&collection.photos.find(p=>p.id===guide.photoId);
+      if (!guide && !wildlife.has(category)) continue;
       if(photo)grid.append(photoCard(photo,name,`首次觀測 ${date(guide.unlockedAt)}`));
       else{const article=element('article',undefined,'collection-card');article.append(element('div','尚未觀測','collection-locked'),element('h3',name),element('p','切換機載視角，在有效距離內完成拍攝。'));grid.append(article);}
     }
@@ -52,6 +59,7 @@ export function installCollectionPanel({host=document.body,onOpen=()=>{},onClose
     const back=element('button','← 返回收藏');back.onclick=()=>{selected=null;render();};content.append(back);
     const detail=element('div',undefined,'collection-detail'),media=element('div'),info=element('section');media.append(picture(photo.id,'collection-original',categoryName(photo.observation?.category)));
     const category=photo.observation?.category;info.append(element('h3',categoryName(category)));
+    if (DIVE.notes[category]) info.append(element('p', DIVE.notes[category]));
     const facts=element('dl');
     const row=(label,value)=>{facts.append(element('dt',label),element('dd',value));};
     row('拍攝時間',date(photo.createdAt));row('分類',category?'機載有效觀測':'紀念照');
@@ -78,10 +86,42 @@ export function installCollectionPanel({host=document.body,onOpen=()=>{},onClose
   }
   function render(){if(!isOpen||!collection)return;content.replaceChildren();for(const button of tabs.children)button.setAttribute('aria-selected',String(button.dataset.tab===tab));
     if(selected){const photo=collection.photos.find(p=>p.id===selected);if(photo){renderPhoto(photo);return;}selected=null;}
+    if (tab === 'dives') {
+      if (!dives.length) content.textContent = photoCopy.empty;
+      for (const id of dives) {
+        const button = element('button', new Date(Number(id.split('-')[1])).toLocaleString());
+        button.onclick = () => location.assign(diveUrl(id));
+        content.append(button);
+      }
+      return;
+    }
     if(tab==='guides')renderGuides();else if(tab==='photos')renderPhotos();else renderResults();
   }
-  async function refresh(){const generation=loadGeneration;try{const value=await listCollection();if(generation!==loadGeneration||!isOpen)return;collection=value;render();}catch(error){notify(`收藏無法讀取：${error.message}`,true);}}
-  for(const [key,label]of [['guides','圖鑑'],['photos','照片'],['results','工程紀錄']]){const button=element('button',label);button.type='button';button.dataset.tab=key;button.setAttribute('role','tab');button.onclick=()=>{tab=key;selected=null;render();};tabs.append(button);}
+  async function refresh() {
+    const generation = loadGeneration;
+    try {
+      const [value, recordings] = await Promise.all([listCollection(), listDives().catch(() => [])]);
+      if (generation !== loadGeneration || !isOpen) return;
+      collection = value;
+      dives = recordings;
+      render();
+    } catch (error) {
+      notify(`收藏無法讀取：${error.message}`, true);
+    }
+  }
+  const categories = [['guides','圖鑑'], ['photos','照片'], ['results','工程紀錄'], ['dives',photoCopy.replays]];
+  for (const [key,label] of categories) {
+    const button = element('button', label);
+    button.type = 'button';
+    button.dataset.tab = key;
+    button.setAttribute('role','tab');
+    button.onclick = () => {
+      tab = key;
+      selected = null;
+      render();
+    };
+    tabs.append(button);
+  }
   exportButton.onclick=async()=>{exportButton.disabled=true;notify('正在整理原圖與紀錄…');try{downloadCollectionFile(`ROV-collection-${new Date().toISOString().slice(0,10)}.json`,await exportCollection());notify('備份已準備下載，內含完整原圖。');}catch(error){notify(error.message,true);}finally{exportButton.disabled=false;}};
   importButton.onclick=()=>file.click();file.onchange=async()=>{if(!file.files[0])return;importButton.disabled=true;notify('正在檢查備份並合併收藏…');try{const result=await importCollection(file.files[0]);notify(`已新增 ${result.addedPhotos} 張照片、${result.addedResults} 筆工程紀錄。`);await refresh();}catch(error){notify(`匯入未完成：${error.message}`,true);}finally{file.value='';importButton.disabled=false;}};
   const changed=()=>{if(isOpen)refresh();};window.addEventListener('rov:collection-changed',changed);

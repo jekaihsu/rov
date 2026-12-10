@@ -21,7 +21,9 @@ from dataclasses import asdict, dataclass, fields
 
 import numpy as np
 
+from ._flow_accel import boxes as _compiled_boxes
 from ._flow_accel import cylinders as _compiled_cylinders
+from ._flow_accel import walls as _compiled_walls
 
 M2_PERIOD_S = 12.4206012 * 3600.0    # principal lunar semidiurnal constituent
 S2_PERIOD_S = 12.0 * 3600.0          # principal solar semidiurnal constituent
@@ -377,6 +379,36 @@ class StructureFlow:
         for _, centre, half, _, _ in self.boxes:
             reach.append(float(np.linalg.norm(half)) * 8)
         self.reach = float(max(reach))
+        self._pack_compiled()
+
+    def _pack_compiled(self):
+        """Arrays for the compiled box and wall loops. The tuple list stays for the NumPy path."""
+        count = len(self.boxes)
+        self.box_c = np.zeros((count, 3))
+        self.box_h = np.zeros((count, 3))
+        self.box_cos = np.zeros(count)
+        self.box_sin = np.zeros(count)
+        self.box_solid = np.zeros(count, np.int64)
+        for row, (_obstacle, centre, half, yaw, solid) in enumerate(self.boxes):
+            self.box_c[row] = centre
+            self.box_h[row] = half
+            self.box_cos[row] = math.cos(yaw)
+            self.box_sin[row] = math.sin(yaw)
+            self.box_solid[row] = 1 if solid else 0
+        count = len(self.walls)
+        self.wall_p = np.zeros((count, 3))
+        self.wall_n = np.zeros((count, 3))
+        self.wall_t = np.zeros((count, 3))
+        self.wall_w = np.zeros(count)
+        self.wall_top = np.zeros(count)
+        for row, wall in enumerate(self.walls):
+            angle = math.radians(wall.normal_deg)
+            normal = np.array([math.cos(angle), math.sin(angle), 0.0])
+            self.wall_p[row] = np.asarray(wall.point, dtype=float)
+            self.wall_n[row] = normal
+            self.wall_t[row] = np.array([-normal[1], normal[0], 0.0])
+            self.wall_w[row] = float(wall.width)
+            self.wall_top[row] = float(wall.top)
 
     @property
     def empty(self) -> bool:
@@ -394,10 +426,21 @@ class StructureFlow:
                                     STROUHAL, SHED_AMPLITUDE, WAKE_DECAY_D, WAKE_RANGE_D)
         elif self.n_cyl:
             V = self._cylinders(X, V, travel)
-        for box in self.boxes:
-            V = self._box(X, V, *box)
-        for wall in self.walls:
-            V = self._wall(X, V, wall)
+        if self.boxes and self.use_compiled and _compiled_boxes is not None:
+            V = _compiled_boxes(
+                np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(V, dtype=np.float64),
+                self.box_c, self.box_h, self.box_cos, self.box_sin, self.box_solid,
+                LEE_SHELTER, FRONT_BLOCKING)
+        else:
+            for box in self.boxes:
+                V = self._box(X, V, *box)
+        if self.walls and self.use_compiled and _compiled_walls is not None:
+            V = _compiled_walls(
+                np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(V, dtype=np.float64),
+                self.wall_p, self.wall_n, self.wall_t, self.wall_w, self.wall_top)
+        else:
+            for wall in self.walls:
+                V = self._wall(X, V, wall)
         return V
 
     def _cylinders(self, X, U, travel):

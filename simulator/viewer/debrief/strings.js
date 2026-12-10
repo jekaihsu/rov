@@ -29,6 +29,7 @@ export const STRINGS = {
   sensedHeading: '讀值航向',
   truthCurrent: '真值洋流',
   instructor_inject: '教官注入',
+  photo: '拍照',
   collision: '碰撞',
   tether_warn: '纜線警示',
   tether_snag: '纜線勾纏',

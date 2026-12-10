@@ -7,7 +7,7 @@ import '../career/boot.js';
 import { installCollectionPanel } from '../collection_panel.js';
 import { genericVehicle } from '../asset_config.js';
 import { vehicleDetail, vehicleName, vehicleTitle } from '../fleet_names.js';
-import { diveSites, supportsMode } from './catalogue.js';
+import { diveSites, supportsMode, unlockedDiveSites } from './catalogue.js';
 import { createMenuNavigator, loadControllerDatabase, renderPrompts } from './navigator.js';
 import {
   hasLastSession,
@@ -20,10 +20,12 @@ import {
 // Registers the 下水流程 fidelity item so the launch menu's fidelity panel lists it.
 import '../procedure/fidelity_item.js';
 import { buildBriefing, buildHangar, buildMain, buildModes, buildSites, buildTitle } from './screens.js';
+import { assignment, backdropChapter, backdropScene, buildFrontPage, buildStory } from './front_page.js';
+import { steamEdition } from './edition.js';
 import { buildTraining } from './training.js';
 import { buildMultiplayer } from './multiplayer.js';
 import { buildLaunchSettings } from './launch_settings.js';
-import { SHOWCASE, createStage } from './stage.js';
+import { SHOWCASE, createStage, staticStage } from './stage.js';
 import { createBackdrop } from './big_picture.js';
 import { previewKey } from './cards.js';
 import { installDisplayPrefs } from '../prefs/display.js';
@@ -32,12 +34,14 @@ import { installMusic } from '../audio/music.js';
 import { installCareerMenu } from '../career/menu.js';
 import { installBrandMenu } from '../brand/menu_brand.js';
 import { launchNewGame, routeLaunch, startsNewGame } from '../story/cold_open_menu.js';
+import {isInternalEdition} from '../training/edition.js';
 import { completedChapters } from './training.js';
 
 import { localize } from '../i18n/index.js';
 
 const STRINGS = localize('menu.main', {
   brand: 'ROV Solution',
+  standardLayout: '已使用標準配置，可在設定中改鍵。',
   loading: {
     data: '讀取海域與載具資料…',
     scene: '建立水下場景…',
@@ -62,10 +66,11 @@ const ROUTES = {
   join: ['multiplayer', 'hangar', 'briefing'],
   story: ['training', 'hangar', 'briefing'],
   scenario: ['training', 'hangar', 'briefing'],
+  team: ['training', 'hangar', 'briefing'],
 };
 const PREVIEW_DELAY_MS = 280;
 // Screens that show the title backdrop (stage.js SHOWCASE) instead of the chosen dive site.
-const SHOWCASE_SCREENS = new Set(['title', 'main', 'settings', 'multiplayer', 'training', 'shop']);
+const SHOWCASE_SCREENS = new Set(['title', 'internal', 'settings', 'multiplayer', 'training', 'shop']);
 const music = installMusic({ engine: installAudio() });
 
 function element(tag, className, text) {
@@ -96,6 +101,14 @@ async function loadJson(path) {
   return response.json();
 }
 
+async function loadTrainingCatalogue() {
+  try {
+    return await loadJson('training/courses.json');
+  } catch {
+    return {courses: [], incidents: [], version: 1};
+  }
+}
+
 installDisplayPrefs();
 document.body.classList.add('menu-open');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -115,7 +128,9 @@ prompts.id = 'menuPrompts';
 const status = element('p', 'menu-status');
 status.id = 'menuStatus';
 status.setAttribute('role', 'status');
-footer.append(prompts, status);
+const controllerHint = element('p', 'menu-status', STRINGS.standardLayout);
+controllerHint.hidden = true;
+footer.append(prompts, controllerHint, status);
 menu.append(shade, header, stack, footer);
 document.body.append(menu);
 
@@ -123,11 +138,13 @@ setLoading(0.08, STRINGS.loading.data);
 let scenes = [];
 let catalogue = { vehicles: [], chapters: [] };
 let database = {};
+let trainingCatalogue = { courses: [], incidents: [], version: 1 };
 try {
-  [scenes, catalogue, database] = await Promise.all([
+  [scenes, catalogue, database, trainingCatalogue] = await Promise.all([
     loadJson('scene_previews.json'),
     loadJson('menu_catalogue.json'),
     loadControllerDatabase(),
+    loadTrainingCatalogue(),
   ]);
 } catch (error) {
   setLoading(0, STRINGS.loading.failed);
@@ -135,7 +152,8 @@ try {
   throw error;
 }
 setLoading(0.35, STRINGS.loading.scene);
-const stage = createStage(menu, { quality: choice.quality });
+const safeStage = new URLSearchParams(location.search).has('safe');
+const stage = safeStage ? staticStage() : createStage(menu, { quality: choice.quality });
 // The game-rendered site picture that covers the stage while it switches site (big_picture.js).
 const backdrop = createBackdrop(menu, shade);
 // Player-facing YX fleet names come from fleet_names.js; ?assets=generic keeps the name of the art variant
@@ -154,6 +172,7 @@ const data = {
   sites: diveSites(scenes, catalogue.chapters),
   vehicles: catalogue.vehicles,
   chapters: catalogue.chapters,
+  training: trainingCatalogue,
 };
 if (!data.vehicles.some(function known(vehicle) {
   return vehicle.id === choice.model;
@@ -229,12 +248,14 @@ const navigator = createMenuNavigator({
     },
     family: renderPromptsFor,
     frame(frame) {
+      controllerHint.hidden = frame.snapshot?.known !== false;
       screens.settings?.frame?.(frame);
     },
   },
 });
 
 function show(name) {
+  if (!screens[name]) return;
   const previous = screens[current];
   previous?.leave?.();
   if (previous) delete previous.element.dataset.active;
@@ -255,7 +276,14 @@ function show(name) {
 }
 // A screen with sceneKey() names the site behind it (the focused contract's); the others keep the chosen site.
 function showBackdrop(name) {
-  if (SHOWCASE_SCREENS.has(name)) {
+  if (name === 'main' || name === 'story') {
+    clearTimeout(previewTimer);
+    backdrop.hide();
+    const next = assignment(ctx.career);
+    const chapter = backdropChapter(ctx.career, next);
+    const key = backdropScene(ctx.career, next);
+    stage.setScene(sceneFor(key), { journal: chapter });
+  } else if (SHOWCASE_SCREENS.has(name)) {
     clearTimeout(previewTimer);
     backdrop.hide();
     stage.setScene(sceneFor(SHOWCASE.scene), { showcase: true });
@@ -263,6 +291,7 @@ function showBackdrop(name) {
   else if (stage.showcase) stage.setScene(sceneFor(choice.scenario) || data.sites[0]);
 }
 function go(name) {
+  if (!screens[name]) return;
   if (current && current !== name) history.push(current);
   show(name);
 }
@@ -305,6 +334,7 @@ function firstSupported(mode) {
 function lastSummary() {
   if (!hasLastSession()) return '';
   const last = lastSession();
+  if (last.mission === 'expedition' && !isInternalEdition()) return '';
   const chapter = last.mission === 'campaign' ? chapterFor(last.chapter) : null;
   const site = sceneFor(last.scenario);
   const vehicle = data.vehicles.find(function byId(entry) {
@@ -314,6 +344,7 @@ function lastSummary() {
 }
 // replay: 重玩開場 from the story list (story/cold_open_menu.js); it does not become the 快速開始 session.
 function launch({ replay = false } = {}) {
+  if (menu.classList.contains('departing')) return;
   let url;
   try {
     const prologue = { mission: 'campaign', chapter: 'prologue', scenario: 'tutorial_pool' };
@@ -326,14 +357,20 @@ function launch({ replay = false } = {}) {
   if (!replay) rememberChoice(choice);
   setStatus(STRINGS.launching);
   menu.classList.add('departing');
+  navigator.setActive(false);
+  installAudio().cue('complete');
   stage.setPose('launch');
   music.setScreen(null);
   setTimeout(function leaveMenu() {
+    // Drop the menu WebGL scene before the navigation so a slow assign does not keep drawing it
+    // beside the dive (software GL then doubles frame time and trips the input failsafe).
+    stage.dispose();
     location.assign(url);
   }, reduced ? 0 : 650);
 }
 
 const ctx = {
+  steamEdition,
   choice,
   data,
   stage,
@@ -357,11 +394,33 @@ const ctx = {
   },
   openTraining(tab) {
     screens.training.show(tab);
-    choice.route = tab === 'story' ? 'story' : 'scenario';
+    choice.route = tab === 'story' ? 'story' : tab === 'courses' ? 'team' : 'scenario';
     go('training');
+  },
+  openFreeDive() {
+    choice.route = 'freeDive';
+    choice.mission = 'free_explore';
+    choice.training = false;
+    choice.trainingLesson = '';
+    choice.chapter = '';
+    go('sites');
+  },
+  listedSites() {
+    if (choice.route !== 'freeDive') return data.sites;
+    return unlockedDiveSites(scenes, data.chapters, completedChapters());
   },
   openCollection() {
     collection.open();
+  },
+  chooseTrainingLesson(lesson) {
+    choice.mission = 'campaign';
+    choice.chapter = lesson.id;
+    choice.scenario = lesson.scenario;
+    choice.route = 'team';
+    choice.training = true;
+    choice.trainingLesson = lesson.id;
+    previewScene(lesson.scenario);
+    go('hangar');
   },
   // Expedition contracts as their own entry: the expedition sea, then vehicle and site as usual.
   openContracts() {
@@ -372,12 +431,16 @@ const ctx = {
     if (mode === 'scenario_training') {
       screens.training.show('scenarios');
       choice.route = 'scenario';
+      choice.training = false;
+      choice.trainingLesson = '';
       go('training');
       return;
     }
     choice.mission = mode;
     choice.chapter = '';
     choice.scenario = firstSupported(mode);
+    choice.training = false;
+    choice.trainingLesson = '';
     go('hangar');
   },
   chooseChapter(chapter) {
@@ -385,6 +448,8 @@ const ctx = {
     choice.chapter = chapter.id;
     choice.scenario = chapter.scenario;
     choice.route = 'story';
+    choice.training = false;
+    choice.trainingLesson = '';
     previewScene(chapter.scenario);
     go('hangar');
   },
@@ -393,6 +458,8 @@ const ctx = {
     choice.chapter = '';
     choice.scenario = key;
     choice.route = 'scenario';
+    choice.training = false;
+    choice.trainingLesson = '';
     previewScene(key);
     go('hangar');
   },
@@ -401,6 +468,13 @@ const ctx = {
   },
   chooseSite(key) {
     choice.scenario = key;
+    if (choice.route === 'freeDive') {
+      if (!ctx.listedSites().some(site => site.key === key)) return;
+      const scenario = key === 'korean_castle' ? 'free_dive_wreck' : key;
+      const dive = {...choice, scenario, room: 'dive-' + Date.now().toString(36), intro: false};
+      location.assign(launchUrl(location.href, dive, location.protocol));
+      return;
+    }
     go('briefing');
   },
   // Title 開始: a new game goes straight into the cold open and the prologue; anyone else gets the main menu.
@@ -417,6 +491,7 @@ const ctx = {
     launch({ replay: true });
   },
   quickStart() {
+    choice.route = 'dive';
     Object.assign(choice, lastSession());
     choice.intro = introForLaunch(choice);
     launch();
@@ -425,27 +500,31 @@ const ctx = {
 
 const careerMenu = await installCareerMenu(ctx, screens);
 screens.title = buildTitle(ctx);
-screens.main = buildMain(ctx);
-screens.modes = buildModes(ctx);
+screens.main = buildFrontPage(ctx);
+if (!steamEdition) screens.internal = buildMain(ctx);
+if (!steamEdition) screens.modes = buildModes(ctx);
 screens.hangar = buildHangar(ctx);
 screens.sites = buildSites(ctx);
 screens.briefing = buildBriefing(ctx);
 screens.training = buildTraining(ctx);
-screens.multiplayer = buildMultiplayer(ctx);
+if (!steamEdition) screens.multiplayer = buildMultiplayer(ctx);
 screens.settings = buildLaunchSettings(ctx);
 Object.assign(screens, careerMenu.buildScreens());
+screens.story = buildStory(ctx);
+if (steamEdition) {
+  delete screens.board;
+  choice.sticker = 'none';
+}
 for (const screen of Object.values(screens)) stack.append(screen.element);
 installBrandMenu({ menu, getModel: () => choice.model });
 
 stage.setScene(sceneFor(SHOWCASE.scene) || sceneFor(choice.scenario) || data.sites[0], { showcase: true });
 stage.setSticker(choice.sticker);
 setLoading(0.6, STRINGS.loading.model);
-try {
-  await stage.setModel(choice.model);
-} catch (error) {
+stage.setModel(choice.model).catch(function previewFailed(error) {
   setStatus(STRINGS.modelFailed);
   console.error(error);
-}
+});
 setLoading(1, STRINGS.loading.ready);
 ready = true;
 finishLoading();
@@ -453,12 +532,17 @@ show('title');
 openRequestedScreen();
 navigator.setActive(true);
 navigator.start();
+performance.mark('rov-menu-interactive');
 
-// ?menu=training&tab=scenarios|drills|story opens a list directly (the results screen's 其他訓練 link);
+// ?menu=training&tab=courses|scenarios|drills|story opens a list directly;
 // ?menu=board opens the YX contract board (the results screen's 下一張委託).
 function openRequestedScreen() {
   const query = new URLSearchParams(location.search);
   const requested = query.get('menu');
+  if (requested === 'main' || (steamEdition && requested === 'board')) {
+    go('main');
+    return;
+  }
   if (requested === 'shop') {
     go('main');
     ctx.openShop();
@@ -471,7 +555,8 @@ function openRequestedScreen() {
   }
   if (requested !== 'training') return;
   go('main');
-  ctx.openTraining(query.get('tab') || 'story');
+  if (steamEdition && query.get('tab') === 'story') go('story');
+  else ctx.openTraining(query.get('tab') || 'courses');
 }
 
 window.__menu = {

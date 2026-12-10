@@ -1,0 +1,10 @@
+{
+  "separator": " · ",
+  "pad": "Pad ",
+  "positions": [
+    "Bottom button",
+    "Right button",
+    "Left button",
+    "Top button"
+  ]
+}

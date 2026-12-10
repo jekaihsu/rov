@@ -1,0 +1,417 @@
+{
+ "keyframes": [
+  {
+   "name": "port",
+   "t": 6.5
+  },
+  {
+   "name": "news",
+   "t": 16
+  },
+  {
+   "name": "seabed",
+   "t": 35
+  }
+ ],
+ "sets": {
+  "harbor": {
+   "world": "harbor_inspection",
+   "sky": "morning",
+   "actors": [
+    {
+     "kind": "cableShip",
+     "position": [
+      -30,
+      0,
+      -120
+     ],
+     "heading": 70,
+     "lights": 0.5
+    },
+    {
+     "kind": "workBoat",
+     "path": [
+      {
+       "t": 0,
+       "position": [
+        16,
+        0,
+        -6
+       ],
+       "heading": 200
+      },
+      {
+       "t": 10,
+       "position": [
+        6,
+        0,
+        -34
+       ],
+       "heading": 200
+      }
+     ],
+     "crew": [
+      {
+       "id": "zhou_kai",
+       "x": 0.9,
+       "z": 1.8,
+       "heading": 20,
+       "action": "cable"
+      },
+      {
+       "id": "fang_qing",
+       "x": -0.7,
+       "z": 0.9,
+       "heading": 70,
+       "action": "point"
+      }
+     ]
+    }
+   ]
+  },
+  "strait": {
+   "world": "open_water",
+   "sky": "morning",
+   "visibility": 15,
+   "actors": [
+    {
+     "kind": "cableShip",
+     "path": [
+      {
+       "t": 0,
+       "position": [
+        -40,
+        0,
+        -90
+       ],
+       "heading": 0
+      },
+      {
+       "t": 40,
+       "position": [
+        -40,
+        0,
+        30
+       ],
+       "heading": 0
+      }
+     ],
+     "lights": 0.3
+    },
+    {
+     "kind": "seabedCable",
+     "radius": 0.035,
+     "burial": 0.55,
+     "broken": "end",
+     "route": [
+      [
+       2.0,
+       -24
+      ],
+      [
+       1.6,
+       -10
+      ],
+      [
+       1.9,
+       -2.6
+      ],
+      [
+       2.6,
+       -0.9
+      ]
+     ]
+    },
+    {
+     "kind": "seabedCable",
+     "radius": 0.035,
+     "burial": 0.55,
+     "broken": "start",
+     "route": [
+      [
+       4.6,
+       0.2
+      ],
+      [
+       3.9,
+       4
+      ],
+      [
+       3.6,
+       12
+      ],
+      [
+       3.0,
+       20
+      ]
+     ]
+    },
+    {
+     "kind": "scar",
+     "from": [
+      -7,
+      -3.0
+     ],
+     "to": [
+      11,
+      1.6
+     ],
+     "width": 0.9,
+     "bank": 0.16
+    },
+    {
+     "kind": "vehicle",
+     "tetherTo": [
+      -5,
+      -8,
+      -16
+     ],
+     "path": [
+      {
+       "t": 28,
+       "position": [
+        0.6,
+        -23.9,
+        -9
+       ],
+       "heading": 12
+      },
+      {
+       "t": 38,
+       "position": [
+        2.2,
+        -23.95,
+        -2.6
+       ],
+       "heading": 16
+      }
+     ]
+    }
+   ],
+   "waterType": "oceanic"
+  }
+ },
+ "shots": [
+  {
+   "set": "harbor",
+   "duration": 10,
+   "bars": 110,
+   "fade": 1.2,
+   "cue": "flashback",
+   "ambient": 580,
+   "warmth": {
+    "side": "right",
+    "amount": 0.14
+   },
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       26,
+       2.2,
+       8
+      ],
+      "target": [
+       -26,
+       5,
+       -118
+      ],
+      "fov": 34
+     },
+     {
+      "t": 10,
+      "position": [
+       17,
+       2.8,
+       -16
+      ],
+      "target": [
+       -28,
+       6,
+       -120
+      ],
+      "fov": 32
+     }
+    ]
+   },
+   "card": {
+    "location": "portLocation",
+    "date": "portDate",
+    "start": 1.4
+   }
+  },
+  {
+   "set": "strait",
+   "duration": 10,
+   "bars": 0,
+   "fade": 0.6,
+   "cue": "openingTension",
+   "ambient": 420,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       40,
+       4,
+       22
+      ],
+      "target": [
+       -40,
+       9,
+       -52
+      ],
+      "fov": 30
+     },
+     {
+      "t": 10,
+      "position": [
+       33,
+       4.6,
+       14
+      ],
+      "target": [
+       -40,
+       9,
+       -40
+      ],
+      "fov": 30
+     }
+    ]
+   },
+   "news": {
+    "station": "station",
+    "programme": "programme",
+    "tag": "tag",
+    "headline": "headline",
+    "tickerLabel": "tickerLabel",
+    "ticker": [
+     "ticker1",
+     "ticker2",
+     "ticker3",
+     "ticker4"
+    ],
+    "start": 0.6
+   }
+  },
+  {
+   "set": "strait",
+   "duration": 8,
+   "bars": 0,
+   "fade": 0.6,
+   "cue": "openingTension",
+   "ambient": 420,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       0,
+       140,
+       -90
+      ],
+      "target": [
+       0,
+       0,
+       20
+      ],
+      "fov": 40
+     }
+    ]
+   },
+   "map": {
+    "title": "mapCableTitle",
+    "cable": [
+     [
+      668,
+      452
+     ],
+     [
+      860,
+      560
+     ],
+     [
+      1240,
+      480
+     ]
+    ],
+    "track": {
+     "curve": [
+      [
+       668,
+       452
+      ],
+      [
+       820,
+       400
+      ],
+      [
+       1012,
+       508
+      ]
+     ],
+     "start": 0.6,
+     "end": 5.6
+    },
+    "markers": [
+     {
+      "at": [
+       1012,
+       508
+      ],
+      "start": 5.4,
+      "label": "markerBreak",
+      "warn": true
+     }
+    ]
+   }
+  },
+  {
+   "set": "strait",
+   "duration": 10,
+   "bars": 110,
+   "fade": 1.2,
+   "cue": "openingTension",
+   "ambient": 300,
+   "vignette": 0.55,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       5.6,
+       -23.0,
+       -9.5
+      ],
+      "target": [
+       1.0,
+       -24.4,
+       -5.0
+      ],
+      "fov": 46
+     },
+     {
+      "t": 10,
+      "position": [
+       4.4,
+       -23.35,
+       -4.4
+      ],
+      "target": [
+       1.6,
+       -24.6,
+       -1.6
+      ],
+      "fov": 44
+     }
+    ]
+   },
+   "card": {
+    "location": "seabedLocation",
+    "date": "seabedDate",
+    "start": 1.2
+   }
+  }
+ ]
+}

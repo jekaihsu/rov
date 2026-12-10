@@ -6,7 +6,7 @@
 // the caption waits while campaign dialogue is on screen, so the two never overlap.
 import { getFidelity } from '../fidelity.js';
 import {installVoice} from '../audio/voice.js';
-import { localize } from '../i18n/index.js';
+import { getLanguage, localize } from '../i18n/index.js';
 
 const STRINGS = localize('procedure.crew_radio', {
   speakers: {tender: '周楷', deck: '方晴', supervisor: '林岑'},
@@ -16,6 +16,11 @@ const STRINGS = localize('procedure.crew_radio', {
     instruments: ['deck', '深度歸零了，羅盤跟船艏對過。'],
     communication: ['tender', '通訊正常，遙測跟影像都在跳。'],
     tender: ['tender', '纜理好了，線還夠。隨時可以放。'],
+    trim_sink: ['deck', '它在往下沉。這組配重比今天的水重，回甲板改。'],
+    trim_rise: ['deck', '鬆桿之後浮得太快。浮力塊太多，或配重不夠。'],
+    trim_list: ['supervisor', '機身歪了。重心不在浮心正下方。'],
+    trim_heavy: ['supervisor', '又沉又低頭。夾爪的重量跟今天的水都沒算進去。'],
+    trim_ok: ['deck', '鬆桿之後只是微微上浮，姿態是平的。這組可以用。'],
   },
   found: ['deck', '看到了。先處理掉再下水。'],
   falseReport: ['deck', '我看了一下，這裡沒問題。'],
@@ -76,8 +81,10 @@ export function createCrewRadio() {
   const queue = [];
   let timer = null;
   let busyUntil = 0;
+  let flight = false;
   function showNext() {
     timer = null;
+    flight = false;
     if (!queue.length) {
       root.hidden = true;
       root.removeAttribute(OPEN_ATTRIBUTE);
@@ -87,17 +94,30 @@ export function createCrewRadio() {
       timer = setTimeout(showNext, 500);
       return;
     }
-    const [role, line] = queue.shift();
+    const [role, line, localRate] = queue.shift();
+    root.toggleAttribute('data-flight', !!localRate);
     const name = STRINGS.speakers[role];
     speaker.textContent = `${name} · ${STRINGS.roles[role]}`;
     text.textContent = line;
     root.dataset.role = role;
     root.hidden = false;
     root.setAttribute(OPEN_ATTRIBUTE, '');
-    Promise.resolve(voice.playLine({speaker: name, text: line, language: 'zh-TW'})).catch(function ignore() {});
-    const duration = LINE_MS * (getFidelity().get("radioDuration") ?? 1);
-    busyUntil = performance.now() + duration;
-    timer = setTimeout(showNext, duration + (queue.length ? GAP_MS : 0));
+    const locale = localRate ? getLanguage() : 'zh-Hant';
+    const language = {'zh-Hant': 'zh-TW', 'zh-Hans': 'zh-CN'}[locale] || locale;
+    const scale = getFidelity().get('radioDuration') ?? 1;
+    const fallback = LINE_MS * scale;
+    const started = performance.now();
+    Promise.resolve(voice.playLine({speaker: name, text: line, language, localRate})).then(function synced(result) {
+      if (root.hidden || text.textContent !== line || !result?.duration) return;
+      const hold = Math.max(fallback, result.duration * 1000 * scale);
+      const remaining = hold - (performance.now() - started);
+      if (remaining <= 0) return;
+      clearTimeout(timer);
+      busyUntil = performance.now() + remaining;
+      timer = setTimeout(showNext, remaining + (queue.length ? GAP_MS : 0));
+    }).catch(function ignore() {});
+    busyUntil = started + fallback;
+    timer = setTimeout(showNext, fallback + (queue.length ? GAP_MS : 0));
   }
   function say(call) {
     if (!call) return;
@@ -105,16 +125,34 @@ export function createCrewRadio() {
     if (!timer && performance.now() >= busyUntil) showNext();
   }
   function clear() {
+    const wasOpen = !root.hidden;
     queue.length = 0;
     clearTimeout(timer);
     timer = null;
     busyUntil = 0;
     root.hidden = true;
     root.removeAttribute(OPEN_ATTRIBUTE);
+    if (wasOpen) voice.stop();
   }
   /** The text on screen and the calls waiting behind it (browser checks). */
   function debug() {
     return {open: !root.hidden, speaker: speaker.textContent, text: text.textContent, queued: queue.length};
   }
-  return {say, clear, debug};
+  function busy() {
+    return !!timer || campaignTalking();
+  }
+  function sayFlight(call) {
+    if (busy()) return;
+    const [role, text] = call;
+    say([role, text, {supervisor: 0.92, tender: 1.06, deck: 1}[role]]);
+    flight = true;
+  }
+  function clearFlight() {
+    if (!flight) return;
+    voice.stop();
+    clearTimeout(timer);
+    busyUntil = 0;
+    showNext();
+  }
+  return {say, clear, debug, busy, sayFlight, clearFlight};
 }

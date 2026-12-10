@@ -65,6 +65,8 @@ test('a full run: photo, snag, back out, card', () => {
   assert.equal(transit.at(-1).beat, 'transit');
   assert.equal(transit.at(-1).hint, 'turn');
   assert.ok(said(transit).includes('toLegB'));
+  assert.equal(director.step(28.01, {...near, heading: 350}).hint, 'forward');
+  assert.equal(director.step(28.02, {...near, heading: 80}).hint, 'turn');
   // A hook that lets go at once is not the incident; one that holds is.
   assert.equal(director.step(28.1, {...near, photos: 1, snagged: true, tension: 30}).beat, 'transit');
   assert.equal(director.step(28.2, {...near, photos: 1, snagged: false}).beat, 'transit');
@@ -191,7 +193,7 @@ test('only a new game or a first prologue plays it, once, unless turned off', ()
   assert.ok(!playsBefore(prologue) && !isNewGame({}));
   setColdOpenEnabled(true);
   markColdOpenSeen();
-  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY)), {seen: true, enabled: true});
+  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY)), {seen: true, enabled: true, version: 1});
   assert.ok(!playsBefore(prologue) && !isNewGame({}));
   delete globalThis.localStorage;
 });
@@ -210,14 +212,15 @@ test('the cold-open URL carries the follow-up launch and comes back to it', () =
   const back = new URL(followUpUrl(url.href));
   assert.equal(back.searchParams.get('contract'), 'p0_induction');
   assert.equal(back.searchParams.get('chapter'), 'prologue');
+  assert.equal(back.searchParams.get('play'), '1');
   assert.equal(back.searchParams.get(FLAG), null);
   assert.equal(back.searchParams.get('room'), 'training');
   const replay = coldOpenUrl(launch, {replay: true});
   assert.equal(replay.searchParams.get(FLAG), 'replay');
   const menu = new URL(followUpUrl(replay.href));
-  assert.equal(menu.searchParams.get('menu'), 'training');
-  assert.equal(menu.searchParams.get('tab'), 'story');
+  assert.equal(menu.searchParams.get('menu'), 'main');
   assert.equal(menu.searchParams.get('play'), null, 'a replay returns to the launch menu');
+  assert.equal(menu.searchParams.get('ws'), 'ws://127.0.0.1:8765');
   assert.ok(!new URL(followUpUrl('http://x/?play=1')).search.includes(NEXT));
 });
 

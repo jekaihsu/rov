@@ -1,61 +1,148 @@
-const {app,BrowserWindow,dialog,ipcMain,screen,shell}=require('electron');
-const {spawn}=require('node:child_process');
-const net=require('node:net');
+const {app,BrowserWindow,dialog,ipcMain,screen,shell,Menu,MenuItem,clipboard}=require('electron');
+const { startBackend } = require('./backend_start.cjs');
+const { makeDiagnostics } = require('./diagnostics.cjs');
+const { nativeText } = require('./recovery_text.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const {CollectionStore}=require('./collection_store.cjs');
+const {SaveFiles, writeSyncAtomic}=require('./save_files.cjs');
 if(process.env.ROV_DESKTOP_SMOKE&&process.env.ROV_DESKTOP_SMOKE_EXPEDITION==='1'&&!process.env.ROV_DESKTOP_SMOKE_DATA)throw Error('探索收藏驗收需要獨立的 ROV_DESKTOP_SMOKE_DATA 目錄');
 if(process.env.ROV_DESKTOP_SMOKE&&process.env.ROV_DESKTOP_SMOKE_DATA){
   if(!path.isAbsolute(process.env.ROV_DESKTOP_SMOKE_DATA))throw Error('ROV_DESKTOP_SMOKE_DATA 必須是絕對路徑');
   fs.mkdirSync(process.env.ROV_DESKTOP_SMOKE_DATA,{recursive:true});app.setPath('userData',process.env.ROV_DESKTOP_SMOKE_DATA);
 }
-const { createSteam } = require('./steam_service.cjs');
+const { createSteam, readAppId } = require('./steam_service.cjs');
+const { editionConfig } = require('./steam/edition.cjs');
+
+function productName() {
+  return editionConfig().productName;
+}
 const { installBackendLifecycle } = require('./backend_lifecycle.cjs');
 const displaySettings = require('./window_settings.cjs');
 const { requestDiscreteGpu } = require('./gpu_preference.cjs');
-requestDiscreteGpu(app);
+const safeLaunch = process.argv.includes('--safe-mode');
+if (!safeLaunch) requestDiscreteGpu(app);
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', () => {
   const existing = BrowserWindow.getAllWindows()[0];
   existing?.restore();
   existing?.focus();
 });
-let backend=null,log=null;
-async function freePort(){return new Promise((resolve,reject)=>{const s=net.createServer();s.once('error',reject);s.listen(0,'127.0.0.1',()=>{const port=s.address().port;s.close(()=>resolve(port));});});}
-async function waitReady(port){for(let i=0;i<1200;i++){if(backend.exitCode!==null || backend.signalCode!==null)throw Error('模擬服務啟動失敗，請查看 backend.log');try{const r=await fetch(`http://127.0.0.1:${port}/`,{signal:AbortSignal.timeout(1000)});if(r.ok)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw Error('模擬服務啟動逾時');}
+let backend;
+let quitting = false;
+let reportStartupFailure;
 app.whenReady().then(async()=>{
+  let window;
+  const strings = nativeText(app.getLocale());
+  const logFolder = path.join(app.getPath('userData'), 'logs');
+  const record = makeDiagnostics(logFolder);
+  let reporting = false;
+  function restart(safe) {
+    const args = process.argv.slice(1);
+    if (safe && !args.includes('--safe-mode')) args.push('--safe-mode');
+    app.relaunch({ args });
+    app.quit();
+  }
+  async function failed(code) {
+    if (reporting || quitting || window?.isDestroyed()) return;
+    reporting = true;
+    record(code);
+    const summary = [productName(), code, strings[code] || strings.backend].join(' · ');
+    while (!quitting && !window?.isDestroyed()) {
+      const graphics = ['renderer', 'unresponsive'].includes(code);
+      const options = { type: 'error', title: productName(),
+        message: strings[code] || strings.backend, detail: productName() + ' · ' + code, cancelId: 3,
+        buttons: [graphics ? strings.safe : strings.retry, strings.logs, strings.copy, strings.quit] };
+      const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+      if (response === 1) await shell.openPath(logFolder);
+      else if (response === 2) clipboard.writeText(summary);
+      else {
+        if (response === 0) restart(graphics);
+        else app.quit();
+        return;
+      }
+    }
+  }
+  reportStartupFailure = () => failed('storage');
+  const bench = process.env.ROV_DESKTOP_BENCH === '1';
+  if (bench) console.info('Electron ready (ms)', Math.round(process.uptime() * 1000));
   const root=app.isPackaged?path.join(process.resourcesPath,'backend'):path.resolve(__dirname,'..');
   const bundled=path.join(root,'rov-sim','rov-sim.exe');
-  const ports=new Set();while(ports.size<3)ports.add(await freePort());
-  const [http,ws,rpc]=[...ports];
-  const args=['--host','127.0.0.1','--http-port',String(http),'--ws-port',String(ws),'--rpc-port',String(rpc)];
   const executable=app.isPackaged?bundled:(process.env.ROV_PYTHON||'python');
   const data=app.getPath('userData');fs.mkdirSync(data,{recursive:true});
   displaySettings.snapshot(data);
   const steam = createSteam(data);
   const preferencesPath=path.join(data,'preferences.json');
+  const saveFiles=new SaveFiles(path.join(data,'saves'));
   const modelIds=['x1','bluerov2_heavy','falcon'];
   let preferredModel='x1';
   let inputPreferences = {};
   const qualityModes=['auto','performance','medium','high'];let preferredQuality='auto';
   try{const saved=JSON.parse(fs.readFileSync(preferencesPath,'utf8'));inputPreferences=saved.input || {};if(modelIds.includes(saved.model))preferredModel=saved.model;if(qualityModes.includes(saved.quality))preferredQuality=saved.quality;}catch{}
-  const savePreferences=()=>fs.writeFileSync(preferencesPath,JSON.stringify({model:preferredModel,quality:preferredQuality,input:inputPreferences}));
+  const savePreferences=()=>writeSyncAtomic(preferencesPath,JSON.stringify({model:preferredModel,quality:preferredQuality,input:inputPreferences}));
   const cache=path.join(data,'numba-cache');fs.mkdirSync(cache,{recursive:true});
-  log=fs.createWriteStream(path.join(data,'backend.log'),{flags:'a'});
-  backend=spawn(executable,app.isPackaged?args:['-X','utf8','-m','qysim.server',...args],{cwd:root,windowsHide:true,env:{...process.env,PYTHONUTF8:'1',NUMBA_CACHE_DIR:cache}});
-  backend.stdout.pipe(log,{end:false});backend.stderr.pipe(log,{end:false});
-  async function backendFailed(error) {
-    const result = await dialog.showMessageBox({ type: 'error', title: 'ROV Simulator',
-      message: '模擬服務已停止', detail: `${error}\n${path.join(data, 'backend.log')}`,
-      buttons: ['重試', '結束'] });
-    if (result.response === 0) app.relaunch();
-    app.quit();
-  }
-  const lifecycle = installBackendLifecycle(app, backend, backendFailed);
   const workArea=screen.getPrimaryDisplay().workAreaSize;
-  const window=new BrowserWindow({width:Math.min(1440,workArea.width),height:Math.min(900,workArea.height),minWidth:Math.min(900,workArea.width),minHeight:Math.min(600,workArea.height),show:!process.env.ROV_DESKTOP_SMOKE,backgroundColor:'#081722',autoHideMenuBar:true,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:!process.env.ROV_DESKTOP_SMOKE,preload:path.join(__dirname,'preload.cjs')}});
+  const edition = editionConfig().id;
+  const launchArguments = [
+    `--rov-edition=${edition}`,
+    `--rov-product=${encodeURIComponent(productName())}`,
+  ];
+  const smoke = Boolean(process.env.ROV_DESKTOP_SMOKE);
+  window = new BrowserWindow({
+    width: Math.min(1440, workArea.width),
+    height: Math.min(900, workArea.height),
+    minWidth: Math.min(900, workArea.width),
+    minHeight: Math.min(600, workArea.height),
+    show: !smoke,
+    backgroundColor: '#081722',
+    autoHideMenuBar: true,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: !smoke,
+      additionalArguments: launchArguments,
+      preload: path.join(__dirname, 'preload.cjs'),
+    },
+  });
+  const nativeMenu = Menu.getApplicationMenu() || new Menu();
+  nativeMenu.append(new MenuItem({ label: productName(), submenu: [
+    { label: strings.safe, click: () => restart(true) },
+  ] }));
+  Menu.setApplicationMenu(nativeMenu);
+  window.on('unresponsive', () => failed('unresponsive'));
+  window.webContents.on('render-process-gone', () => failed('renderer'));
+  const splash = '<meta charset="utf-8"><body style="background:#081722;color:white;font:20px system-ui;' +
+    'display:grid;place-content:center;height:90vh"><h1>' + productName() + '</h1><p>' + strings.starting +
+    '</p><progress max="4" value="1"></progress>';
+  const loading = window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash));
+  let http, ws;
+  try {
+    const backendStart = performance.now();
+    const [started] = await Promise.all([startBackend({
+      executable, prefix: app.isPackaged ? [] : ['-X', 'utf8', '-m', 'qysim.server'],
+      options: { cwd: root, windowsHide: true, env: { ...process.env, PYTHONUTF8: '1', NUMBA_CACHE_DIR: cache } },
+      async onRetry(code, attempt) {
+        if (quitting || window.isDestroyed()) throw Error('backend');
+        await loading;
+        const label = strings[code] + ' · ' + strings.retry + ' ' + attempt + '/3';
+        await window.webContents.executeJavaScript('document.querySelector("p").textContent=' + JSON.stringify(label));
+      },
+      onChild: child => { backend = child; }, record,
+    }), loading]);
+    ({ http, ws } = started);
+    if (bench) console.info('Backend ready (ms)', Math.round(performance.now() - backendStart));
+  } catch (error) {
+    await failed(Object.hasOwn(strings, error.message) ? error.message : 'backend');
+    return;
+  }
+  const lifecycle = installBackendLifecycle(app, backend, () => failed('backend'));
   lifecycle.watchWindow(window);
-  const origin = `http://127.0.0.1:${http}`;
+  if (backend.exitCode !== null || backend.signalCode !== null) {
+    await lifecycle.fail('backend');
+    return;
+  }
+  const origin = 'http://127.0.0.1:' + http;
   function trusted(event) {
     return event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame &&
       event.senderFrame.url.startsWith(origin + '/');
@@ -64,6 +151,8 @@ app.whenReady().then(async()=>{
     if (!trusted(event)) throw Error('Untrusted sender');
     if (method === 'status') return steam.status();
     if (method === 'event') return steam.report(payload?.event, payload?.value);
+    if (method === 'presence') return steam.setPresence(payload || {});
+    if (method === 'mock') return steam.readMock();
     throw Error('Unknown Steam method');
   });
   const windowFile = path.join(data, 'window.json');
@@ -84,7 +173,7 @@ app.whenReady().then(async()=>{
     }
     const saved = displaySettings.apply(window, screen.getAllDisplays(), value);
     savedWindow = saved;
-    fs.writeFileSync(windowFile, JSON.stringify(saved));
+    writeSyncAtomic(windowFile, JSON.stringify(saved));
     return saved;
   });
   try {
@@ -109,7 +198,7 @@ app.whenReady().then(async()=>{
         display: screen.getDisplayMatching(bounds).id, width: bounds.width, height: bounds.height };
       displaySettings.apply(window, screen.getAllDisplays(), value);
       savedWindow = value;
-      fs.writeFileSync(windowFile, JSON.stringify(value));
+      writeSyncAtomic(windowFile, JSON.stringify(value));
     }
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -144,6 +233,78 @@ app.whenReady().then(async()=>{
     if(!allowed||!['list','readPhoto','savePhoto','saveResult','setCover','export','import'].includes(method))return {ok:false,error:'此頁面無法存取本機收藏'};
     try{return {ok:true,value:await collection[method](payload)};}catch(error){return {ok:false,error:error.message||'收藏儲存失敗'};}
   });
+  function savesTrusted(event) {
+    return event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame &&
+      event.senderFrame.url.startsWith(origin + '/');
+  }
+  const dives = require('./dive_store.cjs').createDiveStore(path.join(data, 'replays'));
+  ipcMain.handle('rov:dive', (event, method, payload) => {
+    if (!trusted(event) || !['read','write','list'].includes(method)) throw Error('Invalid replay request');
+    return dives[method](payload);
+  });
+  ipcMain.handle('rov:screenshot', async (event, bytes) => {
+    if (!savesTrusted(event) || !(bytes instanceof ArrayBuffer) || bytes.byteLength > 48 * 1024 * 1024) {
+      throw Error('Invalid screenshot');
+    }
+    const png = Buffer.from(bytes);
+    if (png.length < 24 || png.readUInt32BE(0) !== 0x89504e47) throw Error('Invalid PNG');
+    const folder = path.join(data, 'screenshots');
+    await fs.promises.mkdir(folder, {recursive:true});
+    const file = path.join(folder, require('node:crypto').randomUUID() + '.png');
+    await fs.promises.writeFile(file, png, {flag:'wx'});
+    if (!steam.status().available) return {steam:'offline'};
+    // steamworks.js 0.4 includes ISteamScreenshots in its native library but has no JS binding for it.
+    const libraries = {win32:['win64','steam_api64.dll'], linux:['linux64','libsteam_api.so'],
+      darwin:['osx','libsteam_api.dylib']};
+    const jpeg = file + '.jpg';
+    try {
+      const library = path.join(path.dirname(require.resolve('steamworks.js')), 'dist', ...libraries[process.platform])
+        .replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+      const image = require('electron').nativeImage.createFromBuffer(png);
+      const {width,height} = image.getSize();
+      await fs.promises.writeFile(jpeg, image.toJPEG(97), {flag:'wx'});
+      const helper = app.isPackaged ? '--steam-screenshot' : path.join(__dirname, 'steam_screenshot.py');
+      const appId = String(readAppId(process.env, process.execPath));
+      await require('node:util').promisify(require('node:child_process').execFile)(
+        executable, [helper, library, jpeg, String(width), String(height)],
+        {windowsHide:true, timeout:15000, env:{...process.env, SteamAppId:appId, SteamGameId:appId}});
+      return {steam:'saved'};
+    } catch (error) {
+      log.write('Steam screenshot: ' + error.message + '\n');
+      return {steam:'failed'};
+    } finally {
+      await fs.promises.rm(jpeg, {force:true});
+    }
+  });
+  ipcMain.handle('rov:saves-read-all', async (event) => {
+    if (!savesTrusted(event)) return {};
+    try {
+      return await saveFiles.readAll();
+    } catch (error) {
+      record('storage');
+      return {};
+    }
+  });
+  ipcMain.handle('rov:saves-write', async (event, key, text) => {
+    if (!savesTrusted(event)) return { ok: false };
+    try {
+      await saveFiles.write(key, text);
+      return { ok: true };
+    } catch (error) {
+      record('storage');
+      return { ok: false, error: error.message };
+    }
+  });
+  ipcMain.handle('rov:saves-backup', async (event, key, text) => {
+    if (!savesTrusted(event)) return { ok: false };
+    try {
+      const destination = await saveFiles.backup(key, text);
+      return { ok: true, path: destination };
+    } catch (error) {
+      record('storage');
+      return { ok: false, error: error.message };
+    }
+  });
   ipcMain.handle('rov:input-read', event => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return {};
     return inputPreferences;
@@ -155,16 +316,16 @@ app.whenReady().then(async()=>{
       inputPreferences = settings;
       savePreferences();
     } catch (error) {
-      log.write(`Could not save input preference: ${error.message}\n`);
+      record('storage');
     }
   });
   ipcMain.on('rov:model-selected',(event,model)=>{
     if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||!event.senderFrame.url.startsWith(`http://127.0.0.1:${http}/`)||!modelIds.includes(model)||model===preferredModel)return;
-    try{preferredModel=model;savePreferences();}catch(error){log.write(`Could not save model preference: ${error.message}\n`);}
+    try{preferredModel=model;savePreferences();}catch(error){record('storage');}
   });
   ipcMain.on('rov:quality-selected',(event,quality)=>{
     if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||!event.senderFrame.url.startsWith(`http://127.0.0.1:${http}/`)||!qualityModes.includes(quality))return;
-    try{preferredQuality=quality;savePreferences();}catch(error){log.write(`Could not save quality preference: ${error.message}\n`);}
+    try{preferredQuality=quality;savePreferences();}catch(error){record('storage');}
   });
   const reportsRoot = path.join(data, 'reports');
   fs.mkdirSync(reportsRoot, { recursive: true });
@@ -204,11 +365,27 @@ app.whenReady().then(async()=>{
       return { ok: false, code: 'open_failed' };
     }
   });
-  await window.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent('<html lang="zh-Hant"><meta charset="utf-8"><body style="margin:0;background:#081722;color:#dce8ea;font:18px system-ui;display:grid;place-content:center;height:100vh"><h1>ROV Simulator</h1><p>正在準備模擬環境，首次啟動可能需要一點時間。</p></body></html>'));
-  try { await waitReady(http); } catch (error) { await lifecycle.fail(error.message); return; }
+  ipcMain.on('rov:diagnostic', (event, code) => {
+    if (trusted(event)) record(code);
+  });
+  ipcMain.handle('rov:logs', event => trusted(event) && shell.openPath(logFolder));
+  window.webContents.on('did-fail-load', (_event, code, _detail, url, mainFrame) => {
+    if (mainFrame && code !== -3 && url.startsWith(origin + '/')) failed('timeout');
+  });
+  const gpu = app.getGPUFeatureStatus().webgl;
+  const blocked = /disabled|unavailable|software/.test(gpu || '');
+  if (blocked) record('blocked');
+  const recoveryQuery = blocked ? '&safe=1&recovery=blocked' : safeLaunch ? '&safe=1' : '';
   // The launch menu decides the cinematic per dive (下水動畫 setting and the briefing switch); a ?nointro here would
   // turn it, and the pre-dive procedure, off for every desktop dive.
-  await window.loadURL(`http://127.0.0.1:${http}/?ws=${encodeURIComponent(`ws://127.0.0.1:${ws}`)}&model=${preferredModel}&quality=${preferredQuality}`);
+  try {
+    const wsAddress = encodeURIComponent(`ws://127.0.0.1:${ws}`);
+    const query = `?ws=${wsAddress}&model=${preferredModel}&quality=${preferredQuality}${recoveryQuery}`;
+    await window.loadURL(`http://127.0.0.1:${http}/${query}`);
+  } catch {
+    await failed('timeout');
+    return;
+  }
   if(process.env.ROV_DESKTOP_SMOKE){
     setTimeout(async()=>{
       try {
@@ -280,6 +457,10 @@ app.whenReady().then(async()=>{
       app.quit();
     },2000);
   }
-}).catch(e=>{dialog.showErrorBox('ROV 模擬器',e.message);app.quit();});
-app.on('before-quit',()=>{backend?.stdout?.unpipe(log);backend?.stderr?.unpipe(log);backend?.kill();log?.end();});
+}).catch(() => {
+  if (reportStartupFailure) return reportStartupFailure();
+  dialog.showErrorBox(productName(), nativeText(app.getLocale()).backend);
+  app.quit();
+});
+app.on('before-quit',()=>{quitting = true; backend?.kill();});
 app.on('window-all-closed',()=>app.quit());

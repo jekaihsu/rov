@@ -1,0 +1,523 @@
+{
+  "command": "node --no-warnings --experimental-loader ./simulator/tools/crew_node_resolver.mjs simulator/tools/crew_rig_check.mjs",
+  "formula": {
+    "pelvisY": "-0.2375 + (1.8 - height) * 0.41",
+    "pelvisZ": 0.16,
+    "feetZ": "0.5 - (1.8 - height) * 0.5",
+    "feetY": 0.02,
+    "heldBaseTime": 0.85
+  },
+  "seatInterior": {
+    "min": [
+      -0.199,
+      0.4451,
+      -0.179
+    ],
+    "max": [
+      0.199,
+      0.4749,
+      0.179
+    ],
+    "supportTop": 0.475
+  },
+  "people": [
+    {
+      "id": "lin_cen",
+      "height": 1.78,
+      "samples": [
+        {
+          "time": 0,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        },
+        {
+          "time": 0.2533542462572414,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        },
+        {
+          "time": 0.5067084925144828,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        },
+        {
+          "time": 0.7600627387717241,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        },
+        {
+          "time": 1.0134169850289656,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        },
+        {
+          "time": 1.266771231286207,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        },
+        {
+          "time": 1.5201254775434483,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        },
+        {
+          "time": 1.7734797238006896,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        },
+        {
+          "time": 2.026833970057931,
+          "clipTime": 0.85,
+          "supportGap": 0.004006562939022629,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0013051427971318972
+        }
+      ],
+      "heldToIdle": {
+        "heldTime": 0.85,
+        "resumedTime": 0.95,
+        "passed": true
+      }
+    },
+    {
+      "id": "zhou_kai",
+      "height": 1.76,
+      "samples": [
+        {
+          "time": 0,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        },
+        {
+          "time": 0.2533542462572414,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        },
+        {
+          "time": 0.5067084925144828,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        },
+        {
+          "time": 0.7600627387717241,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        },
+        {
+          "time": 1.0134169850289656,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        },
+        {
+          "time": 1.266771231286207,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        },
+        {
+          "time": 1.5201254775434483,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        },
+        {
+          "time": 1.7734797238006896,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        },
+        {
+          "time": 2.026833970057931,
+          "clipTime": 0.85,
+          "supportGap": 0.003436772659151488,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0015151973724450984
+        }
+      ],
+      "heldToIdle": {
+        "heldTime": 0.85,
+        "resumedTime": 0.95,
+        "passed": true
+      }
+    },
+    {
+      "id": "fang_qing",
+      "height": 1.65,
+      "samples": [
+        {
+          "time": 0,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        },
+        {
+          "time": 0.2533542462572414,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        },
+        {
+          "time": 0.5067084925144828,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        },
+        {
+          "time": 0.7600627387717241,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        },
+        {
+          "time": 1.0134169850289656,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        },
+        {
+          "time": 1.266771231286207,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        },
+        {
+          "time": 1.5201254775434483,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        },
+        {
+          "time": 1.7734797238006896,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        },
+        {
+          "time": 2.026833970057931,
+          "clipTime": 0.85,
+          "supportGap": 0.0068203665079870635,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0026704975366671495
+        }
+      ],
+      "heldToIdle": {
+        "heldTime": 0.85,
+        "resumedTime": 0.95,
+        "passed": true
+      }
+    },
+    {
+      "id": "ma_li",
+      "height": 1.8,
+      "samples": [
+        {
+          "time": 0,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        },
+        {
+          "time": 0.2533542462572414,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        },
+        {
+          "time": 0.5067084925144828,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        },
+        {
+          "time": 0.7600627387717241,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        },
+        {
+          "time": 1.0134169850289656,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        },
+        {
+          "time": 1.266771231286207,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        },
+        {
+          "time": 1.5201254775434483,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        },
+        {
+          "time": 1.7734797238006896,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        },
+        {
+          "time": 2.026833970057931,
+          "clipTime": 0.85,
+          "supportGap": 0.003539899637190702,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0010950882218186966
+        }
+      ],
+      "heldToIdle": {
+        "heldTime": 0.85,
+        "resumedTime": 0.95,
+        "passed": true
+      }
+    },
+    {
+      "id": "yeh_li",
+      "height": 1.66,
+      "samples": [
+        {
+          "time": 0,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        },
+        {
+          "time": 0.2533542462572414,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        },
+        {
+          "time": 0.5067084925144828,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        },
+        {
+          "time": 0.7600627387717241,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        },
+        {
+          "time": 1.0134169850289656,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        },
+        {
+          "time": 1.266771231286207,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        },
+        {
+          "time": 1.5201254775434483,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        },
+        {
+          "time": 1.7734797238006896,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        },
+        {
+          "time": 2.026833970057931,
+          "clipTime": 0.85,
+          "supportGap": 0.006244389159675401,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0025654702490107706
+        }
+      ],
+      "heldToIdle": {
+        "heldTime": 0.85,
+        "resumedTime": 0.95,
+        "passed": true
+      }
+    },
+    {
+      "id": "weng_ci",
+      "height": 1.62,
+      "samples": [
+        {
+          "time": 0,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        },
+        {
+          "time": 0.2533542462572414,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        },
+        {
+          "time": 0.5067084925144828,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        },
+        {
+          "time": 0.7600627387717241,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        },
+        {
+          "time": 1.0134169850289656,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        },
+        {
+          "time": 1.266771231286207,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        },
+        {
+          "time": 1.5201254775434483,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        },
+        {
+          "time": 1.7734797238006896,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        },
+        {
+          "time": 2.026833970057931,
+          "clipTime": 0.85,
+          "supportGap": 0.007255187673945951,
+          "insideVertices": 0,
+          "overlapTriangles": 0,
+          "floor": 0.0029855793996368396
+        }
+      ],
+      "heldToIdle": {
+        "heldTime": 0.85,
+        "resumedTime": 0.95,
+        "passed": true
+      }
+    }
+  ]
+}
