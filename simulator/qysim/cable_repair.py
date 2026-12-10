@@ -138,7 +138,9 @@ def record_survey_photo(sim, filename, photo_id=None):
         hit = sim.world.raycast(pos, delta, max_range=distance)
         if hit < distance - .10:
             hit_name = sim.world.sdf(pos + delta * (hit / distance))[2]
-            if subject != "housing" or hit_name not in ("housing lid", "unidentified housing"):
+            # The lid fasteners are part of the same housing; a ray landing on one still sees it.
+            on_housing = hit_name in ("housing lid", "unidentified housing") or hit_name.startswith("lid fastener")
+            if subject != "housing" or not on_housing:
                 continue
         if subject == "shore_end":
             ridge = sim.world.terrain.point(-.3, -.19, .04)

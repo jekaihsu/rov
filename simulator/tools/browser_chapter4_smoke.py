@@ -24,6 +24,21 @@ STATIONS = {
     'frame': ((-.45, 2.35, 12.37), (1.3, 2.16, 12.78)),
     'retreat': ((-3.2, 2, 12), (-5, 2, 12)),
 }
+# The frame photo needs the housing near the optical axis and the reference rock in the same
+# frame. NED aim points: lid centre and rock crown (qysim/cable_repair.py perimeter site).
+FRAME_SUBJECTS = ((1.3, 2.1, 12.71, .955), (1.55, 2.75, 12.92, .86))
+
+
+def framed(state, subjects):
+    """True when every (n, e, d, min cosine) aim point lies inside the camera's view cone."""
+    yaw = math.radians(state['yaw'])
+    pitch = math.radians(state['pitch'])
+    forward = (math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), -math.sin(pitch))
+    for north, east, down, cosine in subjects:
+        delta = (north - state['pos'][0], east - state['pos'][1], down - state['pos'][2])
+        if sum(f * d for f, d in zip(forward, delta)) < cosine * math.hypot(*delta):
+            return False
+    return True
 
 
 def capture(page, path):
@@ -64,7 +79,7 @@ def fly(page, chapter):
     deadline = time.monotonic() + timeout(420000) / 1000
     while time.monotonic() < deadline:
         state = page.evaluate("""() => {const s=window.__viewer.S;
-          return {beat:s.campaign.node?.id,status:s.campaign.status,t:s.t,pos:s.pos,vel:s.vel,yaw:s.euler[2],locked:s.locked,
+          return {beat:s.campaign.node?.id,status:s.campaign.status,t:s.t,pos:s.pos,vel:s.vel,yaw:s.euler[2],pitch:s.euler[1],locked:s.locked,
             light:s.rc.right_switch,report:s.repair_report};}""")
         if state['status'] == 'completed':
             break
@@ -106,7 +121,8 @@ def fly(page, chapter):
                 sticks.update(surge=.55 * forward - 1.2 * u, sway=.6 * right - 1.3 * v,
                               yaw=(error - .65 * yaw_rate) / 53, heave=.85 * (z - station[2]) + 1.3 * w)
                 if (beat in photo_beats and math.hypot(north, east) < .72
-                        and abs(z - station[2]) < .3 and abs(error) < 14):
+                        and abs(z - station[2]) < .3 and abs(error) < 14
+                        and (beat != 'frame' or framed(state, FRAME_SUBJECTS))):
                     tap = 'photo'
         if previous_heading is None or state['t'] > previous_heading[0]:
             previous_heading = (state['t'], state['yaw'])

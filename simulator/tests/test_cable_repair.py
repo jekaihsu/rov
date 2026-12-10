@@ -64,6 +64,19 @@ class RepairSiteTests(unittest.TestCase):
         sim._take_photo()
         self.assertEqual(record, sim.repair_evidence["housing"])
 
+    def test_housing_seen_past_a_lid_fastener_still_counts(self):
+        # A low, grazing view: the ray to the lid centre lands on a fastener head first.
+        sim = Simulator("cable_perimeter", 42)
+        pos = np.array([-.15, 2.45, 12.62])
+        lid = np.array([1.3, 2.1, 12.706])
+        sim.vehicle.s.pos[:] = pos
+        sim.vehicle.s.q[:] = q_from_euler(0, 0, np.arctan2(*(lid - pos)[1::-1]))
+        delta = lid - pos
+        hit = sim.world.raycast(pos, delta, max_range=np.linalg.norm(delta))
+        self.assertTrue(sim.world.sdf(pos + delta * hit / np.linalg.norm(delta))[2].startswith("lid fastener"))
+        sim._take_photo()
+        self.assertIn("from_rock_ned_m", sim.repair_evidence["housing"])
+
     def test_neutral_vehicle_drifts_across_perimeter_station(self):
         sim = Simulator("cable_perimeter", 42)
         start = sim.vehicle.s.pos.copy()
