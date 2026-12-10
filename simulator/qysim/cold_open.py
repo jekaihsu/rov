@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import math
 
+from .weather import story_weather
 from . import site_dressing as dressing
 from .scenarios import TI_OFFSHORE, Objective, Scenario, jacket
 from .world import CurrentProfile
@@ -100,4 +101,6 @@ def cold_open_jacket() -> Scenario:
                                CURRENT_DIR[2], TI_OFFSHORE),
         visibility_m=22.0, start_pos=START, start_heading_deg=START_HEADING, spool_pos=SPOOL,
         tether_length=TETHER_LENGTH, objectives=objectives, time_limit_s=1200, water_type="oceanic",
-        fish_schools=[dict(spec) for spec in FISH])
+        fish_schools=[dict(spec) for spec in FISH],
+        # Card: "Offshore wind farm · Jacket leg C / Depth 12 m · Slack water". A fair late-summer morning.
+        weather=story_weather("morning", 0.25, 2))
