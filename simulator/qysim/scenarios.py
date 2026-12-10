@@ -219,9 +219,9 @@ def jacket_inspection() -> Scenario:
         seabed_depth=sea, obstacles=obs, current=CurrentProfile(1.5, 80, 1.0, 95, 0.4, 110, TI_OFFSHORE,
                                                               tide=Tide(kind="rotary", minor_ratio=0.3)),
         visibility_m=8.0,
-        # Launch inside the 8 m visibility, facing the A-B face: both legs and the 8 m brace in frame, nose
+        # Launch inside the 8 m visibility, up-current of the A-B face: legs and the 8 m brace in frame, nose
         # down a little. Depth hold keeps the pose in the 1.5 kn surface current until the pilot flies.
-        start_pos=(10.0, 0.0, 6.0), start_heading_deg=0, start_pitch_deg=-6, start_depth_hold=True,
+        start_pos=(10.0, -3.0, 6.0), start_heading_deg=0, start_pitch_deg=-6, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=60.0,
         # Jackets work as artificial reefs: schools hold round the legs and braces (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((13.0, -1.5, 4.0), (27.5, 6.5, 12.0),
@@ -238,9 +238,9 @@ def monopile_current() -> Scenario:
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
         visibility_m=10.0,
-        # Launch off the east face: the boat landing, the transition piece flange and the pile in frame.
-        # Depth hold keeps the pose in the 1.8 kn current until the pilot flies.
-        start_pos=(11.0, 8.5, 3.0), start_heading_deg=305, start_pitch_deg=-4, start_depth_hold=True,
+        # Launch in the slack water on the pile's lee quarter (the current sets south): pile, transition piece
+        # flange and boat landing in frame. Depth hold keeps the depth and attitude until the pilot flies.
+        start_pos=(8.0, 4.0, 3.5), start_heading_deg=345, start_pitch_deg=-4, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
         # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((11.0, 4.5, 6.0), (9.5, -4.0, 15.0), (16.0, 6.0, 24.0))],
