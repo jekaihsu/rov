@@ -2,24 +2,15 @@
 // points on the real harbor obstacles must give plausible, differing thicknesses.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { colonyLayout, growthAtDepth, growthAtPoint } from '../viewer/pile_growth.js';
 
-const SIM = fileURLToPath(new URL('..', import.meta.url));
-const DUMP = [
-  'import json',
-  'from qysim import scenarios',
-  'sc = scenarios.harbor_inspection_turbid()',
-  'print(json.dumps([o.as_dict() for o in sc.obstacles if hasattr(o, "as_dict")]))',
-].join('\n');
+// The frontend CI job has no numpy, so the scene obstacles come from a fixture; test_pile_growth_fixture.py
+// regenerates the same dump from qysim and fails when the fixture drifts from the scenario.
+const FIXTURE = new URL('./fixtures/harbor_turbid_cylinders.json', import.meta.url);
 
 function harborObstacles() {
-  const python = process.env.PYTHON || 'python3';
-  const result = spawnSync(python, ['-c', DUMP], { cwd: SIM, encoding: 'utf8', timeout: 60000 });
-  assert.equal(result.status, 0, result.stderr || result.error?.message);
-  return JSON.parse(result.stdout.trim().split('\n').pop());
+  return JSON.parse(readFileSync(FIXTURE, 'utf8'));
 }
 
 function measurePoints(contractId) {
