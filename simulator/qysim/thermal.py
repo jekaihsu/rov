@@ -30,6 +30,7 @@ THERMAL_PARAMETERS = {
     "housing_tau_s": {"value": 300.0, "source": "工程假設"},
     "housing_warn_c": {"value": 55.0, "source": "工程假設；非 X1 規格"},
     "derate_band_c": {"value": 20.0, "source": "暫定工程假設：超過告警溫度後線性降載至零"},
+    "trip_reset_c": {"value": 0.0, "source": "暫定工程假設：降載至零即保護停機，最熱元件冷卻回告警溫度以下才復歸"},
     "air_c": {"value": 30.0, "source": "工程假設：甲板氣溫"},
 }
 RUNNING_THRESHOLD = 0.05      # fraction of full thrust that counts as running a motor
@@ -50,6 +51,7 @@ class ThermalModel:
         self.dry_run_s = 0.0
         self.injected_c = 0.0
         self.in_water = True
+        self.tripped = False      # latched thermal shutdown; see thrust_scale
 
     def step(self, sim, dt: float) -> None:
         self.in_water = not getattr(sim, "on_deck", False)
@@ -69,6 +71,11 @@ class ThermalModel:
         self.mos_c += (mos_target - self.mos_c) * (-math.expm1(-dt / self.p["mos_tau_s"]))
         housing_target = ambient + self.p["housing_offset_c"] * hotel_load + self.p["housing_rise_c"] * mean_load
         self.housing_c += (housing_target - self.housing_c) * (-math.expm1(-dt / self.p["housing_tau_s"]))
+        excess = self._excess_c()
+        if excess >= self.p["derate_band_c"]:
+            self.tripped = True
+        elif excess <= self.p["trip_reset_c"]:
+            self.tripped = False
         running = bool(np.any(load > RUNNING_THRESHOLD))
         if self.in_water:
             self.dry_run_s = 0.0
@@ -83,11 +90,21 @@ class ThermalModel:
     def mos_reading_c(self) -> float:
         return self.mos_c + self.injected_c
 
+    def _excess_c(self) -> float:
+        """Degrees by which the hottest component exceeds its own warning temperature (0 when none does)."""
+        return max(0.0, self.motor_max_c - self.p["motor_warn_c"],
+                   self.mos_reading_c - self.p["mos_warn_c"], self.housing_c - self.p["housing_warn_c"])
+
     @property
     def thrust_scale(self) -> float:
-        excess = max(0.0, self.motor_max_c - self.p["motor_warn_c"],
-                     self.mos_reading_c - self.p["mos_warn_c"], self.housing_c - self.p["housing_warn_c"])
-        return max(0.0, 1.0 - excess / self.p["derate_band_c"])
+        """Uniform thrust factor: linear derate over the band above warning, then a latched trip.
+
+        The trip holds zero thrust until the hottest component is back at its warning temperature,
+        so a vehicle that overheated cannot pulse between full stop and partial thrust.
+        """
+        if self.tripped:
+            return 0.0
+        return max(0.0, 1.0 - self._excess_c() / self.p["derate_band_c"])
 
     def warnings(self) -> list:
         found = []
@@ -107,6 +124,7 @@ class ThermalModel:
             "in_water": self.in_water,
             "dry_run_s": round(self.dry_run_s, 1),
             "derated": self.thrust_scale < 1.0,
+            "tripped": self.tripped,
             "scale": round(self.thrust_scale, 3),
             "warnings": self.warnings(),
         }

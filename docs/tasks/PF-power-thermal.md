@@ -4,6 +4,10 @@
 等比例縮小帶正負號的推力指令。熱限制採用前一步的馬達、驅動器與艙溫。降載或保護停機後，
 實際推力仍按既有馬達時間常數衰減。
 
+審查修正（2026-12）：岸電暫定值改為以公開 350 m 纜長下仍能送出全部預算為原則（400 V、岸端 17 A）；
+電池機型不再另加推力降載或電池總電流上限（推進器曲線才是電壓影響推力的地方）；熱保護降至零時鎖定停機，
+冷卻回告警溫度以下才復歸；面板維持「功率 x / y W」讀數，`available_w` 改報目前纜長下實際可用的功率。
+
 - [模型參數與待量測項目](../reference/x1-measurement-checklist.md#pf-供電附件與熱保護量測)
 - [狀態欄位與單位](../../simulator/PROTOCOL.md#optional-power-tether-power-budget--battery)
 - 系統面板 1600 × 900 截圖：[修改前](evidence/PF/before.jpg)、[修改後](evidence/PF/after.jpg)

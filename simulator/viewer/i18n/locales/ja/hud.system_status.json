@@ -32,5 +32,7 @@
   "volts": "V",
   "undervoltage": "低電圧遮断",
   "lowVoltage": "低電圧出力制限",
-  "hotLimit": "過熱出力制限"
+  "hotLimit": "過熱出力制限",
+  "hotTrip": "過熱保護停止",
+  "amps": "A"
 }

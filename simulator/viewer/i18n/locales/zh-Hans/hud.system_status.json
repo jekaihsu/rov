@@ -32,5 +32,7 @@
   "volts": "V",
   "undervoltage": "低电压保护",
   "lowVoltage": "低压降载",
-  "hotLimit": "过热降载"
+  "hotLimit": "过热降载",
+  "hotTrip": "过热保护停机",
+  "amps": "A"
 }
