@@ -101,6 +101,33 @@ class SupplyTests(unittest.TestCase):
         second = PowerSystem("x1").apply(sim, commands, RCState(right_switch=1))
         np.testing.assert_array_equal(first, second)
 
+    def test_limits_keep_direction_with_sensor_feedback_holds(self):
+        # PE hold controllers act on sensor estimates; the supply must still only scale their output.
+        sim = Simulator()
+        sim.rc_physical.rc_lock = 0
+        sim.rc_physical.keep_depth = 1
+        sim.rc_physical.assist = 2
+        sim.rc_physical.right_ud = 2000
+        sim.rc_physical.right_wave = 1900
+        sim.rc_physical.left_lr = 1800
+        sim.battery = 55     # instructor supply sag: low-voltage derate and a smaller budget
+        original = sim.power.apply
+        pairs = []
+
+        def recorded(owner, thr, rc):
+            out = original(owner, thr, rc)
+            pairs.append((np.array(thr, float), np.array(out, float), owner.power.scale))
+            return out
+
+        sim.power.apply = recorded
+        for _ in range(300):
+            sim.step()
+        limited = [pair for pair in pairs if pair[2] < 1.0]
+        self.assertTrue(limited)
+        for command, delivered, scale in pairs:
+            self.assertGreaterEqual(scale, 0.0)
+            np.testing.assert_allclose(delivered, command * scale, atol=1e-12)
+
     def test_accessory_demand(self):
         sim = Simulator(model_id="bluerov2_heavy")
         sim.step()
