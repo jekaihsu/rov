@@ -18,12 +18,17 @@ const STRINGS = localize('hud.system_status', {
   powerLimited: '功率受限',
   tripped: '電源跳脫',
   cutoff: '電池耗盡，馬達與燈光已切斷',
+  undervoltage: '低電壓保護',
+  lowVoltage: '低壓降載',
+  hotLimit: '過熱降載',
+  hotTrip: '過熱保護停機',
   temperature: '溫度',
   warnings: {dry_run: '馬達離水運轉過久', motor_hot: '馬達過熱', electronics_hot: '電子艙過熱'},
   leak: '漏水警報',
   seconds: 's',
   watts: 'W',
   volts: 'V',
+  amps: 'A',
 });
 // The pills stack under the lock state and mode chips in the top-right status column (.hud.tl), so a taller lock
 // line (locked + unlock hint) pushes them down instead of printing over them. Without that column they float.
@@ -109,6 +114,16 @@ function failsafeText(link) {
 function powerText(power) {
   if (!power) return ['', ''];
   if (power.tripped) return [STRINGS.tripped, 'danger'];
+  if (Number.isFinite(power.bus_v) && Number.isFinite(power.current_a)) {
+    // Same "power demand / available W" reading as before, followed by the loaded bus.
+    const bus = `${power.bus_v.toFixed(1)} ${STRINGS.volts} · ${power.current_a.toFixed(1)} ${STRINGS.amps}`;
+    const cutoff = power.type === 'battery' ? STRINGS.cutoff : STRINGS.undervoltage;
+    if (power.cutoff) return [`${bus} · ${cutoff}`, 'danger'];
+    const watts = power.type === 'tether'
+      ? `${STRINGS.power} ${power.demand_w} / ${power.available_w} ${STRINGS.watts} · ` : '';
+    const reason = power.voltage_limited ? STRINGS.lowVoltage : STRINGS.powerLimited;
+    return power.limited ? [`${watts}${bus} · ${reason}`, 'warn'] : [watts + bus, ''];
+  }
   if (power.cutoff) return [STRINGS.cutoff, 'danger'];
   if (power.type === 'tether') {
     const text = `${STRINGS.power} ${power.demand_w} / ${power.available_w} ${STRINGS.watts}`;
@@ -120,6 +135,8 @@ function powerText(power) {
 function temperatureText(thermal) {
   if (!thermal) return [['', ''], ['', '']];
   const warnings = (thermal.warnings || []).map(code => STRINGS.warnings[code]).filter(Boolean);
+  if (thermal.tripped) warnings.push(STRINGS.hotTrip);
+  else if (thermal.derated) warnings.push(STRINGS.hotLimit);
   const reading = `${STRINGS.temperature} ${Math.round(thermal.motor_c)} / ${Math.round(thermal.mos_c)} °C`;
   return [[reading, warnings.length ? 'warn' : ''], [warnings.join(' · '), 'warn']];
 }

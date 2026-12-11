@@ -1,18 +1,22 @@
-"""Vehicle power: a tether power budget for surface-powered vehicles, battery cutoff for the rest.
+"""Vehicle power: supply resistance, protected thruster allocation and vehicle electrical loads.
 
-Tether-powered vehicles (X1) have no battery. Thrusters, lights and the electronics ("hotel")
-share an available-power budget; when the demand exceeds it, all thruster commands are scaled
-down together so they cannot all reach their individual maxima at once. A power trip (ground
-fault / insulation monitor, instructor injection) removes all power until it is reset.
+Tether-powered vehicles (X1) have no battery. A topside source with a current limit feeds the vehicle
+through the paid-out conductor loop (V = E - IR). Accessories (camera, recording, gimbal, sensors,
+remaining electronics, lamps) are served first; thrusters share what is left. Every limit (shared
+budget, topside current, per-thruster branch current, converter low-voltage derate) scales all thruster
+commands by one non-negative factor, so the commanded thrust direction is preserved. A power trip
+(ground fault / insulation monitor, instructor injection) removes all power until it is reset.
 
-Battery vehicles keep the simulator's existing state-of-charge drain and add a hard cutoff of
-motors and lights at empty, re-enabled above a small hysteresis.
+Battery vehicles keep a state of charge, now integrated from the total supply current, with a loaded
+low-voltage cutoff and restart hysteresis.
 
-All numbers are provisional engineering assumptions, labelled with their source. X1 supply
-voltage and power, light wattage and thruster current are unpublished (see
-``research_notes/感測器_揚沙_通訊/comms_and_power.md``, Part C item 3).
+All numbers are provisional engineering assumptions, labelled with their source. X1 supply voltage,
+power, conductor resistance and protection thresholds are unpublished; see
+``docs/reference/x1-measurement-checklist.md`` (PF section).
 """
 from __future__ import annotations
+
+import math
 
 import numpy as np
 
@@ -20,7 +24,7 @@ ASSUMED_THRUST_PER_WATT = 0.115    # N/W at full thrust for small electric thrus
 LIGHT_LEVELS = (0.0, 0.55, 1.0)    # right_switch 0/1/2, same fractions as the viewer's lamps
 BATTERY_RESTART_PERCENT = 2.0      # cutoff hysteresis (assumption)
 
-_ASSUMPTION = "工程假設；非實測"
+_ASSUMPTION = "暫定工程假設；非實測"
 POWER_PROFILES = {
     "x1": {
         "type": {"value": "tether", "source": "real-rov-research.md: X1 由纜線供電、無電池"},
@@ -51,6 +55,66 @@ POWER_PROFILES = {
 }
 
 
+def loaded_voltage(source, resistance, watts):
+    """High-voltage operating point of P = V (E - V) / R, or zero on collapse."""
+    discriminant = source * source - 4.0 * resistance * watts
+    return (source + math.sqrt(discriminant)) / 2.0 if discriminant >= 0 else 0.0
+
+
+# Current limits refer to the vehicle input bus, including equivalent branch currents
+# upstream of the onboard converters. Cable resistance is for BOTH conductors per paid-out metre.
+#
+# Tether sizing rule (provisional, X1 data pending): the published X1 operating range is a 350 m
+# tether with full performance. The source voltage and topside current limit are therefore the
+# smallest round values that still deliver ``available_w`` through 350 m of the assumed conductor
+# while the vehicle bus stays above the converter derate threshold. A 300 V source cannot: its
+# maximum transfer through 6.3 ohm is 3.6 kW, and the vehicle would lose most thrust at full
+# tether, which the published 4 kn current-holding claim contradicts.
+#
+# Battery vehicles have no command derate band and no separate pack current limit. The published
+# propeller map is the place where bus voltage changes thrust, and it stays on its nominal sheet
+# (``bus_v`` is left None, see PowerSystem.__init__); a command derate here would invent a second,
+# unpublished voltage effect. Only the loaded low-voltage cutoff remains.
+for model, profile in POWER_PROFILES.items():
+    battery = profile["type"]["value"] == "battery"
+    full_w = profile["thruster_full_w"]["value"]
+    if battery:
+        estimates = {
+            "cutoff_v": 12.0,
+            "derate_v": 12.0,
+            "restart_margin_v": 0.1,
+            # Never binds above cutoff; the published map limits thrust at low voltage.
+            "branch_limit_a": full_w / 12.0,
+            "total_limit_a": None,
+            "camera_w": 6.0,
+            "sensors_w": 5.0,
+            "internal_ohm": 0.010,
+        }
+    else:
+        estimates = {
+            "cutoff_v": 200.0,
+            "derate_v": 240.0,
+            "restart_margin_v": 10.0,
+            # A full single thruster is deliverable down to the start of the derate band.
+            "branch_limit_a": math.ceil(10.0 * full_w / 240.0) / 10.0,
+            "total_limit_a": 17.0 if model == "x1" else 11.0,
+            "camera_w": 12.0,
+            "sensors_w": 10.0,
+            "source_v": 400.0,
+            "loop_ohm_m": 0.018,
+        }
+    estimates.update(record_w=2.0, gimbal_w=2.0)
+    for key, value in estimates.items():
+        profile[key] = {"value": value, "source": _ASSUMPTION + "；見 x1-measurement-checklist.md PF"}
+    if battery:
+        # Match 0.004 percent/s at the legacy full-charge, lamps-off idle operating point
+        # (pinned by test_power). See the PF checklist for the endurance question this leaves open.
+        idle = profile["hotel_w"]["value"]
+        idle_bus = loaded_voltage(profile["voltage_full"]["value"], estimates["internal_ohm"], idle)
+        capacity = (idle / idle_bus) * 100 / (0.004 * 3600)
+        profile["capacity_ah"] = {"value": capacity, "source": _ASSUMPTION + "：以舊版怠速耗電率校準"}
+
+
 def profile_values(model_id: str) -> dict:
     profile = POWER_PROFILES.get(model_id, POWER_PROFILES["bluerov2_heavy"])
     return {key: item["value"] for key, item in profile.items()}
@@ -71,6 +135,14 @@ class PowerSystem:
         # Loaded bus for the propeller map. None until a supply model sets it.
         # voltage() stays the open-circuit estimate and is not a second thrust input.
         self.bus_v = None
+        # Loaded vehicle input voltage of this supply model, reported as state.power.bus_v.
+        # Not written to bus_v: feeding it to the published map changes Model O thrust and
+        # needs its own review and P0 bench references.
+        self.loaded_v = None
+        self.current_a = 0.0
+        self.aux_w = {}
+        self.voltage_limited = False
+        self.budget_w = None    # deliverable watts from the last apply(); None until powered
 
     @property
     def tether(self) -> bool:
@@ -89,39 +161,100 @@ class PowerSystem:
         supply = max(0.0, min(1.0, sim.battery / 100.0))
         return self.values["available_w"] * supply
 
-    def _battery_cutoff(self, sim) -> None:
-        if self.tether:
-            self.cutoff = False
-        elif sim.battery <= 0.0:
-            self.cutoff = True
-        elif sim.battery > BATTERY_RESTART_PERCENT:
-            self.cutoff = False
-
     def apply(self, sim, thr: np.ndarray, rc) -> np.ndarray:
-        """Return the thruster commands the power system can deliver this step."""
-        self._battery_cutoff(sim)
-        powered = not self.tripped and not self.cutoff
-        self.lights_on = powered
-        level = LIGHT_LEVELS[max(0, min(2, int(rc.right_switch)))] if powered else 0.0
-        self.lights_w = self.values["light_w"] * self.values["lights"] * level
-        hotel = self.values["hotel_w"] if not self.tripped else 0.0
-        if not powered:
-            thr = np.zeros_like(thr)
-        fraction = np.abs(np.asarray(thr, float))
-        self.thruster_w = float(self.values["thruster_full_w"] * np.sum(fraction ** 1.5))
-        self.limited = False
-        self.scale = 1.0
+        """Reserve accessories first, then preserve signed thrust ratios under all limits."""
+        p = self.values
         available = self.available_w(sim)
-        if available is not None and powered:
-            budget = max(0.0, available - self.lights_w - hotel)
-            if self.thruster_w > budget:
-                # Power ~ thrust^1.5, so a uniform thrust scale k changes power by k^1.5.
-                self.scale = (budget / self.thruster_w) ** (2.0 / 3.0) if self.thruster_w > 0 else 0.0
-                thr = thr * self.scale
-                self.thruster_w = budget
-                self.limited = True
-        self.demand_w = self.thruster_w + self.lights_w + hotel
-        return thr
+        if self.tether:
+            source = p["source_v"] * available / p["available_w"]
+            resistance = p["loop_ohm_m"] * getattr(getattr(sim, "tether", None), "length", 0.0)
+        else:
+            source = self.voltage(sim)
+            resistance = p["internal_ohm"]
+
+        recording = getattr(getattr(sim, "camera", None), "recording_since", None) is not None
+        self.aux_w = {
+            "camera": p["camera_w"] + recording * p["record_w"],
+            "gimbal": p["gimbal_w"],
+            "sensors": p["sensors_w"],
+            "electronics": p["hotel_w"] - p["camera_w"] - p["gimbal_w"] - p["sensors_w"],
+        }
+        self.lights_w = p["light_w"] * p["lights"] * LIGHT_LEVELS[max(0, min(2, int(rc.right_switch)))]
+        auxiliary = self.lights_w + sum(self.aux_w.values())
+        idle_v = loaded_voltage(source, resistance, auxiliary)
+        if idle_v <= p["cutoff_v"]:
+            self.cutoff = True
+        elif (idle_v >= p["cutoff_v"] + p["restart_margin_v"]
+              and (self.tether or sim.battery > BATTERY_RESTART_PERCENT)):
+            self.cutoff = False
+        self.lights_on = not (self.cutoff or self.tripped)
+        self.voltage_limited = False
+        self.budget_w = None
+        self.scale = 1.0
+        self.limited = False
+        if not self.lights_on:
+            self.loaded_v = 0.0 if self.tripped else source
+            self.aux_w = dict.fromkeys(self.aux_w, 0.0)
+            self.current_a = 0.0
+            self.thruster_w = 0.0
+            self.demand_w = 0.0
+            self.lights_w = 0.0
+            return np.zeros_like(thr)
+
+        magnitude = np.abs(thr)
+        peak = float(magnitude.max())
+        full_w = p["thruster_full_w"]
+        requested = full_w * float(np.sum(magnitude ** 1.5))
+        budget = self._budget(source, resistance, available)
+        self.thruster_w = min(requested, max(0.0, budget - auxiliary))
+
+        if requested:
+            # All branch powers scale together. Find the largest feasible motor power
+            # below the shared budget. Lower power raises bus voltage monotonically.
+            def feasible(watts):
+                voltage = loaded_voltage(source, resistance, auxiliary + watts)
+                fraction = peak * (watts / requested) ** (2.0 / 3.0)
+                branch_ok = full_w * fraction ** 1.5 <= voltage * p["branch_limit_a"]
+                return fraction <= self._voltage_cap(voltage), branch_ok
+
+            voltage_ok, current_ok = feasible(self.thruster_w)
+            if not (voltage_ok and current_ok):
+                low, high = 0.0, self.thruster_w
+                for _ in range(36):
+                    mid = (low + high) / 2
+                    if all(feasible(mid)):
+                        low = mid
+                    else:
+                        high = mid
+                self.voltage_limited = not feasible(high)[0]
+                self.thruster_w = low
+            self.scale = (self.thruster_w / requested) ** (2.0 / 3.0)
+        self.limited = self.scale < 1.0
+        self.demand_w = auxiliary + self.thruster_w
+        self.loaded_v = loaded_voltage(source, resistance, self.demand_w)
+        self.current_a = self.demand_w / self.loaded_v
+        return thr * self.scale
+
+    def _budget(self, source: float, resistance: float, available: float | None) -> float:
+        """Watts deliverable at the vehicle bus: topside current limit and conductor drop, capped by ``available``."""
+        limit_a = self.values["total_limit_a"]
+        if resistance > 0:
+            # Stay on the stable branch of the source load line.
+            stable = source / (2.0 * resistance)
+            limit_a = stable if limit_a is None else min(limit_a, stable)
+        budget = math.inf if limit_a is None else limit_a * (source - limit_a * resistance)
+        if available is not None:
+            budget = min(budget, available)
+        self.budget_w = budget
+        return budget
+
+    def _voltage_cap(self, voltage: float) -> float:
+        """Largest thruster fraction allowed at this bus voltage; a step at cutoff without a derate band."""
+        cutoff = self.values["cutoff_v"]
+        band = self.values["derate_v"] - cutoff
+        if band <= 0:
+            return 1.0 if voltage > cutoff else 0.0
+        return min(1.0, max(0.0, (voltage - cutoff) / band))
 
     def voltage(self, sim) -> float | None:
         """Open-circuit pack estimate. Not the propeller-map input.
@@ -137,6 +270,9 @@ class PowerSystem:
 
     def state(self, sim) -> dict:
         available = self.available_w(sim)
+        if available is not None and self.budget_w is not None:
+            # What the vehicle can draw now, after conductor drop and the topside current limit.
+            available = min(available, self.budget_w)
         voltage = self.voltage(sim)
         return {
             "type": self.type,
@@ -150,5 +286,9 @@ class PowerSystem:
             "cutoff": self.cutoff,
             "lights_on": self.lights_on,
             "voltage_v": None if voltage is None else round(voltage, 2),
+            "bus_v": None if self.loaded_v is None else round(self.loaded_v, 3),
+            "current_a": round(self.current_a, 3),
+            "aux_w": self.aux_w.copy(),
+            "voltage_limited": self.voltage_limited,
             "soc": None if self.tether else round(sim.battery, 1),
         }
