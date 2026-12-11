@@ -25,7 +25,7 @@ CARD_FACTS = '''() => {
     chapter: window.__brandCard.last,
     title: card.querySelector('.brand-card-title').textContent,
     number: card.querySelector('.brand-card-number').textContent,
-    symbols: card.querySelectorAll('svg[data-symbol="pool"]').length,
+    symbols: card.querySelectorAll('svg[data-symbol="harbor"]').length,
     inGame: document.documentElement.classList.contains('in-game'),
     covers: card.getBoundingClientRect().width === innerWidth
       && card.getBoundingClientRect().height === innerHeight,
@@ -75,7 +75,8 @@ def check_menu(page, base):
 
 
 def start_prologue(page, base):
-    # A node-format save still opens with the chapter card. New games have the directed pool shot.
+    # A node-format save still opens with the chapter card. New games have the directed harbour shot.
+    # The prologue dives in the harbour shallows (R1b), so its card draws the harbour symbol.
     page.add_init_script('''localStorage.setItem("rov.campaign.v1", JSON.stringify({
       completed: [], checkpoint: {chapter:"prologue", index:0}
     }))''')
