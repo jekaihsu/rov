@@ -48,11 +48,13 @@ class SeabedTerrain:
                 "size": [41, 41], "depths": self.depths.round(4).tolist()}
 
 
-def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None):
+def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None, patches=None):
     """Generate once on the server; no cross-language PRNG agreement is needed.
 
     ``placed``: optional scenario-placed fish schools, a list of ``{"home": (n, e, d), "count": int}``. A site
-    that sets them (a jacket that works as an artificial reef) gets those schools instead of the random ones."""
+    that sets them (a jacket that works as an artificial reef) gets those schools instead of the random ones.
+    ``patches``: optional dense patches added after the site-wide layout (see ``add_patches``); None leaves the
+    habitat exactly as before."""
     from .world import Cylinder
     rng = np.random.default_rng(np.random.SeedSequence([seed, 8271]))
     entities = []
@@ -121,6 +123,8 @@ def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None):
                 # Capsule proxy kept entirely inside the visible procedural mound/colony envelope.
                 world.obstacles.append(Cylinder(eid, tuple(pos - [0, 0, r]),
                                                 tuple(pos - [0, 0, max(r, scale-r)]), r, "habitat"))
+    if patches:
+        add_patches(world, entities, patches, exclusion, np.random.default_rng(np.random.SeedSequence([seed, 8272])))
     if placed:
         return entities, placed_schools(placed, rng)
     for k in range(4):
@@ -134,6 +138,46 @@ def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None):
                         "vel": np.array([.3, 0, 0]), "count": 24 + int(rng.integers(0, 16)),
                         "phase": float(rng.uniform(0, 2*math.pi)), "variant": k % 3})
     return entities, schools
+
+
+# Size range (scale) per kind, as in the site-wide layout.
+PATCH_SCALE = {"coral": (.35, 1.0), "rock": (.65, 1.6), "seastar": (.10, .23), "seagrass": (.5, 1.5), "kelp": (.5, 1.5)}
+
+
+def add_patches(world, entities, patches, exclusion, rng) -> None:
+    """Dense patches: a reef bommie field or a seagrass bed a scenario places where the launch looks.
+
+    ``patches``: ``[{"centre": (n, e), "radius": r, "counts": {"coral": 24, ...}}]``. Entities follow the same
+    rules as the site-wide layout (terrain-rooted, 4 m from keep-clear points, 2 m from obstacles) and rocks and
+    corals get the same capsule colliders. Their ids continue the site-wide numbering."""
+    from .world import Cylinder
+    for patch in patches:
+        centre = np.asarray(patch["centre"], float)
+        radius = float(patch["radius"])
+        for kind, count in patch["counts"].items():
+            for _ in range(int(count)):
+                for attempt in range(40):
+                    angle = rng.uniform(0, 2 * math.pi)
+                    xy = centre + radius * math.sqrt(rng.uniform(0, 1)) * np.array([math.cos(angle), math.sin(angle)])
+                    if any(np.linalg.norm(xy - p[:2]) < 4.0 for p in exclusion):
+                        continue
+                    z = float(world.terrain.sample_many(np.array([[*xy, 0]]))[0][0])
+                    pos = np.array([*xy, z])
+                    # Colonies may crowd each other in a patch, but not interpenetrate.
+                    if any(o.sdf(pos - [0, 0, .5])[0] < (.25 if o.kind == "habitat" else 2.0) for o in world.obstacles):
+                        continue
+                    break
+                else:
+                    continue
+                low, high = PATCH_SCALE[kind]
+                scale = float(rng.uniform(low, high))
+                eid = f"{kind}-{len(entities)}"
+                entities.append({"id": eid, "kind": kind, "pos": pos.round(4).tolist(), "scale": round(scale, 4),
+                                 "yaw": float(rng.uniform(0, 360)), "variant": int(rng.integers(0, 3))})
+                if kind in ("rock", "coral"):
+                    r = scale * (.6 if kind == "rock" else .45)
+                    world.obstacles.append(Cylinder(eid, tuple(pos - [0, 0, r]),
+                                                    tuple(pos - [0, 0, max(r, scale - r)]), r, "habitat"))
 
 
 def placed_schools(specs, rng) -> list:

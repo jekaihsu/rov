@@ -1,11 +1,12 @@
 """Offline 100 Hz trials using production hull, allocator, controller, cable and contact solvers."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import perf_counter_ns, thread_time_ns
 
 import numpy as np
 
 from qysim.controller import FlightController
 from qysim.engine import Simulator
+from qysim import scenarios
 from qysim.physics import KNOT, Vehicle
 from qysim.sensors import SensorConfig
 from qysim.tether import Tether
@@ -266,15 +267,57 @@ def stability():
                  residual_fraction=last / energy0, distance_m=state.pos[0])
 
 
-def open_water():
-    sim = Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False))
+# The bench flies the same manoeuvre against the reviewed references, not the current scenery. open_water's
+# layout is pinned as it was when the references were taken (PB, #150): no obstacles, one school of 12 at
+# each checkpoint, launch at (0, 0, 2) heading north on 30 m of tether. Scene dressing added to the live
+# scenario later (a mooring, more fish) changes the cable's contact and the random draws, and the coupled
+# case is chaotic in layout, so it would move the references without any physics change
+# (docs/physics/bench.md, pinned scene). live_open_water() flies the scenario as shipped.
+PINNED_OPEN_WATER = {
+    "obstacles": (),
+    "fish_schools": ((9, 0, 4), (17, 5, 5), (10, 11, 5), (1, 6, 4)),
+    "school_count": 12,
+    "start_pos": (0, 0, 2),
+    "start_heading_deg": 0,
+    "tether_length": 30.0,
+}
+
+
+def pinned_open_water_scenario():
+    """Build the live open_water scenario with the bench's pinned layout."""
+    live = scenarios.open_water()
+    pin = PINNED_OPEN_WATER
+    schools = [{"home": home, "count": pin["school_count"]} for home in pin["fish_schools"]]
+    return replace(live, obstacles=list(pin["obstacles"]), fish_schools=schools, start_pos=pin["start_pos"],
+                   start_heading_deg=pin["start_heading_deg"], tether_length=pin["tether_length"])
+
+
+def _simulator(pinned):
+    if not pinned:
+        return Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False))
+    # Simulator loads scenarios by key, so the pinned factory stands in for open_water while it is built.
+    live = scenarios.LIBRARY["open_water"]
+    scenarios.LIBRARY["open_water"] = pinned_open_water_scenario
+    try:
+        return Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False))
+    finally:
+        scenarios.LIBRARY["open_water"] = live
+
+
+def open_water(pinned=True):
+    sim = _simulator(pinned)
     sim.apply_viewer_rc({"rc_lock": 0, "keep_depth": 1, "assist": 2})
     return sim
 
 
-def coupled_stability():
-    sim = open_water()
-    rows = np.empty((60000, 5))
+def live_open_water():
+    """open_water as shipped, scene dressing included. Not banded; see coupled_run()."""
+    return open_water(pinned=False)
+
+
+def coupled_run(sim, steps=60000):
+    """Fly the coupled thrust-and-hold cycle; raise on a non-finite or invalid state."""
+    rows = np.empty((steps, 5))
     with np.errstate(over="raise", invalid="raise", divide="raise"):
         for i, row in enumerate(rows):
             # Four seconds of thrust alternating with six seconds holding in current.
@@ -290,6 +333,11 @@ def coupled_stability():
             if cable.broken or abs(np.linalg.norm(s.q) - 1) > 1e-8:
                 raise ValueError(f"invalid coupled state at step {i}")
             row[:] = ((i + 1) * DT, kinetic(sim.vehicle), s.pos[2], np.linalg.norm(s.pos[:2]), cable.tension_rov)
+    return rows
+
+
+def coupled_stability():
+    rows = coupled_run(open_water())
     # Hull energy and gland tension are compared through window statistics, not point by point:
     # after about 8 s the tether-and-hold loop amplifies floating-point order differences between
     # BLAS kernels into tension spikes at different ticks (docs/physics/bench.md, cross-CPU table).

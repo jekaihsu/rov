@@ -93,6 +93,20 @@ node --test simulator/tests/*.mjs
 
 **10% 阻力敏感度仍抓得到**：記憶體中 `cd_normal` × 1.1 後，coupled_stability 失敗（peak_time_s 74.92 超出〔7.353, 8.127〕；excursion_m 曲線超出容差），cable_10m_0.5ms 也失敗（mean_N 1.825 N 超出〔1.629, 1.801〕；gland_N 曲線超出容差）。和 PA 換版時相比，coupled_stability 改由峰值時刻與偏移曲線抓到，peak_N 本身只變 −1.5%（3.853 N）；這更突顯上一節「以參數敏感度推導帶寬」的後續。
 
+## 固定場景（2026-12-10，T1 #134）
+
+基準工具比的是「同一組操作相對審查過的版本」，不是場景佈置。`cases.open_water()` 因此不直接用目前的 `open_water` 場景，而是由 `pinned_open_water_scenario()` 取目前場景後換上固定佈局（`PINNED_OPEN_WATER`）：沒有障礙物、四個檢查點各一群 12 條魚、投放於 (0, 0, 2) 朝北、纜長 30 m，也就是 PB 取參考值時的佈局。水流、水質等其他欄位仍跟著場景，所以那些屬於物理的改動照樣會被抓到。coupled_stability 與 timing 都用這個固定場景，PB 的 `bands.json` 與參考曲線逐位元不變，不需要重新產生。
+
+為什麼要固定：T1 在開放水域加了一組錨碇浮標（沉塊、錨鏈、立纜、浮標）和一群魚。這些障礙物會和纜線接觸，魚群也會改變亂數抽取順序，而 coupled_stability 的纜線＋定點迴路對佈局是混沌的。這是這個工況已知的性質，不是物理退步：
+
+- 錨碇放在 (5.8, 2.5)、加上魚群時，各 BLAS 核心（1 執行緒）的 max_excursion_m：預設／SkylakeX／Prescott／Nehalem 0.273 m，Haswell 0.419 m，Sandybridge 0.540 m；peak_J 0.121–0.178 J。單一機器重新產生的帶寬因此通不過 `cross_kernel.py compare`。
+- 只加魚群時 Sandybridge 與 Haswell 都是 0.402 m（差 6e-8 m）；只加錨碇時 Sandybridge 0.714 m、Haswell 0.547 m；兩者都不加（固定佈局）時 Sandybridge 0.6045 m、Haswell 0.6047 m。大的跨核心分歧只在有錨碇時出現。
+- 錨碇位置在附近移動時，max_excursion_m 在 0.29–0.63 m 間無規則跳動。帶寬若跟著場景改，就等於挑一個會過的位置，所以不採用。
+
+實際出貨的開放水域（含錨碇）另有不設帶寬的測試 `test_live_open_water_coupled_stays_finite`：完整跑 60000 步的同一組推進與定點循環，檢查所有狀態有限、纜線未斷、姿態四元數維持單位長度。`test_bench_open_water_layout_is_pinned` 確認基準工具拿到的是固定佈局。
+
+後續：讓 coupled_stability 本身對佈局不敏感（例如以多個佈局或多個種子的統計量比較），列為 P0 的後續工作。
+
 ## 張力統計改版（2026-12-11）
 
 基底：main `24ced038`（PC #152 已合併）。只改 coupled_stability 的張力摘要指標，物理不變；`regenerate.py` 重跑全部工況後，所有 `curves/*.csv` 與其他工況的帶寬逐位元不變，coupled_stability 既有的動能、偏移、均值與 RMS 帶也不變（數值與 PB 換版相同）。Intel Xeon 2.10 GHz、Python 3.13、NumPy 2.5.3、Numba 0.68.1、OpenBLAS 0.3.34。
