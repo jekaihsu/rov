@@ -264,6 +264,19 @@ log [{t, kind, text, stamp?}]   (last 8 lines, Traditional Chinese; optional `st
      `%Y/%m/%d %H:%M:%S`, same form as photo `create_time` — assumed App dive-log layout)
 ```
 
+Each hull contact onset can add optional fields to an entry in `events`. `material` is steel,
+concrete, net, sand, mud or biofouling. `impulse_ns` is the applied normal impulse in N·s and
+`speed` is the incoming surface-normal contact-point speed in m/s (the fastest point when one
+obstacle is touched at several points; `impulse_ns` is then their sum). Sustained scraping on the
+same obstacle counts once, and so does a slow re-touch (< 0.3 m/s) within 0.3 s of the last touch.
+Optional `state.score.collisions` counts all impact onsets for this vehicle in the current world,
+including those older than the 12 displayed events. The host omits it before
+the first contact. A hard impact requires speed > 0.3 m/s and impulse ≥ 1 N·s. A severe impact
+requires speed > 0.8 m/s and impulse ≥ 3 N·s and sets `possible_damage` to true. These thresholds
+and wet contact coefficients are provisional training assumptions pending vehicle impact measurements.
+While the net is loaded, optional `state.net_contact` gives the undeformed `point` and local
+displacement `offset` (both NED metres). The panel relaxes when this field disappears.
+
 ### Optional `power`: tether power budget / battery
 
 `state.power` (and each fleet entry) is an optional addition; existing fields keep their meaning.
@@ -531,12 +544,13 @@ provisional and labelled with their sources in `qysim/sensors.py`; none is an X1
 ```text
 ideal bool              true when imperfections are off (values are then truth)
 heading deg 0-360       estimated heading (gyro + magnetometer fusion, steel deviation)
-depth m                 pressure depth (zero offset, density setting, 2 mm quantisation, noise)
+roll, pitch deg         optional attitude estimates including acceleration-induced tilt
+depth m                 pressure depth (thermal and zero offsets, density setting, 2 mm quantisation, noise)
 altitude m|null         altimeter: nearest echo in a 25 deg cone; null = no echo or blind zone
 altitude_blind bool     true when the nearest echo is inside the 0.3 m blind zone (realistic layer only)
 range m|null            forward echo sounder, same cone model; range_blind as above
 dvl {status: locked|coasting|lost, reason: null|too_high|too_low|slope|vegetation|silt|aeration|mud|
-     pool|range|fault|window, altitude m|null, ground_speed_kn kn|null (null while lost)}
+     pool|range|fault|window|net|tilt, altitude m|null, ground_speed_kn kn|null (null while lost)}
 pos_est [n,e,d]         dead-reckoned position (DVL velocity x estimated heading; frozen while lost;
                         reset to the GPS fix at the surface)
 realigned_t s|null      time of the last "yaw re-aligned" jump of the heading estimator
@@ -556,7 +570,12 @@ is `"OnLine"` while bottom lock holds and `"OffLine"` while it is lost; `QDVL`/`
 0.0 while lost. `Altitude`/`Distance` read the echo sounders, with the maximum range (100 / 50 m) for
 no echo and 0.3 for an echo inside the blind zone. `get_rov_data.dvl` adds optional `velocity_valid`
 (bool) and `lock` (status string), sets `position_valid` false while lock is lost, and reports per-beam
-slant ranges (0.0 for a beam without return). Pitch, roll, `Temp` and power fields are unchanged.
+slant ranges (0.0 for a beam without return). Pitch and roll come from the same attitude estimate as
+the quaternion. The rate loop and 50 Hz gyro share the yaw gyro bias. The depth controller damps on
+a vertical rate fused from pressure depth and vertical acceleration. DVL-based waypoint control suspends
+horizontal guidance while lock is lost: it holds the segment's target depth and the held heading, does not
+advance waypoints, and a pilot stick input still cancels a station hold. USBL and UQPS continue to report
+offline. Video delay and compression artefacts use the existing camera and link settings (X1 暫定).
 
 Scenarios may name `water` (`salt` default, `fresh` for the pool) and `seabed_type`
 (`sand`, `mud`, `rock`, `pool`; default from the biome). The depth sensor's density setting defaults to
@@ -937,6 +956,9 @@ of physics. Each frame contains Unix `timestamp`, `range_m`, `fov_deg:120`, `bea
 Beam indices run from -60° (port) to +60° (starboard), relative to body forward.
 Distances are slant ranges in metres; range limit means no return. First surfaces occlude
 later targets. `ghost_m` is a weak synthetic multipath return (range limit means none).
+Realistic scans quantise first-return range in 0.05 m bins. Optional paired arrays `sidelobe_m` and
+`sidelobe_intensity` give the strongest neighbouring off-axis echo (same units as primary returns).
+Ideal sensor mode uses the legacy scan with its original noise and multipath settings.
 Noise, attenuation, target sizes and multipath are illustrative training assumptions,
 not measurements of a specific instrument. This is a horizontal slice, without elevation resolution.
 The SDK RPC `{"type":"sonar_latest"}` reads the latest subscribed primary vehicle frame,

@@ -27,6 +27,7 @@ from qysim.sensors import SensorSuite, raycast_many
 from qysim.server import dumps
 from qysim.tether import Tether
 from qysim.tether_contact import build as build_contacts
+from qysim.hull_contact import HullContact
 from qysim.world import Box, FieldMesh, ShipHull, World
 from qysim import tether_contact
 
@@ -82,6 +83,7 @@ def _patch(obj, name, bucket, marker=None):
 def _install():
     _patch(World, "current_at_many", "flow")
     _patch(World, "vehicle_contact", "vehicle_contact")
+    _patch(HullContact, "resolve", "vehicle_contact")      # the engine's swept contact (PD #151)
     _patch(World, "sdf_many", "sdf_many")
     _patch(World, "step", "ecology")
     _patch(FieldMesh, "sdf_many", "sdf_field", "sdf")

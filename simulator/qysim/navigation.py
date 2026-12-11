@@ -180,6 +180,24 @@ class Navigator:
         return None
 
 
+    def dvl_lost(self, pilot: dict) -> AutopilotOutput | None:
+        """Guidance without a ground fix: hold the segment's depth and the held heading, no horizontal command.
+
+        Depth and heading close on the pressure gauge and compass, which do not need bottom lock. Waypoints do
+        not advance. A pilot stick input still cancels a station hold, as in ``step``.
+        """
+        if self.mode == "IDLE":
+            if self.hold is None or any(abs(float(v)) > 0.05 for v in pilot.values()):
+                self.hold = None
+                return None
+            return AutopilotOutput({}, None, self.hold.depth)
+        if self.mode == "H_NAVI" and self.target is not None:
+            return AutopilotOutput({}, None, self.target.depth)
+        if self.mode == "V_NAVI" and self.route:
+            return AutopilotOutput({}, None, self.route[self.route_i].depth)
+        return None
+
+
 def build_facade_route(pos, yaw, scene, route_type, direction, length, start_depth,
                        end_depth, interval, distance, diameter=0.0) -> list[Waypoint]:
     """Serpentine scan of a vertical face in front of the vehicle (SDK 8 route variants)."""

@@ -37,7 +37,8 @@ import numpy as np
 
 from .navigation import wrap_pi
 from .silt import seabed_type_for
-from .physics import KNOT, q_from_axis_angle, q_mul, q_rot
+from .thermal import water_temperature
+from .physics import G, KNOT, cross3, q_to_euler, q_from_axis_angle, q_mul, q_rot
 
 STRINGS = {
     "realigned": "航向估計重新對準（磁場異常）",
@@ -95,6 +96,18 @@ class SensorConfig:
     depth_quantum_m: float = 0.002             # [datasheet] Bar30 resolution 0.2 mbar
     depth_zero_sigma_m: float = 0.03           # surface zero error [assumption]; FIFISH FAQ: >1 m possible
     water_setting: str | None = None           # "fresh"/"salt"; None = the site's own water
+    # Provisional engineering assumptions; identify against temperature bath and manoeuvre logs.
+    depth_reference_c: float = 26.0
+    depth_temp_m_per_c: float = 0.0004
+    vertical_fusion_tau_s: float = 0.5      # pressure + vertical accelerometer complementary filter
+    vertical_reset_m: float = 0.5           # innovation gate that re-initialises the depth-rate filter
+    # Accelerometer leveling gain of the attitude filter. 0.7 s made the estimate an inclinometer that tracks the
+    # full apparent-gravity tilt within 2 s; a gyro-led filter corrects over about 10 s, so a 1-2 s push leaves
+    # 10-20 % of atan(a/g), the usual MEMS dynamic-accuracy range [assumption, not X1 data].
+    tilt_tau_s: float = 10.0
+    tilt_max_deg: float = 8.0
+    dvl_max_tilt_deg: float = 45.0
+    dvl_silt_limit: float = 0.85
     # Echo sounders (altimeter and forward range)
     echo_rate_hz: float = 5.0                  # [assumption] not on the Ping2 page; bounds server cost
     echo_cone_deg: float = 25.0                # [datasheet] Ping2 beamwidth
@@ -128,6 +141,7 @@ class SensorFrame:
     vz: float
     vel_world: np.ndarray
     pos: np.ndarray
+    omega: np.ndarray
     altitude: float | None = None
     altitude_blind: bool = False
     range: float | None = None
@@ -145,6 +159,16 @@ class SensorFrame:
 
 def stable_seed(seed, vehicle_id: str) -> list:
     return [int(seed or 0), 0x5E45, zlib.crc32(str(vehicle_id).encode())]
+
+
+# One random stream per instrument, so a change in how often one sensor draws (a new dropout rule, a
+# different ping rate) cannot shift the noise of the others. "calibration" draws the per-dive offsets.
+SENSOR_STREAMS = ("calibration", "gyro", "mag", "depth", "echo", "dvl")
+
+
+def sensor_streams(seed, vehicle_id: str) -> dict:
+    base = stable_seed(seed, vehicle_id)
+    return {name: np.random.default_rng(base + [k]) for k, name in enumerate(SENSOR_STREAMS)}
 
 
 def raycast_many(world, origins: np.ndarray, directions: np.ndarray, max_range):
@@ -391,7 +415,7 @@ class SensorSuite:
     def reset(self, sim) -> None:
         cfg = self.config
         s = sim.vehicle.s
-        self.rng = np.random.default_rng(stable_seed(sim.scenario.seed, sim.vehicle_id))
+        self.streams = sensor_streams(sim.scenario.seed, sim.vehicle_id)
         self.faults: dict[str, float] = {}
         self.fault_depth_offset = 0.0
         self.realigned_at: float | None = None
@@ -407,19 +431,23 @@ class SensorSuite:
             self.frame = None
             return
         low, high = cfg.gyro_drift_deg_min
-        drift = self.rng.uniform(low, high) * self.rng.choice((-1.0, 1.0))
+        calibration = self.streams["calibration"]
+        drift = calibration.uniform(low, high) * calibration.choice((-1.0, 1.0))
         self.gyro_bias = math.radians(drift) / 60.0
-        self.zero_offset = float(self.rng.normal(0.0, cfg.depth_zero_sigma_m))
-        self.dvl_scale = float(self.rng.uniform(-cfg.dvl_scale_error, cfg.dvl_scale_error))
+        self.zero_offset = float(calibration.normal(0.0, cfg.depth_zero_sigma_m))
+        self.dvl_scale = float(calibration.uniform(-cfg.dvl_scale_error, cfg.dvl_scale_error))
         self.steel = steel_field_for(sim.world, cfg)
         yaw = sim.vehicle.euler[2]
         self._last_yaw = yaw
+        self.tilt_error = np.zeros(2)
+        self.depth_sample_time = 0.0
+        self.depth_est = None
         self.yaw_est = wrap_pi(yaw - self.magnetic_deviation(s.pos)[0])
         self._dvl_good = 0
         self._dvl_last_valid = 0.0
         self._dvl_low = False
         self.frame = SensorFrame(q=s.q.copy(), yaw=self.yaw_est, depth=self._depth_reading(sim, noise=False),
-                                 vz=float(sim.vehicle.world_velocity()[2]), vel_world=np.zeros(3),
+                                 omega=s.omega.copy(), vz=0.0, vel_world=np.zeros(3),
                                  pos=s.pos.copy(), dvl_vel=np.zeros(3))
         self.frame.q = self._estimated_q(s.q, yaw)
         self._sample_echo(sim)
@@ -465,8 +493,9 @@ class SensorSuite:
     def _depth_reading(self, sim, noise: bool = True) -> float:
         cfg = self.config
         value = float(sim.vehicle.s.pos[2]) * self.density_ratio + self.zero_offset + self.fault_depth_offset
+        value += cfg.depth_temp_m_per_c * (water_temperature(sim.depth) - cfg.depth_reference_c)
         if noise:
-            value += float(self.rng.normal(0.0, cfg.depth_noise_m))
+            value += float(self.streams["depth"].normal(0.0, cfg.depth_noise_m))
         return round(value / cfg.depth_quantum_m) * cfg.depth_quantum_m
 
     def _due(self, name: str, dt: float, hz: float) -> bool:
@@ -486,18 +515,46 @@ class SensorSuite:
         self.time += dt
         yaw = v.euler[2]
         walk = math.radians(cfg.gyro_walk_deg_min) / 60.0 * math.sqrt(dt / 60.0)
-        self.gyro_bias += float(self.rng.normal(0.0, walk))
+        self.gyro_bias += float(self.streams["gyro"].normal(0.0, walk))
         self.yaw_est = wrap_pi(self.yaw_est + wrap_pi(yaw - self._last_yaw) + self.gyro_bias * dt)
         self._last_yaw = yaw
         if self._due("mag", dt, cfg.mag_rate_hz):
             self._fuse_magnetometer(sim, yaw, 1.0 / cfg.mag_rate_hz)
         f.yaw = self.yaw_est
-        f.q = self._estimated_q(s.q, yaw)
+        f.omega = s.omega.copy()
+        f.omega[2] += self.gyro_bias
+        # A horizontal acceleration tilts apparent down away from the acceleration.
+        acc = q_rot(s.q, s.accel + cross3(s.omega, s.vel))
+        target = np.array([-acc[1], acc[0]])
+        magnitude = math.hypot(*target)
+        if magnitude:
+            angle = min(math.atan2(magnitude, G), math.radians(cfg.tilt_max_deg))
+            target *= angle / magnitude
+        self.tilt_error += -math.expm1(-dt / cfg.tilt_tau_s) * (target - self.tilt_error)
+        tilt = q_from_axis_angle(np.append(self.tilt_error, 0.0), math.hypot(*self.tilt_error))
+        tilted = q_mul(tilt, s.q)
+        f.q = self._estimated_q(tilted, q_to_euler(tilted)[2])
         if "depth_sensor" in self.faults:
             self.fault_depth_offset += 0.02 * self.faults["depth_sensor"] * dt
+        # Vertical rate: the vertical accelerometer propagates, each pressure sample corrects (critically
+        # damped complementary filter). A single quantisation step then nudges the rate instead of kicking it.
+        if self.depth_est is None:
+            self.depth_est = f.depth
+        self.depth_est += f.vz * dt + 0.5 * acc[2] * dt * dt
+        f.vz += acc[2] * dt
         if self._due("depth", dt, cfg.depth_rate_hz):
-            f.depth = self._depth_reading(sim)
-        f.vz = float(v.world_velocity()[2])     # inertially aided vertical rate [assumption]
+            sample = self._depth_reading(sim)
+            elapsed = self.time - self.depth_sample_time
+            omega = 1.0 / cfg.vertical_fusion_tau_s
+            residual = sample - self.depth_est
+            if abs(residual) > cfg.vertical_reset_m:
+                # Gross innovation (a relocated or re-spawned vehicle): re-initialise instead of kicking the rate.
+                self.depth_est = sample
+            else:
+                self.depth_est += min(1.0, 2.0 * omega * elapsed) * residual
+                f.vz += omega * omega * elapsed * residual
+            self.depth_sample_time = self.time
+            f.depth = sample
         if self._due("echo", dt, cfg.echo_rate_hz):
             self._sample_echo(sim)
         altitude = f.dvl_altitude if f.dvl_altitude is not None else 10.0
@@ -512,10 +569,11 @@ class SensorSuite:
         cfg = self.config
         deviation, ratio = self.magnetic_deviation(sim.vehicle.s.pos)
         sigma = math.radians(cfg.mag_noise_deg + cfg.erratic_deg * min(1.0, ratio))
-        reading = wrap_pi(yaw - deviation + float(self.rng.normal(0.0, sigma)))
+        rng = self.streams["mag"]
+        reading = wrap_pi(yaw - deviation + float(rng.normal(0.0, sigma)))
         innovation = wrap_pi(reading - self.yaw_est)
         strong = ratio > cfg.realign_ratio and abs(innovation) > math.radians(cfg.realign_innovation_deg)
-        if strong and self.rng.random() < dt_mag / cfg.realign_mean_s:
+        if strong and rng.random() < dt_mag / cfg.realign_mean_s:
             self.yaw_est = reading
             self.realigned_at = sim.t
             sim._log("sensor", STRINGS["realigned"])
@@ -538,8 +596,9 @@ class SensorSuite:
         alt, alt_blind = self._cone_range(sim, origins[0], rays[:half], down_hits, cfg.altimeter_max_m, True)
         rng_, rng_blind = self._cone_range(sim, origins[half], rays[half:], fwd_hits, cfg.forward_max_m, False)
         strength = self.faults.get("altimeter", 0.0)
-        if strength and self.rng.random() < strength:
-            alt = None if self.rng.random() < 0.5 or alt is None else float(self.rng.uniform(cfg.echo_blind_m, alt))
+        rng = self.streams["echo"]
+        if strength and rng.random() < strength:
+            alt = None if rng.random() < 0.5 or alt is None else float(rng.uniform(cfg.echo_blind_m, alt))
         self.frame.altitude, self.frame.altitude_blind = alt, alt_blind
         self.frame.range, self.frame.range_blind = rng_, rng_blind
 
@@ -553,7 +612,7 @@ class SensorSuite:
         if downward and len(self.vegetation):
             for k in np.flatnonzero(hit & (index < 0)):
                 canopy = self._canopy(origin + rays[k] * t[k])
-                if canopy is not None and self.rng.random() < canopy[1]:
+                if canopy is not None and self.streams["echo"].random() < canopy[1]:
                     candidates.append(t[k] - canopy[0] / max(0.2, abs(rays[k][2])))
         half = math.radians(cfg.echo_cone_deg / 2)
         for school in getattr(sim.world, "fish_schools", []):
@@ -562,7 +621,7 @@ class SensorSuite:
             if dist < 1e-6 or dist > max_range:
                 continue
             angle = math.acos(max(-1.0, min(1.0, float(np.dot(to, axis)) / dist)))
-            if angle < half + math.atan2(2.0, dist) and self.rng.random() < cfg.fish_false_p:
+            if angle < half + math.atan2(2.0, dist) and self.streams["echo"].random() < cfg.fish_false_p:
                 candidates.append(dist - 1.5)
         if not candidates:
             return None, False
@@ -608,15 +667,22 @@ class SensorSuite:
             alt = r * math.cos(beam)
             ranges.append(r)
             altitudes.append(alt)
+            if index[k] >= 0 and sim.world.obstacles[index[k]].kind == "pen_net":
+                reasons.append("net")
+                continue
             slope = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(normal[k], -down))))))
             limit = float(np.interp(alt, (2.0, 10.0), cfg.dvl_slope_deg))
             if slope > limit:
                 reasons.append("slope")
                 continue
             point = origin + dirs[k] * r
+            cloud = max(silt_here, sim.world.silt_at(point))
+            if cloud >= cfg.dvl_silt_limit:
+                reasons.append("silt")
+                continue
             causes = {"range": min(1.0, max(0.0, (alt / cfg.dvl_max_alt_m - cfg.dvl_range_fade)
                                             / (1.0 - cfg.dvl_range_fade))),
-                      "aeration": aeration, "silt": min(0.95, max(silt_here, sim.world.silt_at(point)))}
+                      "aeration": aeration, "silt": min(0.95, cloud)}
             if index[k] < 0:
                 causes[self.seabed_type] = SEABED_DROPOUT.get(self.seabed_type, 0.0)
                 canopy = self._canopy(point) if len(self.vegetation) else None
@@ -626,7 +692,7 @@ class SensorSuite:
             keep = 1.0
             for p in causes.values():
                 keep *= 1.0 - p
-            if initial or self.rng.random() < keep:
+            if initial or self.streams["dvl"].random() < keep:
                 reasons.append(None)
             else:
                 reasons.append(max(causes, key=causes.get))
@@ -636,12 +702,14 @@ class SensorSuite:
         reason = None
         if "dvl" in self.faults:
             reason = "fault"
+        elif down[2] < math.cos(math.radians(cfg.dvl_max_tilt_deg)):
+            reason = "tilt"
         elif f.dvl_altitude is None or f.dvl_altitude > cfg.dvl_max_alt_m:
             reason = "too_high"
         elif f.dvl_altitude < cfg.dvl_min_alt_m:
             reason = "too_low"
         elif valid < 3:
-            reason = max(set(r for r in reasons if r), key=reasons.count)
+            reason = max((r for r in reasons if r), key=reasons.count)
         self._ping_reason = reason
         if reason is not None:
             return
@@ -649,7 +717,7 @@ class SensorSuite:
         sigma = cfg.dvl_noise_mps[0] + cfg.dvl_noise_mps[1] * alt
         sigma *= 3.0 if self.seabed_type == "pool" else 1.0
         sigma += 0.05 * aeration + (0.03 * load if vegetated else 0.0)
-        noise = self.rng.normal(0.0, sigma, 3) if not initial else np.zeros(3)
+        noise = self.streams["dvl"].normal(0.0, sigma, 3) if not initial else np.zeros(3)
         f.dvl_vel = s.vel * (1.0 + self.dvl_scale) + noise
         self._dvl_last_valid = self.time
         self._dvl_ping_ok = True
@@ -675,7 +743,7 @@ class SensorSuite:
             f.dvl_status, f.dvl_reason = "locked", None
         elif reason is not None or self.time - self._dvl_last_valid > self.config.dvl_coast_s:
             # Leaving the altitude window ends the lock at once; coasting only bridges beam dropouts.
-            window = reason in ("too_low", "too_high")
+            window = reason in ("too_low", "too_high", "net", "tilt")
             if window or self.time - self._dvl_last_valid > self.config.dvl_coast_s:
                 f.dvl_status, f.dvl_reason = "lost", reason
                 self._dvl_low = reason == "too_low"
@@ -703,8 +771,7 @@ class SensorSuite:
         return sim.vehicle.euler[2] if self.ideal else self.frame.yaw
 
     def attitude(self, sim) -> tuple[float, float, float]:
-        roll, pitch, yaw = sim.vehicle.euler
-        return (roll, pitch, yaw) if self.ideal else (roll, pitch, self.frame.yaw)
+        return sim.vehicle.euler if self.ideal else q_to_euler(self.frame.q)
 
     def depth(self, sim) -> float:
         return sim.depth if self.ideal else self.frame.depth
@@ -782,7 +849,9 @@ class SensorSuite:
                     "pos_est": [round(float(x), 3) for x in sim.vehicle.s.pos], "realigned_t": None, "faults": []}
         f = self.frame
         lost = f.dvl_status == "lost"
-        return {"ideal": False, "heading": round(math.degrees(f.yaw) % 360, 1) % 360, "depth": round(f.depth, 2),
+        roll, pitch, _ = self.attitude(sim)
+        return {"roll": round(math.degrees(roll), 2), "pitch": round(math.degrees(pitch), 2),
+                "ideal": False, "heading": round(math.degrees(f.yaw) % 360, 1) % 360, "depth": round(f.depth, 2),
                 "altitude": None if f.altitude is None else round(f.altitude, 2), "altitude_blind": f.altitude_blind,
                 "range": None if f.range is None else round(f.range, 2), "range_blind": f.range_blind,
                 "dvl": {"status": f.dvl_status, "reason": f.dvl_reason,

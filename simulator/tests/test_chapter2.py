@@ -122,34 +122,83 @@ class Chapter2BillowTests(unittest.TestCase):
 class Chapter2NetSnagTests(unittest.TestCase):
     """C2-1: flying the outer inspection arc with the lee current hooks the tether on the net."""
 
-    def test_outer_lap_hooks_a_pen_net(self):
-        sim = Simulator("aquaculture_pen_slack", seed=3)
+    PEN_ITEMS = ("pen-net-", "pen-sinker", "pen-mooring")
+    INNER_M = 18.8   # just off the net (radius 18 m), outside the lee billow
+    OUTER_M = 20.5   # stand-off for the way back
+    LAP_DEG = (165, 150, 135, 120, 105, 90, 75, 60, 50, 42, 35, 28, 20)
+    BACK_DEG = (30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195)
+
+    @staticmethod
+    def waypoint(sim, degrees, radius):
+        """A point on the arc at ``degrees`` from +x round the pen centre, ``radius`` off the unbillowed net."""
+        angle = math.radians(degrees)
+        radius += c2.billow_offset(angle, sim.vehicle.s.pos[2])
+        return 24.0 + radius * math.cos(angle), radius * math.sin(angle)
+
+    def fly_arc(self, sim, degrees, radius, until):
+        """Fly the waypoints in turn; True as soon as ``until`` holds."""
+        for step in degrees:
+            target = self.waypoint(sim, step, radius)
+
+            def stop(target=target):
+                return until() or float(np.hypot(*(sim.vehicle.s.pos[:2] - target))) < 1.0
+
+            if fly_to(sim, target, 30.0, speed=0.45, until=stop) and until():
+                return True
+        return False
+
+    def lap(self, seed):
+        sim = Simulator("aquaculture_pen_net", seed=seed)
+        release = math.radians(sim.tether.snags.p.release_angle_deg)
         sticks(sim, 1.0)
-        held = {"since": None}
+        held = {"hook": None, "since": None}
 
         def caught():
-            # A hook already counting down to release (slack and unwound) is not a catch.
-            if not any(hook.slack_clock == 0.0 for hook in sim.tether.snags.hooks):
-                held["since"] = None
+            # Caught means wound round a pen item and loaded: a touch, a hairpin on a flat panel or a hook
+            # already counting down to release is not a catch.
+            wound = [hook for hook in sim.tether.snags.hooks if hook.wound and hook.slack_clock == 0.0]
+            hook = wound[0] if wound else None
+            if hook is not held["hook"]:
+                held["hook"], held["since"] = hook, sim.t
                 return False
-            if held["since"] is None:
-                held["since"] = sim.t
-            return sim.t - held["since"] >= 0.6
+            return hook is not None and sim.t - held["since"] >= 0.6
 
-        # South outer, then along the lee (east) face — the billow band.
-        fly_to(sim, (24.0, -21.0), 30.0, speed=0.45)
-        self.assertTrue(
-            fly_to(sim, c2.LEE_SNAG_TARGET[:2], 55.0, yaw=math.radians(c2.LEE_SNAG_YAW_DEG),
-                   speed=0.45, until=caught),
-            "the tether hooks on a pen net before the east-face transit finishes",
-        )
-        names = [hook.name for hook in sim.tether.snags.hooks]
-        self.assertTrue(any(name.startswith("pen-net-") or name.startswith("pen-sinker")
-                            or name.startswith("pen-mooring") for name in names), names)
-        # Hands off: the hook holds (same expectation as the cold open).
-        hook = sim.tether.snags.hooks[0]
-        self.assertFalse(sticks(sim, 8.0, until=lambda: not sim.tether.snags.hooks))
-        self.assertIs(sim.tether.snags.hooks[0], hook)
+        # South outer, then north along the lee (east) face and its billow, hugging the net.
+        self.assertTrue(self.fly_arc(sim, self.LAP_DEG, self.INNER_M, caught),
+                        "seed %d: the tether winds round a pen item on the outer lap" % seed)
+        hook = held["hook"]
+        self.assertTrue(hook.name.startswith(self.PEN_ITEMS), hook.name)
+
+        # Hands off: while it is wound the hook holds (same expectation as the cold open).
+        def let_go():
+            return hook not in sim.tether.snags.hooks
+
+        self.assertFalse(sticks(sim, 8.0, until=let_go), "seed %d: the hook holds hands off" % seed)
+
+        # Back out the way it came, at a stand-off: the hook frees only once the pilot has gone back past
+        # the snag point and the cable has unwound.
+        last = {"wrap": hook.wrap, "gland": None}
+
+        def freed():
+            if hook in sim.tether.snags.hooks:
+                last["wrap"] = hook.wrap
+                last["gland"] = sim.tether.x[-1].copy()
+                return False
+            return True
+
+        here = math.degrees(math.atan2(sim.vehicle.s.pos[1], sim.vehicle.s.pos[0] - 24.0))
+        route = (here,) + tuple(step for step in self.BACK_DEG if step > here)
+        self.assertTrue(self.fly_arc(sim, route, self.OUTER_M, freed),
+                        "seed %d: backing out the way it came frees the hook" % seed)
+        self.assertLess(last["wrap"], release, "seed %d: freed only once unwound" % seed)
+        if hook.approach is not None:
+            self.assertLess(float(np.dot(last["gland"] - hook.target, hook.approach)), 0.0,
+                            "seed %d: freed only once the vehicle is back past the snag" % seed)
+
+    def test_outer_lap_hooks_a_pen_net(self):
+        for seed in range(1, 8):
+            with self.subTest(seed=seed):
+                self.lap(seed)
 
 
 class Chapter2SiltTests(unittest.TestCase):

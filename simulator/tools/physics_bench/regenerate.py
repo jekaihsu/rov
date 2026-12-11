@@ -3,7 +3,7 @@
 Run from any directory after a reviewed physics change. The band rules are fixed here so a
 regeneration is repeatable; they are documented in docs/physics/bench.md ("更新參考"):
 
-- scalar metrics: reference value ± 5 %; times (names ending in "_s") at least one 100 Hz tick;
+- scalar metrics: reference value ± 5 %; times (names ending in "_s", not speeds in "_m_s") at least one 100 Hz tick;
 - overshoot_pct: ± 0.5 percentage points; final_error: ± 0.001 (m or rad);
 - spec limits and roundoff floors (full_speed, stability energy, timing) are never derived from a run;
 - the ± 5 % must stay at least STABLE_MARGIN (10) times the cross-kernel spread that cross_kernel.py measures,
@@ -40,7 +40,7 @@ def band(case, metric, value):
         half = 0.5
     elif metric == "final_error":
         half = 0.001
-    elif metric.endswith("_s"):
+    elif metric.endswith("_s") and not metric.endswith("_m_s"):   # times; *_m_s are speeds
         half = max(PERCENT * abs(value), DT)
     else:
         half = PERCENT * abs(value)

@@ -1,4 +1,5 @@
-"""Mechanical energy, distributed flotation and relief contact of the lumped cable."""
+"""Mechanical energy, distributed flotation and relief contact of the lumped cable; snag entry and wrap."""
+import math
 import unittest
 
 import numpy as np
@@ -8,8 +9,8 @@ from qysim.ecology import SeabedTerrain
 from qysim.physics import RHO
 from qysim.tether import Tether, TetherParams
 from qysim.tether_contact import ContactSet
-from qysim.tether_snag import Hook
-from qysim.world import SnagFeature, World
+from qysim.tether_snag import Hook, run_turn, wrap_angle
+from qysim.world import Box, Cylinder, SnagFeature, World
 
 
 class CableMechanics(unittest.TestCase):
@@ -148,3 +149,54 @@ class SnagEntry(unittest.TestCase):
 
     def test_a_wrap_straightened_by_slack_waits_for_the_vehicle_to_back_out(self):
         self.assertEqual(len(self.hook_after_drive_by(True)), 1)
+
+
+class WrapMeasure(unittest.TestCase):
+    """A hook is wound only when the cable goes round the hooked obstacle, not when it bends near it."""
+
+    PANEL = Box("pen-net-0-0", (0., 0., 8.), (1.2, 0.025, 8.), 0.0, "pen_net")   # face normals +-y
+
+    @staticmethod
+    def angle(obstacle, points, node):
+        x = np.array([[px, py, 6.] for px, py in points])
+        l0 = np.linalg.norm(np.diff(x, axis=0), axis=1)
+        return math.degrees(wrap_angle(obstacle, x, l0, node))
+
+    def test_a_hairpin_lying_on_the_middle_of_a_flat_panel_is_not_a_wrap(self):
+        # Laid along the outer face, folded back on itself 0.4 m from the panel centre.
+        hairpin = [(-2.0, .06), (-1.0, .06), (.4, .06), (-1.0, .14), (-2.0, .14)]
+        self.assertAlmostEqual(self.angle(self.PANEL, hairpin, 2), 0.0, delta=1.0)
+
+    def test_a_cable_pressed_into_a_face_and_pulled_away_is_not_a_wrap(self):
+        vee = [(-2.0, 1.5), (-1.0, .8), (0.0, .06), (1.0, .8), (2.0, 1.5)]
+        self.assertAlmostEqual(self.angle(self.PANEL, vee, 2), 0.0, delta=1.0)
+
+    def test_round_the_end_of_a_panel_is_a_wrap(self):
+        # Along the outer face, round the panel's free vertical edge and back along the inner face.
+        around = [(-1.0, .06), (0.0, .06), (1.24, .0), (0.0, -.06), (-1.0, -.06)]
+        self.assertGreater(abs(self.angle(self.PANEL, around, 2)), 150.0)
+
+    def test_round_a_stanchion_or_rope_is_a_wrap(self):
+        post = Cylinder("pen-post-0", (0., 0., 0.), (0., 0., 12.), 0.055, "pen_frame")
+        quarter = [(-2.0, .07), (-1.0, .07), (.05, .05), (.07, -1.0), (.07, -2.0)]
+        self.assertGreater(abs(self.angle(post, quarter, 2)), 80.0)
+        half = [(-2.0, .07), (-1.0, .07), (.07, 0.0), (-1.0, -.07), (-2.0, -.07)]
+        self.assertGreater(abs(self.angle(post, half, 2)), 170.0)
+
+    def test_a_cable_dragged_over_a_seabed_item_wraps_it_where_it_turns(self):
+        # Lying over a 0.3 m rock and dragged sideways: the sampled bend sits just past the rock.
+        rock = SnagFeature("rock", (0., 0., 6.4), 0.3, 0.4)
+        dragged = [(-2.0, 0.), (-1.0, 0.), (.25, .08), (1.0, .8), (1.8, 1.6)]
+        self.assertGreater(abs(self.angle(rock, dragged, 2)), 40.0)
+
+    def test_laid_round_a_polygonal_pen_counts_the_turn_to_the_vehicle_side(self):
+        touch = np.ones(9, bool)
+        step = math.radians(7.5)
+        normals = np.array([[math.cos(i * step), math.sin(i * step), 0.] for i in range(9)])
+        self.assertAlmostEqual(math.degrees(run_turn(touch, normals, 2)), 45.0, places=6)
+        self.assertEqual(run_turn(touch, normals, 8), 0.0)        # nothing laid beyond the hook
+        back = np.concatenate((normals[:5], normals[3::-1]))     # out along the panels and folded back
+        self.assertAlmostEqual(math.degrees(run_turn(np.ones(9, bool), back, 0)), 0.0, places=6)
+        lifted = touch.copy()
+        lifted[5:7] = False                                       # two lifted nodes end the run
+        self.assertAlmostEqual(math.degrees(run_turn(lifted, normals, 2)), 15.0, places=6)
