@@ -14,9 +14,10 @@ Model (all thresholds provisional training settings; no published snag-strength 
              capped at the holding force; beyond the cap the cable drags through the snag
     tighten  while the vehicle-side pull exceeds a fraction of the holding force, the holding force
              grows (the knot tightens), up to ``tighten_max`` times its drawn value
-    release  once the vehicle has come back and moved to the other side, the cable no longer bends
-             round the feature in the hooked sense; with low vehicle-side tension for
-             ``release_s`` the snag lets go
+    release  once the vehicle has come back and moved to the other side, the cable no longer wraps
+             the feature in the hooked sense (``wrap_angle``: the bend counts only where its inside
+             faces the obstacle, so a self-fold on a flat net panel is not a wrap); with low
+             vehicle-side tension for ``release_s`` the snag lets go
 A neutral tether held off the bottom never touches low seabed items, so it cannot hook on them;
 a negative tether lying on the seabed can.
 """
@@ -59,7 +60,8 @@ class Hook:
     force_n: float = 0.0
     tension_n: float = 0.0
     slack_clock: float = 0.0
-    wound: bool = False      # the bend has passed the release angle since the hook formed
+    wound: bool = False      # the wrap round the obstacle has passed the release angle since the hook formed
+    wrap: float = 0.0        # current wrap round the obstacle in the hooked sense (rad); see wrap_angle
 
 
 def snag_hold(ob):
@@ -84,14 +86,9 @@ def locate(l0: np.ndarray, s_rov: float) -> tuple[int, float]:
     return seg, float(np.clip(frac, 0.0, 1.0))
 
 
-def chord_bend(x: np.ndarray, l0: np.ndarray, node: int, reach: float = 1.5) -> float:
-    """Signed horizontal bend at ``node`` between chords ``reach`` metres of cable to either side.
-
-    Chords instead of the two adjacent segments, so a slack loop next to the snag does not hide
-    which side of the feature the cable leaves on."""
-    n = len(x) - 1
-    if node <= 0 or node >= n:
-        return 0.0
+def chord_ends(l0: np.ndarray, node: int, reach: float = 1.5) -> tuple[int, int]:
+    """Nodes about ``reach`` metres of cable before and after ``node`` (clamped to the ends)."""
+    n = len(l0)
     back = node - 1
     walked = l0[back]
     while back > 0 and walked < reach:
@@ -102,7 +99,115 @@ def chord_bend(x: np.ndarray, l0: np.ndarray, node: int, reach: float = 1.5) -> 
     while ahead < n and walked < reach:
         walked += l0[ahead]
         ahead += 1
+    return back, ahead
+
+
+def chord_bend(x: np.ndarray, l0: np.ndarray, node: int, reach: float = 1.5) -> float:
+    """Signed horizontal bend at ``node`` between chords ``reach`` metres of cable to either side.
+
+    Chords instead of the two adjacent segments, so a slack loop next to the snag does not hide
+    which side of the feature the cable leaves on."""
+    n = len(x) - 1
+    if node <= 0 or node >= n:
+        return 0.0
+    back, ahead = chord_ends(l0, node, reach)
     return horizontal_bend(x[node] - x[back], x[ahead] - x[node])
+
+
+COMPACT_RADIUS_M = 0.5   # a rod, rope, stanchion or seabed item no wider than about one cable node spacing
+
+
+def is_compact(obstacle) -> bool:
+    """True for a capsule thin enough that any bend at it goes round it.
+
+    Such an item has no face for the cable to fold along, and with nodes about half a metre apart the
+    sampled bend often sits just past it (a cable dragged across a rock turns beyond the rock), so the
+    inside-facing test below would miss a real wrap."""
+    radius = getattr(obstacle, "radius", None)
+    return hasattr(obstacle, "p0") and radius is not None and float(radius) <= COMPACT_RADIUS_M
+
+
+def wrap_angle(obstacle, x: np.ndarray, l0: np.ndarray, node: int, reach: float = 1.5) -> float:
+    """Signed horizontal angle the cable turns round ``obstacle`` at ``node`` (rad).
+
+    The chord bend counts only as far as the inside of the bend faces the obstacle: the outward
+    surface normal at the node must point against the bend. Round a pile or a panel edge the cable
+    curves towards the obstacle and the whole bend counts; at a compact item (``is_compact``: a rope,
+    stanchion or seabed rock) every bend counts. A hairpin or
+    self-fold lying on a flat face curves along the face (normal across the bend) and counts
+    nothing, and a cable pressed into a face and pulled away from it curves away and counts nothing.
+    """
+    n = len(x) - 1
+    if node <= 0 or node >= n:
+        return 0.0
+    back, ahead = chord_ends(l0, node, reach)
+    before = (x[node] - x[back])[:2]
+    after = (x[ahead] - x[node])[:2]
+    lengths = np.linalg.norm(before), np.linalg.norm(after)
+    if min(lengths) < 1e-6:
+        return 0.0
+    bend = horizontal_bend(x[node] - x[back], x[ahead] - x[node])
+    inside = after / lengths[1] - before / lengths[0]
+    size = float(np.linalg.norm(inside))
+    if size < 1e-9:
+        return 0.0
+    if is_compact(obstacle):
+        return bend
+    # Horizontal part of the outward normal only: a cable lying over the top of a low seabed item is
+    # still turned round it, while a fold on a level face (normal straight up) has no direction to wrap.
+    _, normal = obstacle.sdf(x[node])
+    across = np.asarray(normal[:2], float)
+    reach_xy = float(np.linalg.norm(across))
+    if reach_xy < 1e-6:
+        return 0.0
+    support = -float(np.dot(across / reach_xy, inside / size))
+    return bend * min(max(support, 0.0), 1.0)
+
+
+LAY_GAP_M = 0.10   # a cable node this close to a structure still lies against it (slack, current, lift)
+
+
+def node_contacts(contacts, x: np.ndarray, radius: float) -> tuple[np.ndarray, np.ndarray]:
+    """Per cable node: lying against a structure (not the seabed), and that structure's outward normal.
+
+    Looser than the 2 cm contact test: a slack cable laid round a structure floats a few centimetres
+    off it between pushes, and that does not unwrap it."""
+    n = len(x) - 1
+    node_touch = np.zeros(n + 1, bool)
+    node_normal = np.zeros((n + 1, 3))
+    k = contacts.node_count
+    nodes = contacts.seg[:k] + np.round(contacts.s[:k]).astype(np.int64)
+    inside = nodes <= n
+    gap = np.full(k, np.inf)
+    rows = np.flatnonzero(inside)
+    gap[rows] = contacts.dist0[rows] + np.einsum("ij,ij->i", x[nodes[rows]] - contacts.anchor[rows],
+                                                 contacts.normal[rows])
+    keep = inside & (gap < radius + LAY_GAP_M) & (contacts.obstacle[:k] >= 0)
+    node_touch[nodes[keep]] = True
+    node_normal[nodes[keep]] = contacts.normal[:k][keep]
+    return node_touch, node_normal
+
+
+def run_turn(node_touch: np.ndarray, node_normal: np.ndarray, node: int, gap: int = 1) -> float:
+    """Signed horizontal turn of the surface normal along the touching run from ``node`` to the vehicle (rad).
+
+    A cable laid round a large convex structure (the whole pen, a wreck side) touches it over many
+    nodes and panels, so the local chord bend stays small while the cable still goes round it. The
+    normal turns with the cable, so the wrap the pilot can undo is the normal's net turn from the
+    hook to where the vehicle-side cable leaves the structure. Cable on the spool side of the hook
+    is not counted: backing out cannot change it. Gaps of up to ``gap`` lifted nodes do not end the run."""
+    if not node_touch[node]:
+        return 0.0
+    total = 0.0
+    previous, i, missed = node, node + 1, 0
+    while i < len(node_touch) and missed <= gap:
+        if node_touch[i]:
+            total += horizontal_bend(node_normal[previous], node_normal[i])
+            previous, missed = i, 0
+        else:
+            missed += 1
+        i += 1
+    return total
 
 
 def horizontal_bend(before: np.ndarray, after: np.ndarray) -> float:
@@ -143,6 +248,7 @@ class SnagTracker:
         """Advance existing hooks and look for new ones; may insert a node at a new hook point."""
         x, l0, tension = tether.x, tether.l0, tether._seg_tension
         p = self.p
+        node_touch, node_normal = node_contacts(contacts, x, tether.p.node_radius)
         kept = []
         for hook, force in zip(self.hooks, pin_force):
             seg, frac = locate(l0, hook.s_rov)
@@ -159,13 +265,21 @@ class SnagTracker:
                     self.events.append({"t": round(t_now, 2), "type": "tether_snag_tightened",
                                         "obstacle": hook.name, "hold_n": round(hook.hold_n, 1)})
             node = seg + (1 if frac > 0.5 else 0)
-            bend = chord_bend(x, l0, node)
-            unwound = hook.sense * bend < math.radians(p.release_angle_deg)
+            # Wound means wrapped round the hooked obstacle, not any bend near it (a hairpin on a flat
+            # face): the bend whose inside faces the obstacle, or the turn of the contact surface along
+            # a cable laid round a large structure, whichever wraps further in the hooked sense.
+            local = wrap_angle(tether.world.obstacles[hook.obstacle], x, l0, node)
+            laid = run_turn(node_touch, node_normal, node)
+            bend = local if hook.sense * local >= hook.sense * laid else laid
+            hook.wrap = hook.sense * bend
+            unwound = hook.wrap < math.radians(p.release_angle_deg)
             hook.wound = hook.wound or not unwound
-            # Entry memory guards a wrap that slack has straightened. A touch that never wound
-            # past the release angle frees as soon as it is straight and unloaded.
+            # Entry memory guards a wrap that slack has straightened: the vehicle has backed out once
+            # it is back past the snag point against its entry direction (a recoil or drift of a few
+            # centimetres while it is still on the trapped side is not backing out). A touch that never
+            # wound past the release angle frees as soon as it is straight and unloaded.
             backed_out = (hook.approach is None or not hook.wound
-                          or np.dot(x[-1] - hook.gland_at_hook, hook.approach) < -tether.p.diameter)
+                          or np.dot(x[-1] - hook.target, hook.approach) < -tether.p.diameter)
             if backed_out and unwound and hook.tension_n < 0.5 * hook.hold_n:
                 hook.slack_clock += dt
             else:

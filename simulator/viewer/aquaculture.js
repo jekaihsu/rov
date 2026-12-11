@@ -238,7 +238,7 @@ export function buildPenPart(set, ob) {
   const torn = Boolean(ob.torn_edge);
   if (ob.type === 'box') {
     if (ob.kind === 'pen_net' && ob.half[2] < .1) {
-      geometry = new THREE.PlaneGeometry(ob.half[0] * 2, ob.half[1] * 2, 4, 2);
+      geometry = new THREE.PlaneGeometry(ob.half[0] * 2, ob.half[1] * 2, Math.ceil(2 * ob.half[0]), 2);
       geometry.rotateX(-Math.PI / 2);
       geometry.rotateY(Math.PI / 2);
     } else if (ob.kind === 'pen_net') {
@@ -304,15 +304,26 @@ export function buildPenPart(set, ob) {
 
 // Net cloth motion is slow; 12 Hz is enough to read the current and keeps the pen site under the UHD 620 budget.
 // The throttle is kept per structure set and restarts when a different flow source is passed; a missing or
-// unready flow puts the cloth back at rest immediately.
+// unready flow puts the cloth back at rest immediately. A host net contact (state.net_contact, NED point and
+// offset) pushes the cloth locally every frame while it lasts, then the panel relaxes back to rest.
 const PEN_NET_HZ = 12;
+const NET_CONTACT_RADIUS_SQ = 2.25;
 
-export function updatePenNet(set, flow, time) {
+function netContactPush(contact) {
+  if (!contact?.point || !contact?.offset) return null;
+  return {point: P(contact.point), offset: P(contact.offset)};
+}
+
+export function updatePenNet(set, flow, time, contact) {
   if (!set) return;
   const wall = performance.now();
-  if (flow?.ready) {
+  const push = netContactPush(contact);
+  const pushed = Boolean(push || set.penNetPushed);
+  set.penNetPushed = Boolean(push);
+  const moving = Boolean(flow?.ready);
+  if (moving) {
     const recent = wall - (set.penNetLast ?? -Infinity) < 1000 / PEN_NET_HZ;
-    if (recent && set.penNetFlow === flow) return;
+    if (recent && set.penNetFlow === flow && !pushed) return;
     set.penNetLast = wall;
     set.penNetFlow = flow;
   } else {
@@ -323,7 +334,7 @@ export function updatePenNet(set, flow, time) {
     if (mesh.material?.userData.structureKind !== 'pen_net') continue;
     const position = mesh.geometry.attributes.position;
     const uv = mesh.geometry.attributes.uv;
-    if (!flow?.ready) {
+    if (!moving && !push) {
       if (mesh.userData.penRest) {
         position.array.set(mesh.userData.penRest);
         position.needsUpdate = true;
@@ -336,13 +347,25 @@ export function updatePenNet(set, flow, time) {
       const x = rest[i * 3];
       const y = rest[i * 3 + 1];
       const z = rest[i * 3 + 2];
-      const across = Math.min(1, Math.abs(uv.getX(i)) / NET_PANEL_HALF_M);
-      const belly = 1 - across * across;
-      if (belly === 0 || y >= 0 || y <= -16) continue;
-      flow.sample(z, -x, -y, wall, velocity);
-      const amplitude = .035 * belly * Math.sin(-Math.PI * y / 16);
-      const wave = amplitude * (.78 + .22 * Math.sin(time * .7 + z * .3 + x * .2));
-      position.setXYZ(i, x - wave * Math.tanh(velocity[1]), y, z + wave * Math.tanh(velocity[0]));
+      let sway = 0;
+      if (moving && y < 0 && y > -16) {
+        const across = Math.min(1, Math.abs(uv.getX(i)) / NET_PANEL_HALF_M);
+        const belly = 1 - across * across;
+        if (belly > 0) {
+          flow.sample(z, -x, -y, wall, velocity);
+          const amplitude = .035 * belly * Math.sin(-Math.PI * y / 16);
+          sway = amplitude * (.78 + .22 * Math.sin(time * .7 + z * .3 + x * .2));
+        }
+      }
+      const dx = sway ? -sway * Math.tanh(velocity[1]) : 0;
+      const dz = sway ? sway * Math.tanh(velocity[0]) : 0;
+      const near = push ? (x - push.point.x) ** 2 + (y - push.point.y) ** 2 + (z - push.point.z) ** 2 : Infinity;
+      const load = Math.max(0, 1 - near / NET_CONTACT_RADIUS_SQ);
+      if (load > 0) {
+        position.setXYZ(i, x + dx + push.offset.x * load, y + push.offset.y * load, z + dz + push.offset.z * load);
+      } else {
+        position.setXYZ(i, x + dx, y, z + dz);
+      }
     }
     position.needsUpdate = true;
   }
