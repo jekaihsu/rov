@@ -1,4 +1,4 @@
-"""Optional compiled loops for ``flow.py``: turbulence, cylinder wakes, box shelter and walls.
+"""Optional compiled loops for ``flow.py``: mean profile, turbulence, cylinder wakes, boxes, walls, pen, waves.
 
 Numba is optional (requirements-fast.txt). The reference NumPy implementations stay in flow.py
 and the tests compare both. Same equations, evaluated point by point without temporaries.
@@ -50,17 +50,17 @@ def _cylinders(X, U, travel, a, ax, length, R, phase0, strouhal, shed_amplitude,
             r2 = max(r * r, Rc * Rc)
             du = -Rc * Rc * (x * x - y * y) / (r2 * r2)
             dv = -Rc * Rc * 2.0 * x * y / (r2 * r2)
-            xp = max(x, 0.0)
-            s = min(max(x / Rc, 0.0), 1.0)
-            onset = s * s * (3.0 - 2.0 * s)
-            width = Rc * math.sqrt(1.0 + xp / D)
-            amp = 1.0 / (1.0 + xp / (wake_decay_d * D))
-            reach = 1.0 if x < wake_range_d * D else 0.0
-            deficit = amp * math.exp(-0.5 * (y / width) ** 2) * onset * reach
-            phase = two_pi * (strouhal * travel[p] / D - xp / (4.0 * D)) + phase0[c]
-            shed = shed_amplitude * amp * onset * reach * math.exp(-0.5 * (y / (1.5 * width)) ** 2) * math.sin(phase)
-            u1 = (1.0 + du) * (1.0 - deficit) - 1.0
-            u2 = dv * (1.0 - deficit) + shed
+            u1, u2 = (1.0 + du) - 1.0, dv
+            if 0 < x < wake_range_d * D:
+                s = min(x / Rc, 1.0)
+                onset = s * s * (3.0 - 2.0 * s)
+                width = Rc * math.sqrt(1.0 + x / D)
+                amp = 1.0 / (1.0 + x / (wake_decay_d * D))
+                deficit = amp * math.exp(-0.5 * (y / width) ** 2) * onset
+                phase = two_pi * (strouhal * travel[p] / D - x / (4.0 * D)) + phase0[c]
+                shed = shed_amplitude * amp * onset * math.exp(-0.5 * (y / (1.5 * width)) ** 2) * math.sin(phase)
+                u1 = (1.0 + du) * (1.0 - deficit) - 1.0
+                u2 = dv * (1.0 - deficit) + shed
             k1, k2 = u1 * up * end_fade, u2 * up * end_fade
             V[p, 0] += k1 * e1x + k2 * e2x
             V[p, 1] += k1 * e1y + k2 * e2y
@@ -108,8 +108,8 @@ def _turbulence(X, mean, displacement, inv_ell, k, phase, amp, intensity, ratios
     return out
 
 
-def _boxes(points, velocity, centre, half, cosine, sine, solid, lee_shelter, front_blocking):
-    """Box lee shelter and front blocking, in list order. ``velocity`` is not mutated."""
+def _boxes(points, velocity, centre, half, cosine, sine, solid, shoulder_gain, lee_shelter, front_blocking):
+    """Box lee shelter, front blocking and flank acceleration, in list order. ``velocity`` is not mutated."""
     count = points.shape[0]
     boxes = centre.shape[0]
     out = velocity.copy()
@@ -172,6 +172,15 @@ def _boxes(points, velocity, centre, half, cosine, sine, solid, lee_shelter, fro
                 block = 0.0
             gate = 1.0 if speed > 1e-6 else 0.0
             factor = 1.0 - (lee + block) * lateral * vertical * gate
+            gain = shoulder_gain[box]
+            if gain != 0.0:
+                offset = (abs(across) - width_half - margin) / margin
+                shoulder = math.exp(-offset * offset)
+                ratio = abs(along) / (depth_half if depth_half > 0.1 else 0.1)
+                if ratio > 1.0:
+                    ratio = 1.0
+                taper = 1.0 - ratio * ratio * (3.0 - 2.0 * ratio)
+                factor += gain * shoulder * vertical * taper * gate
             out[point, 0] = flow_x * factor
             out[point, 1] = flow_y * factor
             out[point, 2] = flow_z * factor
@@ -255,5 +264,76 @@ def _walls(points, velocity, origin, normal, tangent, width, top):
 
 
 turbulence = njit(cache=True)(_turbulence) if njit is not None else None
+
+
+def _mean_profile(depths, heights, layers, seabed, roughness, ref_height):
+    """Three-layer interpolation and log-law bed factor, without temporary arrays."""
+    out = np.empty((len(depths), 3))
+    z0 = max(roughness, 1e-6)
+    denominator = math.log(max(ref_height, 2 * z0) / z0)
+    for i in range(len(depths)):
+        level = min(2., max(0., depths[i] * 2 / seabed))
+        lower = min(1, int(level))
+        weight = level - lower
+        factor = 1.
+        if heights[i] < ref_height:
+            factor = max(0., math.log(max(z0, heights[i]) / z0) / denominator)
+        for axis in range(3):
+            start = layers[lower, axis]
+            out[i, axis] = (start + weight * (layers[lower + 1, axis] - start)) * factor
+    return out
+
+
+def _ramp(u):
+    u = min(1., max(0., u))
+    return u * u * (3 - 2 * u)
+
+
+if njit is not None:
+    _ramp = njit(inline="always")(_ramp)
+
+
+def _pen_flow(X, U, centre, radius, depth, shelter_max, shoulder_max):
+    """Porous net envelope: attenuate the through-flow and lee, accelerate the flanks (``flow.StructureFlow._pen``)."""
+    V = U.copy()
+    for i in range(len(X)):
+        x = (X[i, 0] - centre[0]) / radius
+        y = (X[i, 1] - centre[1]) / radius
+        radial = math.hypot(x, y)
+        if radial >= 3 or X[i, 2] >= depth + 2:
+            continue
+        speed = math.hypot(U[i, 0], U[i, 1])
+        if speed == 0:
+            continue
+        along = (x * U[i, 0] + y * U[i, 1]) / speed
+        across = abs(x * U[i, 1] - y * U[i, 0]) / speed
+        shelter = (1 - _ramp((across - 0.8) / 0.25)) * _ramp((along + 1.2) / 0.4)
+        shoulder = math.exp(-((across - 1.05) / 0.2) ** 2 - along ** 2)
+        fade = (1 - _ramp(radial - 2)) * _ramp((depth + 2 - X[i, 2]) / 2)
+        factor = 1 + fade * (shoulder_max * shoulder - shelter_max * shelter)
+        V[i, 0] *= factor
+        V[i, 1] *= factor
+    return V
+
+
+def _wave_velocity(points, omega, k, north, east, amplitude, time_s, depth):
+    """Linear (Airy) orbital velocity in NED over water ``depth`` (``inf`` = deep water)."""
+    out = np.empty((len(points), 3))
+    carry = math.exp(-2.0 * k * depth)
+    for i in range(len(points)):
+        phase = k * (north * points[i, 0] + east * points[i, 1]) - omega * time_s
+        z = min(max(points[i, 2], 0.0), depth)
+        image = math.exp(-2.0 * k * (depth - z))
+        decay = amplitude * math.exp(-k * z) / (1.0 - carry)
+        horizontal = decay * (1.0 + image) * math.cos(phase)
+        out[i, 0] = north * horizontal
+        out[i, 1] = east * horizontal
+        out[i, 2] = -decay * (1.0 - image) * math.sin(phase)
+    return out
+
+
 boxes = njit(cache=True)(_boxes) if njit is not None else None
 walls = njit(cache=True)(_walls) if njit is not None else None
+mean_profile = njit(cache=True)(_mean_profile) if njit is not None else None
+pen_flow = njit(cache=True)(_pen_flow) if njit is not None else None
+wave_velocity = njit(cache=True)(_wave_velocity) if njit is not None else None
