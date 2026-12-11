@@ -22,6 +22,8 @@ COAST_WINDOW_S = 2.0
 FULL_SPEED_S = 60.0
 PITCH_LIMIT_DEG = 3.0
 YAW_RATE_LIMIT = 0.02
+# coupled_stability thrust cycle in steps: 4 s of thrust and 6 s of hold, alternating forward and reverse.
+SNAP_CYCLE = 1000
 # Spec limits above stay in bands.json. PA (#153) brought full_speed inside them, so no case
 # is an expected failure. A future known failure is listed here with its note.
 EXPECTED_FAILURES = {}
@@ -341,10 +343,17 @@ def coupled_stability():
     # BLAS kernels into tension spikes at different ticks (docs/physics/bench.md, cross-CPU table).
     kinetic_j = rows[:, 1]
     gland_n = rows[:, 4]
+    # The whole-run tension peak and its time are not used: several late snap spikes are within a few
+    # percent of each other and their heights depend on that amplified rounding, so the maximum jumps
+    # between them. The first forward and first reverse thrust cycles finish before the traces part,
+    # and each holds one dominant snap, so their peaks are well posed (bench.md, "張力統計").
+    forward = gland_n[:SNAP_CYCLE]
+    reverse = gland_n[SNAP_CYCLE:2 * SNAP_CYCLE]
     return trace("coupled_stability", ("time_s", "hull_kinetic_J", "depth_m", "excursion_m", "gland_N"),
                  rows, peak_J=max(kinetic_j), mean_J=float(np.mean(kinetic_j)),
-                 max_excursion_m=max(rows[:, 3]), peak_N=max(gland_n), mean_N=float(np.mean(gland_n)),
-                 rms_N=float(np.sqrt(np.mean(gland_n ** 2))), peak_time_s=float(rows[np.argmax(gland_n), 0]))
+                 max_excursion_m=max(rows[:, 3]), mean_N=float(np.mean(gland_n)),
+                 rms_N=float(np.sqrt(np.mean(gland_n ** 2))), snap_fwd_N=float(np.max(forward)),
+                 snap_fwd_time_s=float(rows[np.argmax(forward), 0]), snap_rev_N=float(np.max(reverse)))
 
 
 def full_speed():
