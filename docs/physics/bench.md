@@ -172,8 +172,9 @@ pile 改走引擎的掃掠碰撞（P0 註明「樁撞等 PD」）。舊工況呼
 `regenerate.py` 的帶寬規則修正一處：`rebound_m_s` 是速度，不是時間，不再套「至少一個 tick」的時間下限（否則 0.101 m/s
 的帶會從 ±5% 放寬到 ±10%）。其他指標不受影響。
 
-跨核心（pile 兩組，預設、Prescott、Nehalem、Sandybridge、Haswell、SkylakeX 各 1／4 執行緒）：`cross_kernel.py compare`
-exit 0，摘要最大相對差 1.1e-15，曲線欄位最大 3.8e-15 倍容差，全部維持逐點比對。
+跨核心（2026-12-11 在合併 `ff631db8` 後重跑全部工況；預設、Prescott、Nehalem、Sandybridge、Haswell、SkylakeX 各 1 執行緒，
+Haswell 4 執行緒）：`cross_kernel.py compare` exit 0。pile 兩組摘要相對差 0，曲線欄位最大 4.7e-16 倍容差，維持逐點比對；
+其他工況的跨核心差與 main 相同。
 
 **10% 阻力敏感度仍抓得到**：記憶體中 `cd_normal` × 1.1 後，cable_6m_0.25ms（peak_N 1.557、mean_N 0.878 超帶、gland_N 曲線）、
 cable_10m_0.25ms（peak_N、mean_N、gland_N）、cable_10m_0.5ms（mean_N 1.825、gland_N）與 coupled_stability（snap_fwd_N 3.231、snap_rev_N 2.660、
