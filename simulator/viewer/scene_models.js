@@ -72,7 +72,8 @@ function placeOne(holder, url, worldGroup, stillCurrent) {
   return holder;
 }
 
-// Fetch the LOD the camera is on. An empty LOD is not frustum-culled, so the first frame can choose.
+// Fetch the LOD the camera is on. The renderer calls LOD.update(camera) every frame for an auto-updating LOD,
+// even an empty one; onBeforeRender only runs for drawable objects, so an empty LOD never chose a level there.
 function placeProgressive(holder, urls, distances, worldGroup) {
   const lod = new THREE.LOD();
   lod.name = 'SceneModelLOD';
@@ -104,9 +105,11 @@ function placeProgressive(holder, urls, distances, worldGroup) {
     });
   }
 
-  lod.onBeforeRender = function chooseLevel(_renderer, _scene, camera) {
+  const switchLevel = lod.update.bind(lod);
+  lod.update = function chooseLevel(camera) {
     lod.getWorldPosition(probe);
     request(levelIndexForDistance(table, camera.position.distanceTo(probe)));
+    switchLevel(camera);
   };
   return lod;
 }

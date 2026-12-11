@@ -92,7 +92,7 @@ class Box:
         return dist, R @ nl
 
     def aabb(self) -> tuple[np.ndarray, np.ndarray]:
-        c, r = np.asarray(self.center, float), float(np.linalg.norm(self.half))
+        c, r = np.asarray(self.center, float), np.abs(self._rot()) @ self.half
         return c - r, c + r
 
     def sdf_many(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -141,7 +141,13 @@ class Wall:
         return d, n
 
     def aabb(self) -> tuple[np.ndarray, np.ndarray]:
-        return np.full(3, -1e9), np.full(3, 1e9)        # large face: never culled
+        a = math.radians(self.normal_deg)
+        front = np.array([math.cos(a), math.sin(a)])
+        span = self.width / 2 * np.abs(front[::-1])
+        edge = np.asarray(self.point[:2])
+        lo = np.where(front > 1e-12, -np.inf, edge - span)
+        hi = np.where(front < -1e-12, np.inf, edge + span)
+        return np.append(lo, self.top), np.append(hi, np.inf)
 
     def sdf_many(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         a = math.radians(self.normal_deg)
@@ -151,6 +157,30 @@ class Wall:
         d = rel @ n
         off = (np.abs(rel @ t) > self.width / 2) | (X[:, 2] < self.top)
         return np.where(off, 1e3, d), np.tile(n, (len(X), 1))
+
+    def contact_sdf_many(self, points):
+        """Distance to the face, end caps and top of the finite-width half-space."""
+        a = math.radians(self.normal_deg)
+        cos, sin = math.cos(a), math.sin(a)
+        north = points[:, 0] - self.point[0]
+        east = points[:, 1] - self.point[1]
+        lateral = cos * east - sin * north
+        gaps = np.empty((len(points), 3))
+        gaps[:, 0] = cos * north + sin * east
+        gaps[:, 1] = np.abs(lateral) - self.width / 2
+        gaps[:, 2] = self.top - points[:, 2]
+        outside = np.maximum(gaps, 0.)
+        length = np.sqrt(np.einsum("ij,ij->i", outside, outside))
+        inside = length == 0.
+        local = outside / np.maximum(length, 1e-12)[:, None]
+        if inside.any():
+            local[inside, gaps[inside].argmax(axis=1)] = 1.
+        side = local[:, 1] * np.sign(lateral)
+        normal = np.empty((len(points), 3))
+        normal[:, 0] = local[:, 0] * cos - side * sin
+        normal[:, 1] = local[:, 0] * sin + side * cos
+        normal[:, 2] = -local[:, 2]
+        return length + np.minimum(gaps.max(axis=1), 0.), normal
 
     def as_dict(self):
         return {"type": "wall", "name": self.name, "point": list(self.point), "normal_deg": self.normal_deg,
@@ -253,6 +283,20 @@ class ShipHull:
     def world_point(self, local) -> np.ndarray:
         return np.asarray(local, float) @ self.R.T + np.asarray(self.center, float)
 
+    def contact_sdf_many(self, points):
+        """Exact plane on the straight parallel midbody. Tapers, deck and bilge use the full field."""
+        local = self.to_local(points)
+        x, y, z = local.T
+        hp = self.hp
+        half = hp["length"] / 2
+        side = np.abs(y) - hp["beam"] / 2
+        if (x.min() > -half + hp["stern"] + .1 and x.max() < half - hp["bow"] - .1
+                and z.max() < hp["draft"] - hp["bilge"] - .1
+                and np.all(side > np.maximum(z - hp["draft"], hp["top"] - z) + .1)
+                and np.all(side > np.maximum(x - half + hp["rake"], -half + hp["aperture"] - x) + .1)):
+            return side, np.sign(y)[:, None] * self.R[:, 1]
+        return self.sdf_many(points)
+
     def sdf_many(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         L = self.to_local(X)
         d = ship_hull_local_sdf(L, self.hp)
@@ -261,8 +305,10 @@ class ShipHull:
         near = d < 0.6
         if np.any(near):
             Ln, e = L[near], 0.02
-            grad = np.stack([ship_hull_local_sdf(Ln + off, self.hp) - ship_hull_local_sdf(Ln - off, self.hp)
-                             for off in (np.array([e, 0, 0]), np.array([0, e, 0]), np.array([0, 0, e]))], 1)
+            offsets = e * np.eye(3)[:, None, :]
+            pairs = np.concatenate((Ln + offsets, Ln - offsets))
+            samples = ship_hull_local_sdf(pairs.reshape(-1, 3), self.hp).reshape(6, -1)
+            grad = (samples[:3] - samples[3:]).T
             n_local[near] = grad / np.maximum(np.linalg.norm(grad, axis=1), 1e-9)[:, None]
         return d, n_local @ self.R.T
 
@@ -274,7 +320,7 @@ class ShipHull:
         hp = self.hp
         r = math.hypot(hp["length"] / 2, hp["beam"] / 2)
         c = np.asarray(self.center, float)
-        return np.array([c[0] - r, c[1] - r, hp["top"]]), np.array([c[0] + r, c[1] + r, hp["draft"]])
+        return np.array([c[0] - r, c[1] - r, c[2] + hp["top"]]), np.array([c[0] + r, c[1] + r, c[2] + hp["draft"]])
 
     def as_dict(self):
         hp = self.hp
@@ -336,6 +382,11 @@ class FieldMesh:
         self.snag_hold = snag_hold
         self.F, self.lo, self.h = _load_field(str(field_path))
         self.shape = np.array(self.F.shape)
+        _, ny, nz = self.F.shape
+        self._flat_field = self.F.ravel()
+        self._strides = np.array([ny * nz, nz, 1])
+        self._cell_offsets = np.array([x * ny * nz + y * nz + z
+                                       for z in (0, 1) for y in (0, 1) for x in (0, 1)])
         self.hi = self.lo + self.h * (self.shape - 1)
         self.origin = np.asarray(origin, float)
         self.heading_deg = float(heading_deg)
@@ -353,22 +404,39 @@ class FieldMesh:
     def to_local(self, X: np.ndarray) -> np.ndarray:
         return (X - self.origin) @ self.R          # R is orthonormal: inverse = transpose
 
-    def _lookup(self, L: np.ndarray) -> np.ndarray:
+    def _lookup(self, L: np.ndarray, gradient=False):
         g = (L - self.lo) / self.h
         g = np.clip(g, 0.0, self.shape - 1.000001)
         i = np.floor(g).astype(int)
         f = g - i
-        F = self.F
-        x0, y0, z0 = i[:, 0], i[:, 1], i[:, 2]
-        fx, fy, fz = f[:, 0], f[:, 1], f[:, 2]
-        c00 = F[x0, y0, z0] * (1 - fx) + F[x0 + 1, y0, z0] * fx
-        c10 = F[x0, y0 + 1, z0] * (1 - fx) + F[x0 + 1, y0 + 1, z0] * fx
-        c01 = F[x0, y0, z0 + 1] * (1 - fx) + F[x0 + 1, y0, z0 + 1] * fx
-        c11 = F[x0, y0 + 1, z0 + 1] * (1 - fx) + F[x0 + 1, y0 + 1, z0 + 1] * fx
+        # Gather each corner once. Distances and all three derivatives then
+        # use the same samples, including when a thin plate crosses a cell.
+        base = i @ self._strides
+        corners = self._flat_field[base[:, None] + self._cell_offsets]
+        v000, v100, v010, v110, v001, v101, v011, v111 = corners.T
+        fx, fy, fz = f.T
+        c00 = v000 * (1 - fx) + v100 * fx
+        c10 = v010 * (1 - fx) + v110 * fx
+        c01 = v001 * (1 - fx) + v101 * fx
+        c11 = v011 * (1 - fx) + v111 * fx
         d = (c00 * (1 - fy) + c10 * fy) * (1 - fz) + (c01 * (1 - fy) + c11 * fy) * fz
         # outside the grid the field only bounds the distance from below: add the gap to the box
-        gap = np.linalg.norm(np.maximum(self.lo - L, 0) + np.maximum(L - self.hi, 0), axis=1)
-        return d + gap
+        outside = L - np.clip(L, self.lo, self.hi)
+        gap = np.linalg.norm(outside, axis=1)
+        if not gradient:
+            return d + gap
+        # Differentiate the same trilinear interpolant used for distance.
+        dx0 = (v100 - v000) * (1 - fy) + (v110 - v010) * fy
+        dx1 = (v101 - v001) * (1 - fy) + (v111 - v011) * fy
+        grad = np.column_stack((dx0 * (1 - fz) + dx1 * fz, (c10 - c00) * (1 - fz) + (c11 - c01) * fz,
+                                (c01 - c00) * (1 - fy) + (c11 - c10) * fy)) / self.h
+        grad[outside != 0] = 0.
+        grad += outside / np.maximum(gap[:, None], 1e-12)
+        return d + gap, grad
+
+    def contact_sdf_many(self, points):
+        distance, grad = self._lookup(self.to_local(points), gradient=True)
+        return distance - self.thickness, grad @ self.R.T
 
     def sdf_many(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         L = self.to_local(np.atleast_2d(X))
@@ -378,8 +446,10 @@ class FieldMesh:
         near = d < 0.5                        # normals only matter for points about to touch
         if np.any(near):
             Ln, e = L[near], 0.5 * self.h
-            grad = np.stack([self._lookup(Ln + off) - self._lookup(Ln - off)
-                             for off in (np.array([e, 0, 0]), np.array([0, e, 0]), np.array([0, 0, e]))], 1)
+            offsets = e * np.eye(3)[:, None, :]
+            pairs = np.concatenate((Ln + offsets, Ln - offsets))
+            samples = self._lookup(pairs.reshape(-1, 3)).reshape(6, -1)
+            grad = (samples[:3] - samples[3:]).T
             n_local[near] = grad / np.maximum(np.linalg.norm(grad, axis=1), 1e-9)[:, None]
         return d, n_local @ self.R.T
 
@@ -416,6 +486,9 @@ class ContactEvent:
     severity: str            # touch / hard / severe
     where: str               # body location label
     vehicle_id: str = "default"
+    material: str | None = None
+    impulse_ns: float | None = None
+    possible_damage: bool = False
 
 
 class World:
@@ -445,14 +518,14 @@ class World:
         from .silt import SiltField
         self.silt_field = SiltField(self)
 
-    def configure_habitat(self, biome: str, seed: int, keep_clear=(), schools=None) -> None:
+    def configure_habitat(self, biome: str, seed: int, keep_clear=(), schools=None, patches=None) -> None:
         from .ecology import SeabedTerrain, create_habitat
         self.world_seed, self.biome = int(seed), biome
         self.obstacles = [o for o in self.obstacles if o.kind != "habitat"]
         relief = 1.4 if biome == "reef" else .5 if biome == "seagrass" else .18 if biome == "harbor" else 0.0
         self.terrain = SeabedTerrain(self.seabed_depth, self.world_seed, relief)
         self.habitat_entities, self.fish_schools = create_habitat(self, biome, self.world_seed, keep_clear,
-                                                                      schools)
+                                                                      schools, patches)
         self._obstacle_bounds = None
 
     def seabed_at(self, position: np.ndarray) -> float:
@@ -730,7 +803,8 @@ class World:
 
     def _bounds(self):
         cached = getattr(self, "_obstacle_bounds", None)
-        if cached is None or len(cached[0]) != len(self.obstacles):
+        if cached is None or self._bounds_list is not self.obstacles or len(cached[0]) != len(self.obstacles):
+            self._bounds_list = self.obstacles
             bounds = [ob.aabb() for ob in self.obstacles]
             cached = (np.array([b[0] for b in bounds]).reshape(-1, 3),
                       np.array([b[1] for b in bounds]).reshape(-1, 3))
@@ -767,7 +841,8 @@ class World:
         a, b = cached
         return np.flatnonzero(np.all(a <= hi + margin, axis=1) & np.all(b >= lo - margin, axis=1)).tolist()
 
-    def sdf_many(self, X: np.ndarray, candidates: list[int] | None = None, include_seabed: bool = True
+    def sdf_many(self, X: np.ndarray, candidates: list[int] | None = None, include_seabed: bool = True,
+                 *, hull_contact=False
                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Vectorised nearest-surface query for many points. Returns (dist, normal, obstacle index; -1 = seabed).
 
@@ -775,6 +850,10 @@ class World:
         The compiled query only chooses the winning obstacle. Distances are then read back from
         the same NumPy formulas as the unaccelerated path, so the values stay bit for bit.
         """
+        if hull_contact:
+            # Contact variants (finite wall caps, exact field gradients) differ from the compiled
+            # winner selection, so the hull proxy always reads the NumPy formulas.
+            return self._sdf_many_unaccelerated(X, candidates, include_seabed, hull_contact=True)
         accelerated = self._sdf_many_accelerated(X, candidates, include_seabed)
         if accelerated is not None:
             return accelerated
@@ -810,7 +889,7 @@ class World:
         return dist, normal, index
 
     def _sdf_many_unaccelerated(self, X: np.ndarray, candidates: list[int] | None = None,
-                                include_seabed: bool = True
+                                include_seabed: bool = True, *, hull_contact=False
                                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if not include_seabed:
             dist = np.full(len(X), 1e9)
@@ -855,7 +934,8 @@ class World:
             if i in far:
                 continue
             ob = self.obstacles[i]
-            d, n = ob.sdf_many(X)
+            query = getattr(ob, "contact_sdf_many", ob.sdf_many) if hull_contact else ob.sdf_many
+            d, n = query(X)
             closer = d < dist
             dist = np.where(closer, d, dist)
             normal[closer] = n[closer]

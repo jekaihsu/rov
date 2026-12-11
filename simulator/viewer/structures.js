@@ -16,6 +16,7 @@
 //   'above'     above the waterline, out of the vehicle's reach
 import * as THREE from 'three';
 import {chainSegment, harborStructures} from './harbor.js';
+import {sceneDensity} from './scene_density.js';
 import {harborShallows} from './harbor_shallows_scene.js';
 import {seeded} from './pile_growth.js';
 import {addInspectionFittings, bladeGeometry, sectionBlade} from './hull_details.js';
@@ -927,7 +928,7 @@ function buildOne(set, ob, consumed) {
     if (ob.kind === 'ladder') ladder(set, ob);
     else if (ob.kind === 'tyre') tyre(set, ob);
     else if (ob.kind === 'rudder') rudder(set, ob);
-    else if (ob.kind === 'wreck') plainBox(set, ob, 'wreck');
+    else if (ob.kind === 'wreck' || ob.kind === 'wreck_plate') plainBox(set, ob, 'wreck');
     else if (ob.kind === 'deck' || ob.kind === 'debris_block' || ob.kind === 'mudmat') plainBox(set, ob, 'concrete');
     else plainBox(set, ob, 'steelPlate');
     return;
@@ -989,6 +990,7 @@ export function buildStructures(world, {detail = 'medium', makeMaterial, harborL
   const obstacles = (world.obstacles || []).filter((ob) => ob.kind !== 'habitat' && ob.type !== 'model' && !ob.embedded);
   harborStructures(set, obstacles, consumed, seeded, boxAt);
   harborShallows(set, obstacles, consumed, seeded, boxAt);
+  sceneDensity(set, obstacles, consumed);
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'scour_rock'), 'scour_rock');
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'toe_rock'), 'toe_rock');
   for (const ob of obstacles) {

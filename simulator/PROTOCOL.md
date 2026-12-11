@@ -264,6 +264,19 @@ log [{t, kind, text, stamp?}]   (last 8 lines, Traditional Chinese; optional `st
      `%Y/%m/%d %H:%M:%S`, same form as photo `create_time` — assumed App dive-log layout)
 ```
 
+Each hull contact onset can add optional fields to an entry in `events`. `material` is steel,
+concrete, net, sand, mud or biofouling. `impulse_ns` is the applied normal impulse in N·s and
+`speed` is the incoming surface-normal contact-point speed in m/s (the fastest point when one
+obstacle is touched at several points; `impulse_ns` is then their sum). Sustained scraping on the
+same obstacle counts once, and so does a slow re-touch (< 0.3 m/s) within 0.3 s of the last touch.
+Optional `state.score.collisions` counts all impact onsets for this vehicle in the current world,
+including those older than the 12 displayed events. The host omits it before
+the first contact. A hard impact requires speed > 0.3 m/s and impulse ≥ 1 N·s. A severe impact
+requires speed > 0.8 m/s and impulse ≥ 3 N·s and sets `possible_damage` to true. These thresholds
+and wet contact coefficients are provisional training assumptions pending vehicle impact measurements.
+While the net is loaded, optional `state.net_contact` gives the undeformed `point` and local
+displacement `offset` (both NED metres). The panel relaxes when this field disappears.
+
 ### Optional `power`: tether power budget / battery
 
 `state.power` (and each fleet entry) is an optional addition; existing fields keep their meaning.
@@ -370,10 +383,14 @@ scenario {key, name, brief, seed, visibility_m, time_limit_s, tether_length,
                             from the biome: reef oceanic, seagrass coastal, harbor harbour, fresh water
                             fresh_clear, otherwise shelf. Presentation only: physics and visibility_m are
                             unchanged; clients that do not know it use their generic water.)
-          start_depth_hold} (optional bool. When true, the viewer turns depth hold on after the lock latch
+          start_depth_hold, (optional bool. When true, the viewer turns depth hold on after the lock latch
                             so the vehicle stays at start_pos depth and the spawn attitude until the pilot
                             moves heave, pitch or yaw. Absent means the motors stay locked as before.
                             Presentation of the launch only; the depth loop and SDK fields are unchanged.)
+          start_lamps}      (optional int 1 or 2. The LED switch (rc.right_switch) the launch starts with, as
+                            a pilot switches the lamps on during a descent to a dark site. The host starts
+                            rc.right_switch there and the viewer keeps it until echoed; then it is the
+                            pilot's. Absent means 0, lamps off, as before.)
 spool [n,e,d]         tether spool / deployment point on the surface
 start_pos [n,e,d]     ROV start position (the viewer's deployment intro ends here)
 catalogue [{key, name, brief}]  scenarios for a picker (includes "random")
