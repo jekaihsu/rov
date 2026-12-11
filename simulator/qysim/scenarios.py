@@ -208,9 +208,9 @@ def open_water() -> Scenario:
     return Scenario(
         "open_water", "開放水域熟悉", "四個檢查點圍成一圈，每段不到十二公尺。出去走西側，回來走東側，不要原路折返。",
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
-        # The launch pose is main's (the physics bench flies it). The site mooring stands off the first leg so
-        # its buoy stands on the right third of the onboard frame, about 4.5 m off once the vehicle has settled,
-        # the riser dropping out of frame below.
+        # The launch pose is main's; the physics bench pins it with main's layout (docs/physics/bench.md). The
+        # site mooring stands off the first leg so its buoy stands on the right third of the onboard frame, about
+        # 4.5 m off once the vehicle has settled, the riser dropping out of frame below.
         water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
         tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 5.8, 2.5, 25.0),
         # The last school holds station round the mooring riser, as fish do round buoys and their lines. Its home

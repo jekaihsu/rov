@@ -52,3 +52,29 @@ class PhysicsBench(unittest.TestCase):
         result = full_speed()
         self.assertLess(result.metrics["pitch_amp_deg"], PITCH_LIMIT_DEG)
         self.assertLess(result.metrics["yaw_rate"], YAW_RATE_LIMIT)
+
+    def test_live_open_water_coupled_stays_finite(self):
+        """The shipped open_water (mooring and all) flies the full coupled cycle stably.
+
+        Not banded: the bench pins its own layout (docs/physics/bench.md). This only checks that the
+        scenery the pilot sees keeps the coupled sim finite, the tether whole and the attitude normalised
+        for all 60000 steps; coupled_run raises on any of those.
+        """
+        from tools.physics_bench.cases import coupled_run, live_open_water
+
+        sim = live_open_water()
+        self.assertTrue(any(o.name.startswith("Site mooring") for o in sim.scenario.obstacles))
+        rows = coupled_run(sim)
+        self.assertEqual(rows.shape, (60000, 5))
+        self.assertTrue(np.isfinite(rows).all())
+        self.assertFalse(sim.tether.broken)
+
+    def test_bench_open_water_layout_is_pinned(self):
+        """The bench's open_water carries the pinned layout, not the live scene dressing."""
+        from tools.physics_bench.cases import PINNED_OPEN_WATER, open_water
+
+        sc = open_water().scenario
+        self.assertEqual(list(sc.obstacles), [])
+        self.assertEqual([tuple(s["home"]) for s in sc.fish_schools], list(PINNED_OPEN_WATER["fish_schools"]))
+        self.assertEqual({s["count"] for s in sc.fish_schools}, {12})
+        self.assertEqual(tuple(sc.start_pos), (0, 0, 2))
