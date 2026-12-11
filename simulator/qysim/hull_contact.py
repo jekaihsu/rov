@@ -66,7 +66,24 @@ def inverse_mass_matrix(vehicle):
 
 
 def small_solve(matrix, rhs):
-    """Solve a 2x2..6x6 system directly; fall back to least squares when it is singular."""
+    """Solve a 1x1..6x6 system directly; fall back to least squares when it is singular.
+
+    One and two rows (a single contact, or the usual two pontoons) use the closed form: the
+    LAPACK call costs more than the arithmetic at this size.
+    """
+    count = len(rhs)
+    if count == 1:
+        pivot = float(matrix[0, 0])
+        if abs(pivot) > 1e-12:
+            return np.array([rhs[0] / pivot])
+    elif count == 2:
+        a, b = float(matrix[0, 0]), float(matrix[0, 1])
+        c, d = float(matrix[1, 0]), float(matrix[1, 1])
+        det = a * d - b * c
+        if det != 0. and abs(det) > 1e-9 * (abs(a * d) + abs(b * c)):
+            solution = np.array([(d * rhs[0] - b * rhs[1]) / det, (a * rhs[1] - c * rhs[0]) / det])
+            if np.abs(solution).max() < 1e9:
+                return solution
     try:
         solution = np.linalg.solve(matrix, rhs)
     except np.linalg.LinAlgError:
