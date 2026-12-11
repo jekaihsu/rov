@@ -100,6 +100,7 @@ class SensorConfig:
     depth_reference_c: float = 26.0
     depth_temp_m_per_c: float = 0.0004
     vertical_fusion_tau_s: float = 0.5      # pressure + vertical accelerometer complementary filter
+    vertical_reset_m: float = 0.5           # innovation gate that re-initialises the depth-rate filter
     # Accelerometer leveling gain of the attitude filter. 0.7 s made the estimate an inclinometer that tracks the
     # full apparent-gravity tilt within 2 s; a gyro-led filter corrects over about 10 s, so a 1-2 s push leaves
     # 10-20 % of atan(a/g), the usual MEMS dynamic-accuracy range [assumption, not X1 data].
@@ -546,8 +547,12 @@ class SensorSuite:
             elapsed = self.time - self.depth_sample_time
             omega = 1.0 / cfg.vertical_fusion_tau_s
             residual = sample - self.depth_est
-            self.depth_est += min(1.0, 2.0 * omega * elapsed) * residual
-            f.vz += omega * omega * elapsed * residual
+            if abs(residual) > cfg.vertical_reset_m:
+                # Gross innovation (a relocated or re-spawned vehicle): re-initialise instead of kicking the rate.
+                self.depth_est = sample
+            else:
+                self.depth_est += min(1.0, 2.0 * omega * elapsed) * residual
+                f.vz += omega * omega * elapsed * residual
             self.depth_sample_time = self.time
             f.depth = sample
         if self._due("echo", dt, cfg.echo_rate_hz):

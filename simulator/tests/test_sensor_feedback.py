@@ -149,3 +149,13 @@ class FeedbackTests(unittest.TestCase):
         sim.rc_physical.set_channel("right_ud", 1800)
         sim.step()
         self.assertIsNone(sim.nav.hold)
+
+    def test_relocation_reinitialises_the_depth_rate_filter(self):
+        sim = Simulator("open_water", 35)
+        for _ in range(50):
+            sim.sensors.step(sim.dt, sim)
+        sim.vehicle.s.pos[2] += 5.0
+        for _ in range(10):
+            sim.sensors.step(sim.dt, sim)
+        self.assertLess(abs(sim.sensors.frame.vz), 0.05)
+        self.assertAlmostEqual(sim.sensors.depth_est, sim.sensors.frame.depth, delta=0.01)
