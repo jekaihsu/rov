@@ -12,7 +12,9 @@
 //   const dressing = installReefDressing(group, world, 'medium');   // null when the site is not a reef
 //   dressing?.update(timeSeconds);
 import * as THREE from 'three';
-import {createFishMesh, createSchoolMotion, fishGeometry, fishMaterial, updateSchoolMotion} from './fish_life.js';
+import {createFishMesh, createSchoolMotion, fishGeometry, fishMaterial, replaceFishBody,
+  updateSchoolMotion} from './fish_life.js';
+import {kitMaterial, loadKitSpecies} from './fish_kit.js';
 
 export const CORAL_STYLES = ['massive', 'branching', 'table', 'fan', 'sponge', 'finger'];
 // Colony colours as they look in white light. Browns, olives and lavenders keep some contrast in blue-green
@@ -424,13 +426,22 @@ function scatterRecruits(group, world, corals, count, random) {
   });
 }
 
-// Site-attached reef fish by species (fish_life.js bodies): small damselfish, butterflyfish and surgeonfish in
-// their own colour patterns (fish_life.js SPECIES). One instanced mesh per species, all named 'reef-fish'.
+// Site-attached reef fish by species. Each starts on a fish_life.js body (its motion parameters stay) and swaps to
+// the photo-modelled CC0 Fish Kit body of a reef species of similar size (fish_kit.js, models/CREDITS.md) once that
+// loads: young grunts, rockfish and nibblers. One instanced mesh per species, all named 'reef-fish'.
 const REEF_SPECIES = [
-  {name: 'damsel', share: 0.5},
-  {name: 'butterfly', share: 0.25},
-  {name: 'surgeon', share: 0.25},
+  {name: 'damsel', share: 0.5, kit: 'isaki_young'},
+  {name: 'butterfly', share: 0.25, kit: 'mebaru'},
+  {name: 'surgeon', share: 0.25, kit: 'kuchibuto'},
 ];
+
+// The distance body (about 700 triangles) keeps forty-odd station-keeping fish cheap on every tier.
+function useKitBody(mesh, species) {
+  if (typeof document === 'undefined') return;
+  loadKitSpecies(species).then(function swapReefBody(asset) {
+    if (mesh.parent) replaceFishBody(mesh, asset.distance, kitMaterial(asset, 'distance'));
+  }, () => false);
+}
 
 function reefFish(group, corals, count, random, detail) {
   // Site-attached fish hold station over the larger colonies in small groups.
@@ -460,6 +471,7 @@ function reefFish(group, corals, count, random, detail) {
     mesh.name = 'reef-fish';
     mesh.userData.observationIgnore = true;
     group.add(mesh);
+    useKitBody(mesh, kind.kit);
     schools.push({mesh, fish, motion: createSchoolMotion(fish, kind.name, random)});
   });
   return schools;

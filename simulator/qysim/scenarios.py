@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 
 from . import site_dressing as dressing
+from . import scene_density
 from .fleet_names import WRECK_NAME
 from .flow import AiryWave, Tide
 from .silt import seabed_type_for as silt_seabed_type
@@ -86,6 +87,8 @@ class Scenario:
     water_type: str | None = None
     # Optional scenario-placed fish schools ({"home": (n, e, d), "count": int}); None: the biome's random schools.
     fish_schools: list | None = None
+    # Optional dense habitat patches added to the biome layout (ecology.add_patches); None: the layout alone.
+    habitat_patches: list | None = None
 
     # Preserve the seeded benthic layout when moving a launch point horizontally.
     habitat_origin: tuple | None = None
@@ -96,6 +99,9 @@ class Scenario:
     # Arm depth hold on the spawn depth once the motors are free, and keep the launch attitude until the
     # pilot moves heave, pitch or yaw. Presentation of the launch only: the depth loop itself is unchanged.
     start_depth_hold: bool = False
+    # The pilot's lamp switch at launch (rc right_switch 0, 1 or 2): a deep, dark site is entered with the lamps
+    # already on, as a pilot switches them on during the descent. The pilot can switch them off at any time.
+    start_lamps: int = 0
     # Optional presentation weather (qysim/weather.py). Story scenarios only; None: the viewer's clear morning.
     weather: dict | None = None
 
@@ -109,6 +115,7 @@ class Scenario:
                 "water_type": water_type_for(self.biome, self.water_type, self.water),
                 **({"weather": dict(self.weather)} if self.weather else {}),
                 **({"start_depth_hold": True} if self.start_depth_hold else {}),
+                **({"start_lamps": int(self.start_lamps)} if self.start_lamps else {}),
                 **({"aquaculture": _aquaculture_summary(self.key)}
                    if is_pen_site(self.key) else {})}
 
@@ -201,9 +208,14 @@ def open_water() -> Scenario:
     return Scenario(
         "open_water", "開放水域熟悉", "四個檢查點圍成一圈，每段不到十二公尺。出去走西側，回來走東側，不要原路折返。",
         seabed_depth=25.0, current=CurrentProfile(0.3, 45, 0.3, 45, 0.1, 45, TI_SHELTERED),
+        # The launch pose is main's; the physics bench pins it with main's layout (docs/physics/bench.md). The
+        # site mooring stands off the first leg so its buoy stands on the right third of the onboard frame, about
+        # 4.5 m off once the vehicle has settled, the riser dropping out of frame below.
         water_type="oceanic", visibility_m=16, start_pos=(0, 0, 2), start_heading_deg=0,
-        tether_length=30.0,
-        fish_schools=[{"home": p, "count": 12} for p in pts],
+        tether_length=30.0, obstacles=scene_density.site_mooring("Site mooring", 5.8, 2.5, 25.0),
+        # The last school holds station round the mooring riser, as fish do round buoys and their lines. Its home
+        # is deep (17 m), so the spawn frame draws it at card detail (no extra atlas load).
+        fish_schools=[{"home": p, "count": 12} for p in pts] + [{"home": (5.4, 3.2, 17.0), "count": 26}],
         objectives=[Objective("checkpoint", f"檢查點 {i + 1}", p, radius=2.2) for i, p in enumerate(pts)]
                    + [Objective("surface", "回到投放點上浮", (-2, 0, 0.8), radius=3.5)])
 
@@ -219,7 +231,15 @@ def jacket_inspection() -> Scenario:
         seabed_depth=sea, obstacles=obs, current=CurrentProfile(1.5, 80, 1.0, 95, 0.4, 110, TI_OFFSHORE,
                                                               tide=Tide(kind="rotary", minor_ratio=0.3),
                                                               wave=AiryWave(0.45, 4.0, 75)),
-        visibility_m=8.0, start_pos=(0, 0, 3), spool_pos=(-4, 0, 0), tether_length=60.0,
+        visibility_m=8.0,
+        # Launch 4 m down-current of leg D, outside the legs' compass deviation, looking back along the leg's wake:
+        # the leg stands on the right third, and while the pilot settles the current only backs the vehicle away
+        # along that line of sight (4 m to under 8 m in 12 s). Depth hold keeps depth and attitude.
+        start_pos=(14.8, 10.0, 6.0), start_heading_deg=254, start_pitch_deg=-6, start_depth_hold=True,
+        near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=60.0,
+        # Jackets work as artificial reefs: schools hold round the legs and braces (fish_kit offshore species).
+        fish_schools=[{"home": p, "count": 30} for p in ((13.0, -1.5, 4.0), (27.5, 6.5, 12.0),
+                                                         (20.0, -9.5, 18.0), (12.0, 7.5, 24.0))],
         objectives=objs + [Objective("surface", "回收上浮", (-3, 0, 0.5), radius=3.0)], time_limit_s=1200)
 
 
@@ -231,7 +251,14 @@ def monopile_current() -> Scenario:
         "monopile_current", "單樁抗流懸停", "直徑 6 m 單樁，1.8 kn 橫流（纜線拖曳會吃掉大半推力）。在樁前 1.5 m、深 12 m 處抗流懸停 30 秒，不可碰樁。",
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
-        visibility_m=10.0, start_pos=(0, 0, 3), spool_pos=(-4, 0, 0), tether_length=30.0,
+        visibility_m=10.0,
+        # Launch south-east of the pile, motors locked as on main (a depth-hold launch would pin the vehicle to
+        # this point until it is unlocked). It weathervanes into the current about 6 m off the pile, which stands
+        # on the left third, the boat landing to the right; the pile's wake then draws it slowly closer.
+        start_pos=(6.0, 3.8, 3.5), start_heading_deg=348,
+        near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
+        # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
+        fish_schools=[{"home": p, "count": 30} for p in ((11.0, 4.5, 6.0), (9.5, -4.0, 15.0), (16.0, 6.0, 24.0))],
         objectives=[Objective("station_keep", "樁前 12 m 懸停 30 秒", stand, radius=1.0, hold_s=30.0,
                               face_point=(15.0, 0.0, 12.0))])
 
@@ -289,11 +316,19 @@ def wreck_survey() -> Scenario:
         pts.append((25 + c * lx - s * ly, 5 + s * lx + c * ly, sea - 4.0))
     return Scenario(
         "wreck_survey", "沉船調查", "水深 30 m、能見度 4 m，繞沉船一圈拍攝四個面。碰到海床會揚起泥沙；注意桅桿。",
-        seabed_depth=sea, obstacles=[wreck] + snag_features(wreck) + wreck_debris(25.0, 5.0, sea, yaw_deg=35.0),
+        seabed_depth=sea,
+        obstacles=[wreck] + snag_features(wreck) + wreck_debris(25.0, 5.0, sea, yaw_deg=35.0)
+        + scene_density.wreck_scatter(wreck),
+        # Site-attached schools over the forecastle, the starboard debris band, the stern and the port side.
+        fish_schools=[{"home": tuple(round(float(v), 2) for v in wreck.world_point(p)), "count": 28}
+                      for p in ((19.5, -1.0, 8.0), (4.0, -9.0, 3.6), (-18.0, -5.0, 4.5), (2.0, 7.0, 4.5))],
         current=CurrentProfile(0.8, 200, 0.6, 210, 0.3, 220, TI_OFFSHORE),
         visibility_m=4.0,
-        # Off the starboard bow, at deck height, nose down so the stem crosses open water.
-        start_pos=(36.5, 19.5, 25.4), start_heading_deg=320, start_pitch_deg=-8, start_depth_hold=True,
+        # Low off the starboard bow, 2-3 m from the flare in the 4 m visibility, lamps on as a pilot has them at
+        # 28 m (without them the hull is lost in the gloom beyond 2 m): the bow's side and the anchor chain draped
+        # down it fill the left of the frame, a fallen plate lies at its foot and the lost pot on the silt to the right.
+        start_pos=(36.2, 22.12, 28.2), start_heading_deg=340, start_pitch_deg=-14, start_depth_hold=True,
+        start_lamps=2,
         near_from=(67.0, 20.5, 3.0),
         spool_pos=(-4, 0, 0), tether_length=80.0,
         seabed_type="silt", bnl_height_m=1.5, bnl_mg_l=1.0,      # provisional silted wreck site
@@ -406,7 +441,12 @@ def coral_reef() -> Scenario:
     return Scenario("coral_reef", "珊瑚礁生態觀察", "沿珊瑚礁觀測帶拍攝珊瑚與魚群，保持離底距離，避免接觸生物。",
                     seabed_depth=14, biome="reef", visibility_m=18,
                     current=CurrentProfile(.55, 60, .35, 75, .12, 90, TI_OFFSHORE),
-                    start_pos=(0, 0, 3), tether_length=70,
+                    # Launch over the reef edge, nose down at a bommie field on the way to the west transect. No
+                    # depth-hold launch: this is the default free dive, where the pilot unlocks the motors themself.
+                    start_pos=(0, 0, 8.5), start_heading_deg=340, start_pitch_deg=-14,
+                    habitat_origin=(0, 0, 3), near_from=(0.0, 0.0, 3.0), tether_length=70,
+                    habitat_patches=[{"centre": (8.5, -3.0), "radius": 5.5,
+                                      "counts": {"coral": 30, "rock": 6, "seastar": 8}}],
                     objectives=[Objective("inspect", "礁區西側觀測", (16, -12, 9), 2.5, hold_s=8),
                                 Objective("inspect", "礁區東側魚群調查", (35, 12, 9), 2.5, hold_s=8),
                                 Objective("surface", "回到投放區", (-2, 0, .5), 3)])
@@ -416,7 +456,11 @@ def seagrass_meadow() -> Scenario:
     return Scenario("seagrass_meadow", "海草床低干擾調查", "淺水海草床與沙地，緩速離底航行；近底推進器會揚起局部泥沙。",
                     seabed_depth=9, biome="seagrass", visibility_m=12,
                     current=CurrentProfile(.4, 110, .3, 100, .10, 95, TI_SHELTERED),
-                    start_pos=(0, 0, 2), tether_length=60,
+                    # Launch above the meadow edge, nose down over a dense bed with a few rocks and sea stars.
+                    start_pos=(0, 0, 5.0), start_heading_deg=10, start_pitch_deg=-16,
+                    habitat_origin=(0, 0, 2), near_from=(0.0, 0.0, 2.0), tether_length=60,
+                    habitat_patches=[{"centre": (8.0, 1.5), "radius": 6.0,
+                                      "counts": {"seagrass": 320, "rock": 4, "seastar": 10}}],
                     objectives=[Objective("inspect", "海草床樣區 A", (14, -9, 6), 2, hold_s=8),
                                 Objective("inspect", "海星與沙地樣區 B", (32, 8, 6), 2, hold_s=8),
                                 Objective("surface", "返回投放區", (-2, 0, .5), 3)])

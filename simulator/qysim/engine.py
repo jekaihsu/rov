@@ -144,7 +144,8 @@ class Simulator:
             clear = [sc.habitat_origin or sc.start_pos, sc.spool_pos]
             clear.extend(o.point for o in sc.objectives if o.point is not None)
             self.world.configure_habitat(getattr(sc, "biome", "temperate"), sc.seed or 0, keep_clear=clear,
-                                         schools=getattr(sc, "fish_schools", None))
+                                         schools=getattr(sc, "fish_schools", None),
+                                         patches=getattr(sc, "habitat_patches", None))
             from .inspection_finds import populate
             populate(self.world, sc.key)
             self.world.configure_silt(sc_mod.silt_seabed_type(sc.biome, sc.seabed_type), sc.bnl_height_m, sc.bnl_mg_l)
@@ -171,6 +172,7 @@ class Simulator:
         self.controller = FlightController(self.vehicle)
         self.nav = Navigator(self.geo)
         self.rc_physical = RCState()
+        self.rc_physical.right_switch = int(getattr(sc, "start_lamps", 0))
         self.rc_sdk = RCState()
         self.input_latched = False
         self.control_generation = getattr(self, "control_generation", 0) + 1
