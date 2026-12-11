@@ -180,6 +180,35 @@ Haswell 4 執行緒）：`cross_kernel.py compare` exit 0。pile 兩組摘要相
 cable_10m_0.25ms（peak_N、mean_N、gland_N）、cable_10m_0.5ms（mean_N 1.825、gland_N）與 coupled_stability（snap_fwd_N 3.231、snap_rev_N 2.660、
 excursion_m 曲線）失敗，與 main 的張力統計改版相同；本次沒有動到這些帶。
 
+## PE 換版（2026-12-11，在 main `c0199e48` 上）
+
+基底：`task/PE-sensors` 合併 main `c0199e48`（PD #151、#181 張力統計、T1 #134 固定場景）。指令：`python simulator/tools/physics_bench/regenerate.py --basis ...`，帶寬規則不變。只有用擬真感測層的 coupled_stability 變動；其他工況與曲線逐位元不變（timing 為固定預算）。
+
+逐項歸因（在記憶體中逐一關掉 PE 的新項、固定場景照舊；全部關掉時與 main 逐位元相同）：
+
+| 只開啟 | peak_J | max_excursion_m | snap_fwd_N | snap_rev_N | mean_N |
+|---|---|---|---|---|---|
+| 全關（＝main） | 0.1376 | 0.604 | 3.913 | 3.495 | 0.396 |
+| 各儀表獨立亂數流 | 0.1548 | 0.733 | 3.617 | 2.663 | 0.397 |
+| 加速度造成的姿態誤差（τ 10 s） | 0.1376 | 0.604 | 3.752 | 3.576 | 0.397 |
+| 壓力＋垂向加速度垂速 | 0.1380 | 0.607 | 4.355 | 3.482 | 0.397 |
+| 全開（新參考） | 0.1590 | 0.721 | 3.705 | 2.860 | 0.398 |
+
+超出舊帶的摘要指標與理由：
+
+| 指標 | 舊值〔舊帶〕 | 新值 | 理由 |
+|---|---|---|---|
+| snap_fwd_N | 3.913 N〔3.717, 4.109〕 | 3.705 N（−5.3%） | 甩直尖峰的高度取決於鬆桿後機體在纜線拉直那一刻的速度。三項疊加：姿態估計在前推時看起來略為抬頭，控制器把實際機體壓低一點，鬆桿後回衝較緩（單獨 −4%）；新的 DVL 雜訊序列讓定點參考與阻尼速度不同（單獨 −7.6%）；垂速改成濾波估計後，前推時定深阻尼稍晚，機體略有起伏（單獨 +11%）。時刻 7.77 s 在帶內 |
+| snap_rev_N | 3.495 N〔3.320, 3.670〕 | 2.860 N（−18%） | 主要是亂數流分開後第一個後推週期的 DVL 雜訊序列不同（單獨 −24%）：後推鬆桿時航位推算的參考點不同，定點拉回的距離較短，纜線拉直時速度較低。姿態誤差單獨 +2%、垂速單獨 −0.4% |
+| max_excursion_m | 0.604 m〔0.574, 0.634〕 | 0.721 m | 由航位推算雜訊序列主導、對種子敏感（PA 已說明）；只換亂數流即 0.733 m。定深加定點量測（jacket_inspection、0.5 節）水平最大／RMS 12.8／7.4 mm，main 31.8／20.5 mm |
+| peak_J | 0.138 J〔0.131, 0.144〕 | 0.159 J | 同上，某次重新鎖點時的修正較大；mean_J +1.8% 在帶內 |
+
+雜訊序列造成的移動不是物理改變，是同一雜訊模型的另一個實現；本換版沒有挑種子。
+
+**跨核心**（預設 SkylakeX、Prescott、Nehalem、Sandybridge、Haswell 各 1 執行緒，netlib 參考 BLAS）：`cross_kernel.py compare` **exit 0**。coupled_stability 相對差 peak_J 1.8e-3、mean_J 5.6e-5、max_excursion_m 9.4e-4、mean_N 1.4e-4、rms_N 2.1e-4、snap_fwd_N 2.2e-10、snap_fwd_time_s 0、snap_rev_N 9.2e-10；excursion_m 逐點 0.024 倍容差。
+
+**10% 阻力敏感度**：記憶體中 `cd_normal` × 1.1，coupled_stability 失敗於 snap_rev_N（3.338 N，+17%，超出〔2.717, 3.002〕；snap_fwd_N 3.590 N，−3.1%，帶內），cable_10m_0.5ms 失敗於 mean_N（1.825 N 超出〔1.629, 1.801〕）與 gland_N 曲線。兩者都是跨核心穩定的統計量，不是靠時序混沌。
+
 ## 跨 CPU 與曲線穩定性（2026-12-10）
 
 CI 的 GitHub runner 在 coupled_stability 的 gland_N 逐點曲線上失敗（同一點本機 Prescott 核心也重現）。耦合纜線＋定點迴路約 8 s 後會把浮點運算順序的差異放大成張力尖峰出現在不同 tick，所以單一機器產生的逐點帶不適合跨 CPU 基準。量測方法：
