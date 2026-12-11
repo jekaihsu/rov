@@ -1,5 +1,5 @@
 {
-  "basis": "task/PB-tether-physics e0c405d9 (main ec6e684c merged), regenerated 2026-12-10. Simulation regression only.",
+  "basis": "main 24ced038 (PC #152 merged), regenerated 2026-12-11 for the coupled_stability snap statistics. Simulation regression only.",
   "curve_peak_fraction": 0.05,
   "curve_abs_floor": 1e-08,
   "statistics_only_columns": {
@@ -17,7 +17,8 @@
     "timing": "Requested 2 ms budget applied to warmed mean thread CPU per full open_water step. Wall and CPU tails reported separately.",
     "surge_coast": "Surge is the first 4 s of full thrust. Coast is the following 2 s. The window dates from before PA (#153), when yaw ran away after about 7 s; it is kept so the metrics stay comparable. Half-width is 5 percent of the reference value, or one 100 Hz sample for times when that is wider. On the PA references, OpenBLAS at 1 and 4 threads gave bit-identical traces; netlib reference BLAS and the OpenBLAS Prescott kernel differed by at most 4e-4 relative (coupled_stability peak_J), far inside 5 percent, so the percent band is the cross-CPU allowance.",
     "full_speed": "Sixty seconds at full surge. pitch_amp_deg is the maximum absolute pitch and must stay below 3 degrees. yaw_rate is the maximum absolute yaw rate and must stay below 0.02 rad/s. These are spec limits, not bands from a run; PA (#153) brought main inside them, so the case is an ordinary test with a curve baseline. Do not widen these limits.",
-    "statistics_only": "Measured with cross_kernel.py over OpenBLAS Prescott (Katmai kernel), Nehalem, Sandybridge, Haswell and SkylakeX at 1 and 4 threads and netlib reference BLAS, full 100 Hz traces against the default kernel: coupled_stability gland_N moved up to 23x and hull_kinetic_J up to 0.19x of their pointwise curve tolerance (the tether-and-hold loop amplifies floating-point order after about 8 s), above the 0.1 stable fraction. Both are compared through peak, mean, RMS (tension) and time of peak instead; those statistics moved at most 3.9e-4 relative, more than 100x inside the 5 percent bands. Every other curve column stayed under 0.009x of its tolerance and remains pointwise. A +10 percent tether normal drag still fails the case (peak_N -10 percent)."
+    "statistics_only": "Measured with cross_kernel.py over OpenBLAS Prescott (Katmai kernel), Nehalem, Sandybridge, Haswell and SkylakeX at 1 and 4 threads and netlib reference BLAS, full 100 Hz traces against the default kernel: coupled_stability gland_N moved up to 23x and hull_kinetic_J up to 0.19x of their pointwise curve tolerance (the tether-and-hold loop amplifies floating-point order after about 8 s), above the 0.1 stable fraction. Both are compared through statistics instead: hull energy peak and mean; tension mean, RMS and the snap peak of the first forward (0-10 s) and first reverse (10-20 s) thrust cycle, plus the time of the forward snap. Every other curve column stayed under 0.009x of its tolerance and remains pointwise.",
+    "coupled_tension": "The whole-run tension peak and its time were dropped (2026-12-11): late snap spikes lie within 2 percent of each other and their heights follow the amplified rounding, so on the sensor-feedback branch the peak moved 1.6 percent and its time 7.77 s vs 120.84 s across kernels, breaking the 10x margin. The two first-cycle snaps finish before the traces part (about 22 s on main, 10 s with sensor feedback); across Prescott, Nehalem, Sandybridge, Haswell, the default kernel and netlib BLAS they moved at most 9e-10 relative. Tether cd_normal x1.1 moves snap_fwd_N -17 percent and snap_rev_N -24 percent; the old whole-run peak moved -1.5 percent."
   },
   "cases": {
     "surge": {
@@ -247,10 +248,6 @@
         0.57382371,
         0.634226205
       ],
-      "peak_N": [
-        3.717253872,
-        4.108543753
-      ],
       "mean_J": [
         0.020176157,
         0.022299963
@@ -263,9 +260,17 @@
         0.477936071,
         0.528245132
       ],
-      "peak_time_s": [
+      "snap_fwd_N": [
+        3.717253872,
+        4.108543753
+      ],
+      "snap_fwd_time_s": [
         7.353,
         8.127
+      ],
+      "snap_rev_N": [
+        3.320044186,
+        3.669522522
       ]
     }
   }
