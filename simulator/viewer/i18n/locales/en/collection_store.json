@@ -17,5 +17,10 @@
   "poolwall": "Pool wall",
   "pile": "Pier pile",
   "leg": "Jacket leg",
-  "keel": "Bilge keel"
+  "keel": "Bilge keel",
+  "grate_fish": "Grating fish",
+  "barnacle": "Barnacle band",
+  "scuff": "Hull abrasion",
+  "shackle": "Lost shackle",
+  "feed": "Feed deposits"
 }

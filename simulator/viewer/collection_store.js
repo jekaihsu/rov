@@ -16,6 +16,7 @@ const STRINGS = localize('collection_store', {
   pile: '碼頭基樁',
   leg: '導管架樁腿',
   keel: '舭龍骨',
+  grate_fish: '格柵小魚', barnacle: '藤壺帶', scuff: '船底刮痕', shackle: '舊卸扣', feed: '沉積飼料',
 });
 export const COLLECTION_CATEGORIES = STRINGS;
 export const COLLECTION_LIMITS={image:12*1024*1024,total:80*1024*1024,index:4*1024*1024,archive:128*1024*1024,photos:500,results:2000};

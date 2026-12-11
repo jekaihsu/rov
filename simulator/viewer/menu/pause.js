@@ -3,6 +3,7 @@
 // objective and, in the expedition sea, the contracts on offer (play/contracts.js). While it is open the input
 // layer is blocked, so the pilot's own sticks are centred and held buttons released. A solo host also pauses the simulation; in a shared room the simulation
 // keeps running for everyone else. Settings reuse the launch menu's tabs over the in-game controls.
+import {getFidelity} from '../fidelity.js';
 import { createMenuNavigator, loadControllerDatabase, renderPrompts } from './navigator.js';
 import { acceptContract, contractBoard } from '../play/contracts.js';
 import { objectiveSummary } from '../play/mission_text.js';
@@ -30,6 +31,7 @@ import {
 } from '../feedback/index.js';
 
 const STRINGS = localize('menu.pause', {
+  disconnected: '手把已斷線。重新連接並將操控回中即可繼續。',
   title: '暫停',
   resume: '繼續',
   restart: '重新開始',
@@ -188,7 +190,7 @@ function buildSettings(input) {
 // order's confirmations and early hand-in from career/dive.js, recovery during a dive from procedure/index.js), so
 // a pad player reaches them without the mouse. A disabled entry shows its title as the reason.
 // tutorial: optional {tutorialLabel, renderTutorial(container)} (play/onboarding.js), listed as 操作教學.
-export function installPauseMenu({ input, send, state, replay = false, extraActions = null, tutorial = null }) {
+export function installPauseMenu({ input, send, state, replay = false, extraActions = null, tutorial = null, studio = null }) {
   const root = element('section', 'pause-menu');
   root.id = 'pauseMenu';
   root.hidden = true;
@@ -215,6 +217,7 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
   let tutorialPane = null;
   let view = 'list';
   let pausedByMenu = false;
+  let resumePending = false;
   let navigator = null;
   let restartArmed = false;
   function entry(id, label, handler) {
@@ -265,6 +268,17 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
       });
       offers.append(button);
     }
+    if (!replay && studio && getFidelity().get('photoMode') && state() && solo(state()) && isHost(state())
+        && !state().controller && !state().remote_control) {
+      const photo = element('button', 'menu-chip menu-chip-small', studio.label);
+      photo.id = 'enterPhotoMode';
+      photo.onclick = () => {
+        if (!getFidelity().get('photoMode')) return;
+        hide(true);
+        studio.open();
+      };
+      offers.append(photo);
+    }
     for (const action of replay ? [] : extraActions?.() || []) {
       const button = element('button', 'menu-chip menu-chip-small', action.label);
       button.type = 'button';
@@ -284,6 +298,9 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
     }
     objective.hidden = objective.hidden && !offers.children.length;
   }
+  getFidelity().subscribe(() => {
+    if (open) renderObjective();
+  });
   function renderRestart() {
     const current = state();
     restart.disabled = replay || !host(current);
@@ -321,7 +338,9 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
     if (replay) message = STRINGS.replay;
     else if (current && solo(current) && isHost(current) && !current.controller) {
       message = STRINGS.solo;
-      if (!current.paused) pausedByMenu = send({ type: 'pause', value: true });
+      // The preceding resume command may still be in transit when the controller disconnects.
+      if (!current.paused || resumePending) pausedByMenu = send({ type: 'pause', value: true });
+      resumePending = false;
     }
     [note.textContent, note.title] = message;
     renderObjective();
@@ -332,14 +351,34 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
     navigator?.start();
     showList();
   }
-  function hide() {
+  let disconnectedPad = null;
+  input.observeController(function controllerChanged(previous, frame, selection) {
+    if (resumePending && state()?.paused === false) resumePending = false;
+    if (replay || selection === 'keyboard') return;
+    if (disconnectedPad !== null) {
+      if (frame.pad?.id === disconnectedPad && !document.hidden &&
+          (frame.snapshot.rawAxes || frame.snapshot.axes).slice(0, 4).every(v => Math.abs(v) < 0.15) &&
+          frame.snapshot.buttons.every(v => v < 0.1)) hide();
+      return;
+    }
+    if (!previous || open || !state() || state().controller) return;
+    if (frame.devices.some(p => p.index === previous.index && p.id === previous.id)) return;
+    show();
+    disconnectedPad = previous.id;
+    note.textContent = STRINGS.disconnected;
+  });
+  function hide(transfer = false) {
+    disconnectedPad = null;
     if (!open) return;
     open = false;
     root.hidden = true;
     document.body.classList.remove(OPEN_CLASS);
     navigator?.setActive(false);
     navigator?.stop();
-    if (pausedByMenu) send({ type: 'pause', value: false });
+    if (transfer !== true) releasePause();
+  }
+  function releasePause() {
+    if (pausedByMenu) resumePending = send({ type: 'pause', value: false });
     pausedByMenu = false;
   }
   const { button: resume } = primaryButton('pauseResume', STRINGS.resume, { cap: false });
@@ -408,6 +447,7 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
     navigator = createMenuNavigator({
       database,
       handlers: {
+        blockPad: () => disconnectedPad !== null,
         scope() {
           return view === 'settings' ? main : side;
         },
@@ -425,6 +465,7 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
   return {
     show,
     hide,
+    releasePause,
     get open() {
       return open;
     },

@@ -11,7 +11,7 @@ import { neutraliseExposure, restoreExposureNeutral } from './fx/exposure.js';
 import { renderQualityState } from './render_quality.js';
 
 const modes = new WeakMap();
-const PROGRAM_KEY = '|water-optics-v3|';
+const PROGRAM_KEY = '|water-optics-v4|';
 
 const directional = 'getDirectionalLightInfo( directionalLight, directLight );';
 const hemisphere = 'getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )';
@@ -26,7 +26,7 @@ export function legacyWaterLook(renderer) {
 
 function lightLoop() {
   return THREE.ShaderChunk.lights_fragment_begin
-    .replace(directional, `${directional} directLight.color *= waterDaylight(vWaterWorld);`)
+    .replace(directional, `${directional} directLight.color *= waterDaylight(vWaterWorld) * waterCaustic(vWaterWorld);`)
     .replace(hemisphere, `${hemisphere} * waterDaylight(vWaterWorld)`)
     .replace(ambient, `${ambient} * waterDaylight(vWaterWorld)`)
     .replace(spotlight, `${spotlight}

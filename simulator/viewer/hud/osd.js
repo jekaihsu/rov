@@ -4,6 +4,7 @@
 // temperature, camera tilt) is left out rather than invented. Field labels stay short English abbreviations
 // like real inspection overlays (docs/reference/real-rov-research.md: VideoRay burns in "H" and "D"); the
 // lock and pause lines are instructions to the player, not burn-in, so they are in the player's language.
+import {STRINGS as FREE_DIVE} from '../free_dive_copy.js';
 import {linePull} from '../tether/feel.js';
 import { localize } from '../i18n/index.js';
 
@@ -98,7 +99,8 @@ function diveLine(s, w) {
   const items = [];
   const dive = s.expedition?.dive_id;
   if (dive) items.push(`${STRINGS.dive} ${String(dive).slice(0, 6).toUpperCase()}`);
-  if (w?.scenario?.name) items.push(w.scenario.name);
+  if (document.body.classList.contains('free-dive')) items.push(FREE_DIVE.title);
+  else if (w?.scenario?.name) items.push(w.scenario.name);
   return items.join(' · ');
 }
 
@@ -139,7 +141,7 @@ export function updateOsd(r, s, w, extra) {
   const dive = diveLine(s, w);
   if (dive) right.push(`<div class="k">${escapeText(dive)}</div>`);
   setHTML(parts.tr, right.join(''));
-  const [roll = 0, pitch = 0] = r.attitude || [];
+  const [roll = 0, pitch = 0] = s.euler || [];
   setHTML(parts.bl, row(STRINGS.pitch, signed(pitch, 1), 5) + row(STRINGS.roll, signed(roll, 1), 5));
   const mode = `${s.ctrl_mode || '—'} · ${STRINGS.levels[extra.assistLevel] || STRINGS.levels[0]}`;
   setHTML(parts.cable, `<span class="k">${escapeText(STRINGS.tether.padEnd(6))}</span> ${r.cable.toFixed(0)} m`);

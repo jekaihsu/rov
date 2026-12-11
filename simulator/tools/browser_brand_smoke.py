@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from _browser import http_base, launch, timeout, ws_base
-from _menu import open_main, wait_ready, wait_screen
+from _menu import open_internal, wait_ready, wait_screen
 
 OUT = Path(__file__).resolve().parents[1] / 'output' / 'brand-validation'
 MODELS = {'x1': 'R', 'bluerov2_heavy': 'O', 'falcon': 'V'}
@@ -25,7 +25,7 @@ CARD_FACTS = '''() => {
     chapter: window.__brandCard.last,
     title: card.querySelector('.brand-card-title').textContent,
     number: card.querySelector('.brand-card-number').textContent,
-    symbols: card.querySelectorAll('svg[data-symbol="pool"]').length,
+    symbols: card.querySelectorAll('svg[data-symbol="harbor"]').length,
     inGame: document.documentElement.classList.contains('in-game'),
     covers: card.getBoundingClientRect().width === innerWidth
       && card.getBoundingClientRect().height === innerHeight,
@@ -48,7 +48,7 @@ def check_menu(page, base):
       .filter(button => getComputedStyle(button).backgroundColor === accent).map(button => button.id)''', ACCENT)
     assert filled == ['titleStart'], filled
     page.screenshot(path=str(OUT / 'title.png'))
-    open_main(page)
+    open_internal(page)
     assert page.locator('.menu-brand svg.yx-mark-compact').is_visible(), 'header shows the compact mark'
     page.click('#entry-dive')
     wait_screen(page, 'modes')
@@ -75,7 +75,8 @@ def check_menu(page, base):
 
 
 def start_prologue(page, base):
-    # A node-format save still opens with the chapter card. New games have the directed pool shot.
+    # A node-format save still opens with the chapter card. New games have the directed harbour shot.
+    # The prologue dives in the harbour shallows (R1b), so its card draws the harbour symbol.
     page.add_init_script('''localStorage.setItem("rov.campaign.v1", JSON.stringify({
       completed: [], checkpoint: {chapter:"prologue", index:0}
     }))''')

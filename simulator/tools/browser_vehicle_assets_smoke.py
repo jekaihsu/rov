@@ -62,9 +62,10 @@ def check_default(browser):
     page, errors = open_game(browser, '', requests)
     result = page.evaluate(INSPECT)
     assert not result['hull'], 'default asset set must keep the training x1 model'
-    assert any(url.endswith('/models/rov.glb') for url in requests), requests
+    # The training LODs stream on demand (Y4): the chase camera sits beyond the LOD0 range, so a normal dive
+    # fetches rov_lod1.glb and must not pull the 486k-triangle rov.glb.
     assert any(url.endswith('/models/rov_lod1.glb') for url in requests), requests
-    assert any(url.endswith('/models/rov_lod2.glb') for url in requests), requests
+    assert not any(url.endswith('/models/rov.glb') for url in requests), requests
     assert not any('observation_rov' in url for url in requests), requests
     assert result['rotors'] == 6 and sorted(result['mapped']) == list(range(6)), result
     page.close()

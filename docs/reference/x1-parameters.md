@@ -1,22 +1,23 @@
 # X1 暫定參數
 
-參數及來源集中於 `simulator/qysim/vehicles.py`。
+唯一數值來源：`simulator/qysim/vehicles.py` 的 `X1_PARAMETERS`、`X1_TETHER_PARAMETERS`、`X1_TRIM_PARAMETERS`、`HYDRO_FITS`。
 實測後只改該表，再執行 `python docs/reference/export_x1_parameters.py`。
 目前沒有 measured。official 是廠商宣稱，reseller 是單一經銷商，published 是公開文獻採為模型預設（不是 X1 實測），estimated 是假設。
+`trim.*` 全部是暫定值，不是 X1 實測。
 
 | 參數 | 值（SI） | 等級 | 依據 |
 |---|---|---|---|
 | mass | `30.0` | official | real-rov-research.md: X1 官方 ≤30 kg（此處取上限） |
 | net_buoyancy | `2.943` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
-| gm | `0.03` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
-| added_mass | `(15.0, 25.0, 30.0)` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
+| gm | `0.12` | estimated | 暫定：縱向槳在重心下 68 mm，全速來流使抵消俯仰的向量槳不平衡，殘矩約 1 N·m；0.12 m 讓 4.5 kn 配平俯仰小於 3°。待濕重與回復力矩實測 |
+| added_mass | `(15.0, 15.0, 15.0)` | estimated | 暫定三軸同值。先前 (15, 25, 30) 的勢流 Munk 力矩在 4.5 kn 約 80 N·m/rad，大於暫定復原力矩，開迴路俯仰發散並卷入偏航；開架分離流未支持該細長體各向異性。待脈衝實測 |
 | inertia | `(1.1, 1.6, 1.8)` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | thruster_max | `148.0` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | motor_tau | `0.05047196008277468` | estimated | 暫定：沿用原繫樁推力上升時間 0.08 s，以 T ∝ n² 換算槳軸時間常數；待同步記錄轉速／推力 |
 | vmax | `(2.314998, 1.28611, 0.771666)` | reseller | real-rov-research.md: 經銷商分軸速度；前進亦有官網宣稱 |
 | wmax | `(2.0943951023931953, 1.5707963267948966, 1.5707963267948966)` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | quadratic_drag | `None` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
-| reverse_ratio | `0.9` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
+| reverse_ratio | `1.0` | estimated | 暫定中性值，不宣稱正反推不對稱；待 x1-measurement-checklist.md 正反推實測 |
 | thrust_asymmetry | `True` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | linear_drag | `(8.0, 12.0, 15.0, 1.0, 1.0, 1.0)` | estimated | 暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單 |
 | thrusters | `(('T1 PORT_FRONT', (0.25, -0.193, 0.032), (0.32, -0.54, -0.78)), ('T2 STBD_FRONT', (0.25, 0.193, 0.032), (0.32, 0.54, -0.78)), ('T3 PORT_AFT', (-0.251, -0.171, -0.035), (-0.28, -0.48, 0.83)), ('T4 STBD_AFT', (-0.251, 0.171, -0.035), (-0.28, 0.48, 0.83)), ('T5 PORT_LONG', (-0.061, -0.205, 0.068), (-1.0, 0.0, 0.0)), ('T6 STBD_LONG', (-0.061, 0.205, 0.068), (-1.0, 0.0, 0.0)))` | estimated | Blender 重建／工程假設，非實測；見 real-rov-research.md 幾何缺口 |
@@ -84,6 +85,21 @@
 | tether.substeps | `10` | estimated | 數值求解設定，非物理量；見 tether_solver.py |
 | tether.contact_cache_m | `0.01` | estimated | 數值求解設定，非物理量；見 tether_solver.py |
 | tether.accelerated | `True` | estimated | 數值求解設定，非物理量；見 tether_solver.py |
+| trim.rho_ref | `1025.0` | estimated | 暫定。既有模型 RHO（physics.py）；表層海水常用 1025 kg/m³。net_buoyancy 定義在此密度 |
+| trim.rho_fresh | `997.0` | estimated | 暫定。sensors.WATER_DENSITY 淡水；純水約 25°C 為 997 kg/m³。非現場水樣 |
+| trim.foam_density | `200.0` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。閉孔浮力塊遠輕於水，取 200 kg/m³ 作量級 |
+| trim.lead_density | `11340.0` | estimated | 鉛的標準密度。配重塊體積很小，只修正浮心；不是 X1 配重的實測 |
+| trim.foam_pos | `(0.0, 0.0, -0.16)` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。車頂中線，FRD 公尺，相對基準重心 |
+| trim.lead_pos | `(-0.12, 0.0, 0.14)` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。龍骨、略偏後；左右由求解放到重的另一側 |
+| trim.gripper_mass | `0.8` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。小型夾爪量級，約 1 kg 以內 |
+| trim.gripper_volume | `0.00012` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。金屬夾爪排水量遠小於質量 |
+| trim.gripper_pos | `(0.27, 0.0, 0.16)` | estimated | 暫定。與 arm_mount_body 相同，Blender 重建，非實測 |
+| trim.camera_mass | `0.45` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。加裝相機，不含已在基準質量裡的機上相機 |
+| trim.camera_volume | `0.00018` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。加裝相機排水量假設 |
+| trim.camera_pos | `(0.39, 0.0, -0.03)` | estimated | 暫定。與 camera_body 相同，Blender 重建，非實測 |
+| trim.lamp_mass | `0.35` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。加裝燈，不含已在基準質量裡的兩盞燈 |
+| trim.lamp_volume | `8e-05` | estimated | 暫定。非 X1 實測；見 x1-measurement-checklist.md 配平項。加裝燈排水量假設 |
+| trim.lamp_pos | `(0.36, 0.12, 0.02)` | estimated | 暫定。與 lamp_body 右舷燈相同，Blender 重建，非實測 |
 | hydro.added_centre_z | `-0.015` | estimated | 暫定：流體慣性中心取 CG 上方半個 GM |
 | hydro.rotary_added | `(0.275, 0.4, 0.45)` | estimated | 暫定：原有效轉動慣量的四分之一歸於附加慣量 |
 | hydro.diameter | `0.11` | estimated | 暫定：依重建導管外形估算槳徑，m |

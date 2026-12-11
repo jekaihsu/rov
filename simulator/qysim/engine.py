@@ -21,7 +21,6 @@ import numpy as np
 from . import scenarios as sc_mod
 from .controller import FlightController
 from .navigation import GeoFrame, Navigator, wrap_pi
-from .hull_contact import HullContact
 from .physics import KNOT, THRUSTERS, Vehicle, q_from_euler, q_matrix, q_rot
 from .rc import OPERATION_MODES, RCState, Shaping, ctrl_mode, pilot_command
 from .tether import GLAND_BODY, Tether, TetherParams
@@ -94,9 +93,11 @@ def vehicle_world_source(sim) -> dict:
         v._jet_layout = layout
     rotation = _body_to_world(s.q)
     outlets = s.pos + layout[0] @ rotation.T
-    # Water leaves opposite to the force the thruster puts on the vehicle.
-    jets = -np.where(s.thrust < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
-    magnitude = np.abs(s.thrust)
+    # Water leaves opposite to the force the thruster puts on the vehicle. The wash follows the
+    # propeller's own thrust at its shaft speed, not the force left after installation losses.
+    efflux = v.efflux_thrust() if hasattr(v, "efflux_thrust") else s.thrust
+    jets = -np.where(efflux < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
+    magnitude = np.abs(efflux)
     source = {"id": sim.vehicle_id, "light": sim.rc.right_switch, "pos": s.pos, "vel": v.world_velocity(),
               "thrust": float(np.mean(magnitude) / v.p.thruster_max),
               "jets": list(zip(outlets, jets, magnitude.tolist()))}
@@ -120,9 +121,14 @@ class Simulator:
         self.load_scenario(scenario, seed, shared_world=shared_world)
 
     # ── setup ─────────────────────────────────────────────────────────────
-    def load_scenario(self, key: str, seed: int | None = None, *, shared_world=None) -> None:
+    def load_scenario(self, key: str, seed: int | None = None, *, shared_world=None, instructor=None) -> None:
         mission_mode = getattr(getattr(getattr(self, "world", None), "mission_run", None), "mode", "scenario_training")
         sc = sc_mod.build(key, seed)
+        if shared_world is not None:
+            instructor = getattr(shared_world, "instructor_course", None)
+        if instructor:
+            from .campaign.custom import configure
+            configure(sc, instructor)
         self.rng = np.random.default_rng(sc.seed)
         self.current_rng = np.random.default_rng(sc.seed)
         self.scenario = sc
@@ -130,28 +136,43 @@ class Simulator:
         self.paused = False
         self.world = shared_world if shared_world is not None else World(sc.seabed_depth)
         if shared_world is None:
+            if instructor:
+                self.world.instructor_course = instructor
             self.world.obstacles = list(sc.obstacles)
             self.world.current = sc.current
             self.world.current.reseed(sc.seed or 0)
-            clear = [sc.start_pos, sc.spool_pos] + [o.point for o in sc.objectives if o.point is not None]
+            clear = [sc.habitat_origin or sc.start_pos, sc.spool_pos]
+            clear.extend(o.point for o in sc.objectives if o.point is not None)
             self.world.configure_habitat(getattr(sc, "biome", "temperate"), sc.seed or 0, keep_clear=clear,
-                                         schools=getattr(sc, "fish_schools", None))
+                                         schools=getattr(sc, "fish_schools", None),
+                                         patches=getattr(sc, "habitat_patches", None))
+            from .inspection_finds import populate
+            populate(self.world, sc.key)
             self.world.configure_silt(sc_mod.silt_seabed_type(sc.biome, sc.seabed_type), sc.bnl_height_m, sc.bnl_mg_l)
             self.world.visibility_m = sc.visibility_m
+            # Optional escape-hole attractor for the torn-pen emergency (presentation; soft school bounds).
+            aqua = sc.summary().get("aquaculture") or {}
+            escape = aqua.get("escape") if isinstance(aqua, dict) else None
+            hole_id = escape.get("hole_id") if isinstance(escape, dict) else None
+            hole = next((h for h in (aqua.get("holes") or []) if h.get("id") == hole_id), None)
+            self.world.escape_hole = None if hole is None else list(hole["pos"])
         self.geo = GeoFrame()
         self.vehicle = Vehicle(model_id=self.model_id)
-        self.hull_contact = HullContact(self.vehicle)
+        from .trim import scenario_trim
+        self.vehicle.trim_load = scenario_trim(self.vehicle, sc)
         self._flow_accel = FlowAccelerometer()
         self._flow_points = hull_flow_points(self.vehicle.definition)
         self._flow_grid = None
         self._flow_grid_seq = getattr(self, "_flow_grid_seq", 0)
         self.vehicle.seabed_depth = sc.seabed_depth
         self.vehicle.s.pos = np.array(sc.start_pos, float)
-        self.vehicle.s.q = q_from_euler(0.0, 0.0, math.radians(sc.start_heading_deg))
+        self.vehicle.s.q = q_from_euler(0.0, math.radians(sc.start_pitch_deg), math.radians(sc.start_heading_deg))
+        self._spawn_framing_released = False
         self.health = np.ones(len(self.vehicle.thrusters))
         self.controller = FlightController(self.vehicle)
         self.nav = Navigator(self.geo)
         self.rc_physical = RCState()
+        self.rc_physical.right_switch = int(getattr(sc, "start_lamps", 0))
         self.rc_sdk = RCState()
         self.input_latched = False
         self.control_generation = getattr(self, "control_generation", 0) + 1
@@ -194,6 +215,51 @@ class Simulator:
         if not hasattr(self.world, "mission_run"):
             self.world.mission_run = MissionRun(self, mission_mode)
         self._log("scenario", f"載入情境 {sc.name}")
+
+    def _hold_spawn_framing(self, locked: bool, keep_depth: bool, pilot: dict, heading: float | None) -> None:
+        """Keep a depth-hold launch looking at its subject until the pilot flies away from that pose.
+
+        The motors still start locked. Once depth hold is on and the sticks are centred, the existing
+        attitude and depth loops servo the spawn quaternion and the spawn depth. Nothing here changes
+        the controller or the vehicle model; it only refreshes set-points the loops already track.
+        """
+        scenario = self.scenario
+        if not getattr(scenario, "start_depth_hold", False) or self._spawn_framing_released:
+            return
+        if self.remote_control or heading is not None:
+            self._spawn_framing_released = True
+            return
+        moved = any(abs(float(pilot.get(axis, 0.0))) > 0.02 for axis in ("heave", "pitch", "yaw", "roll"))
+        if moved:
+            self._spawn_framing_released = True
+            return
+        offset = self.vehicle.s.pos - np.asarray(scenario.start_pos, float)
+        if float(np.linalg.norm(offset[:2])) > 3.0:
+            self._spawn_framing_released = True
+            return
+        if locked or not keep_depth:
+            return
+        self.controller.depth_hold = float(scenario.start_pos[2])
+        self.controller.q_hold = q_from_euler(
+            0.0, math.radians(scenario.start_pitch_deg), math.radians(scenario.start_heading_deg))
+
+    def _freeze_spawn_pose(self, locked: bool, keep_depth: bool) -> None:
+        """Hold the launch pose through the motor lock, before depth hold is armed.
+
+        Thrusters stay at zero while locked. Without this, a hitch that delays the unlock lets buoyancy
+        and the righting moment erase the framing before the existing loops can track it. Once depth hold
+        is on, those loops take over and this does nothing.
+        """
+        if self._spawn_framing_released or not getattr(self.scenario, "start_depth_hold", False):
+            return
+        if self.remote_control or (not locked and keep_depth):
+            return
+        state = self.vehicle.s
+        state.q = q_from_euler(
+            0.0, math.radians(self.scenario.start_pitch_deg), math.radians(self.scenario.start_heading_deg))
+        state.omega[:] = 0.0
+        state.pos[:] = np.asarray(self.scenario.start_pos, float)
+        state.vel[:] = 0.0
 
     def _prewrap(self, cfg: dict) -> None:
         """Lay the cable around a pile: spool -> helix (~``turns``) -> ROV, ending on the ROV's side
@@ -314,8 +380,6 @@ class Simulator:
         elif not locked and (self.nav.mode != "IDLE" or self.nav.hold is not None):
             if measured is None:
                 out = self.nav.step(dt, s.pos, self.yaw, v.world_velocity(), pilot, v.p.vmax[0])
-            elif not measured.dvl_valid and self.nav.mode != "VCCM":
-                out = None
             else:
                 out = self.nav.step(dt, measured.pos, measured.yaw, measured.vel_world, pilot, v.p.vmax[0])
             if out is not None:
@@ -328,6 +392,7 @@ class Simulator:
                     pilot["heave"] = 0.0
                 mode = "A"
 
+        self._hold_spawn_framing(locked, keep_depth, pilot, heading)
         self.last_pilot = pilot                    # final command (pilot or autopilot), for recordings
         if update_world:
             self.world.current.step_gust(dt, self.current_rng)
@@ -346,13 +411,19 @@ class Simulator:
         thr = self.power.apply(self, thr * self.thermal.thrust_scale, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity(), s.omega)
         n_events = len(self.world.events)
-        start, q0 = s.pos, s.q
+        w_contact = self.world.vehicle_contact(self.t, s.pos, s.q, s.vel, s.omega,
+                                               vehicle_id=self.vehicle_id,
+                                               hull_spheres=[(centre, self.vehicle.definition.hull_radius)
+                                                             for centre in self.vehicle.definition.hull_centres])
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
-        supply = self.power.voltage(self)
-        if supply is not None:
-            v.supply_voltage = supply
-        v.step(dt, thr, w_tether + self.tool_wrench + operation_wrench, hull_contact=True)
-        self.hull_contact.resolve(self.world, v, start, q0, dt, self.t, self.vehicle_id)
+        # The thrust map reads the loaded bus only. power.voltage() is the open-circuit
+        # estimate in state.power.voltage_v; using it here would stack that estimate on
+        # any command limit. apply() publishes bus_v when a supply model has one.
+        bus = getattr(self.power, "bus_v", None)
+        if bus is not None:
+            v.supply_voltage = float(bus)
+        v.step(dt, thr, w_tether + w_contact + self.tool_wrench + operation_wrench)
+        self._freeze_spawn_pose(locked, keep_depth)
         if update_world:
             self.world.step(dt, vehicles=[self.world_source()])
             from .operations import step_objects
@@ -392,11 +463,27 @@ class Simulator:
     def world_source(self) -> dict:
         return vehicle_world_source(self)
 
+    def flow_query_points(self) -> np.ndarray:
+        """World points for ``_sample_flow``: the CG, then the hull extremes.
+
+        The room samples this array once per tick together with the tether and the loose objects.
+        """
+        s = self.vehicle.s
+        body = self._flow_points
+        world = s.pos + body @ q_matrix(s.q).T
+        query = np.vstack([s.pos, world])
+        self._hull_flow_query = query
+        return query
+
     def _sample_flow(self, s) -> np.ndarray:
         """Local flow at the CG plus hull points (uneven flow gives torque, see Vehicle)."""
         body = self._flow_points
-        world = s.pos + body @ q_matrix(s.q).T
-        flows = self.world.current_at_many(np.vstack([s.pos, world]), self.t)
+        query = getattr(self, "_hull_flow_query", None)
+        self._hull_flow_query = None
+        if query is None:
+            world = s.pos + body @ q_matrix(s.q).T
+            query = np.vstack([s.pos, world])
+        flows = self.world.current_at_many(query, self.t)
         self.vehicle.current_points = (body, flows[1:])
         return flows[0]
 
@@ -515,12 +602,11 @@ class Simulator:
         depth = self.sensors.depth(self)
         ts = int(time.time() * 1000)
         if which == "50hz":
-            omega = s.omega if self.sensors.ideal else self.sensors.frame.omega
             specific = s.accel - q_rot(np.array([s.q[0], -s.q[1], -s.q[2], -s.q[3]]), np.array([0, 0, 9.81]))
             return {"status": "ok", "status_code": "", "type": "50hz", "data": {
                 "timestamp": ts,
                 "acceleration": {k: round(float(val), 2) for k, val in zip("xyz", specific)},
-                "gyroscope": {k: round(math.degrees(float(val)), 2) for k, val in zip("xyz", omega)},
+                "gyroscope": {k: round(math.degrees(float(val)), 2) for k, val in zip("xyz", s.omega)},
                 "quaternion": {k: float(val) for k, val in zip("wxyz", self.sensors.quaternion(self))},
                 "depth": int(round(depth * 100))}}
         lat, lng = self.sensors.latlng(self)
@@ -783,8 +869,7 @@ class Simulator:
     def _sdk_QYRovNavigationManage__get_h_navi_status(self):
         dist = None
         if self.nav.target is not None:
-            pos = self.sensors.position(self)
-            dist = round(math.hypot(self.nav.target.n - pos[0], self.nav.target.e - pos[1]), 2)
+            dist = round(math.hypot(self.nav.target.n - self.vehicle.s.pos[0], self.nav.target.e - self.vehicle.s.pos[1]), 2)
         return ok(data={
             "float_up_calibrate": {"status": 0},
             "v_navi": {"running": self.nav.mode == "V_NAVI", "index": self.nav.route_i, "total": len(self.nav.route),
@@ -803,9 +888,8 @@ class Simulator:
         if str(scene).upper() not in ("GENERAL", "BRIDGE", "TANK") or str(route_type).upper() not in ("LONGITUDINAL", "LATERAL") \
                 or str(direction).upper() not in ("LEFT", "RIGHT") or float(interval) <= 0:
             return err("Please pass in the correct parameters")
-        self.nav.start_v(self.sensors.position(self), self.sensors.heading(self), scene, route_type, direction,
-                         float(length), float(start_depth), float(end_depth), float(interval),
-                         float(distance), float(diameter))
+        self.nav.start_v(self.vehicle.s.pos, self.yaw, scene, route_type, direction, float(length),
+                         float(start_depth), float(end_depth), float(interval), float(distance), float(diameter))
         self._log("nav", f"V_NAVI {scene}/{route_type}/{direction} {start_depth}→{end_depth} m, {len(self.nav.route)} 航點")
         return ok()
 
@@ -966,7 +1050,6 @@ class Simulator:
         roll, pitch, yaw = self.vehicle.euler
         rc = self.rc
         cur = self.vehicle.current_ned
-        impacts = [e for e in self.world.events if getattr(e, "vehicle_id", "default") == self.vehicle_id]
         state = {
             "vehicle_id": self.vehicle_id, "model_id": self.model_id,
             "appearance": dict(self.appearance),
@@ -982,7 +1065,8 @@ class Simulator:
             "euler": [round(math.degrees(roll), 1), round(math.degrees(pitch), 1), round(math.degrees(yaw) % 360, 1)],
             "vel": [round(float(x), 3) for x in s.vel],
             "speed_kn": round(float(np.linalg.norm(s.vel - q_rot(np.array([s.q[0], -s.q[1], -s.q[2], -s.q[3]]), cur))) / KNOT, 2),
-            "thrust": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
+            "thrust": [round(float(x), 3) for x in self.vehicle.command_fraction()],
+            "thrust_delivered": [round(float(x) / self.vehicle.p.thruster_max, 3) for x in s.thrust],
             "health": [round(float(h), 2) for h in self.health],
             "rc": rc.as_dict(), "remote_control": self.remote_control, "operation_mode": self.operation_mode,
             "ctrl_mode": ctrl_mode(rc), "locked": bool(rc.rc_lock), "keep_depth": bool(rc.keep_depth),
@@ -994,7 +1078,7 @@ class Simulator:
             "current_kn": round(float(np.linalg.norm(cur)) / KNOT, 2),
             "tether": self.tether.state(),
             "tether_ops": self.tether_ops.state(),
-            "events": [e.__dict__ for e in impacts[-12:]],
+            "events": [e.__dict__ for e in self.world.events if getattr(e, "vehicle_id", "default") == self.vehicle_id][-12:],
             "damage": self.damage_events[-6:],
             "silt": round(self.world.silt_at(s.pos), 2),
             "turbidity": self.camera_turbidity(),
@@ -1011,10 +1095,9 @@ class Simulator:
         # Optional: only a vehicle that opted into the deployment procedure reports it (PROTOCOL.md).
         if self.procedure.active:
             state["procedure"] = self.procedure.state()
-        if impacts:
-            state["score"]["collisions"] = len(impacts)
-        if self.hull_contact.net_load:
-            state["net_contact"] = self.hull_contact.net_load
+        # Optional trim. Absent unless a density, a tool or a ballast plan was actually applied.
+        if self.vehicle.trim_load is not None:
+            state["trim"] = self.vehicle.trim_load.public()
         return state
 
     def flow_field_state(self) -> dict:

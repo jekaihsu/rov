@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 import numpy as np
 
+from ._geom_accel import terrain_sample
+
 
 class SeabedTerrain:
     def __init__(self, depth: float, seed: int, relief: float = 0.0):
@@ -23,15 +25,20 @@ class SeabedTerrain:
 
     def sample_many(self, positions):
         xy = np.asarray(positions, float)[:, :2]
-        grid = np.clip((xy - self.origin) / self.spacing, 0, 39.999999)
+        compiled = terrain_sample(
+            np.ascontiguousarray(xy), float(self.origin[0]), float(self.origin[1]),
+            float(self.spacing), np.ascontiguousarray(self.depths))
+        if compiled is not None:
+            return compiled
+        grid = np.clip((xy - self.origin) / self.spacing, 0, self.depths.shape[0] - 1.000001)
         i = np.floor(grid).astype(int)
         a, b = (grid - i).T
         x, y = i.T
         d00, d10 = self.depths[x, y], self.depths[x + 1, y]
         d01, d11 = self.depths[x, y + 1], self.depths[x + 1, y + 1]
-        depth = (1-a)*(1-b)*d00 + a*(1-b)*d10 + (1-a)*b*d01 + a*b*d11
-        dn = ((1-b)*(d10-d00) + b*(d11-d01)) / self.spacing
-        de = ((1-a)*(d01-d00) + a*(d11-d10)) / self.spacing
+        depth = (1 - a) * (1 - b) * d00 + a * (1 - b) * d10 + (1 - a) * b * d01 + a * b * d11
+        dn = ((1 - b) * (d10 - d00) + b * (d11 - d01)) / self.spacing
+        de = ((1 - a) * (d01 - d00) + a * (d11 - d10)) / self.spacing
         normal = np.column_stack((dn, de, -np.ones(len(x))))
         normal /= np.linalg.norm(normal, axis=1)[:, None]
         return depth, normal
@@ -41,11 +48,13 @@ class SeabedTerrain:
                 "size": [41, 41], "depths": self.depths.round(4).tolist()}
 
 
-def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None):
+def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None, patches=None):
     """Generate once on the server; no cross-language PRNG agreement is needed.
 
     ``placed``: optional scenario-placed fish schools, a list of ``{"home": (n, e, d), "count": int}``. A site
-    that sets them (a jacket that works as an artificial reef) gets those schools instead of the random ones."""
+    that sets them (a jacket that works as an artificial reef) gets those schools instead of the random ones.
+    ``patches``: optional dense patches added after the site-wide layout (see ``add_patches``); None leaves the
+    habitat exactly as before."""
     from .world import Cylinder
     rng = np.random.default_rng(np.random.SeedSequence([seed, 8271]))
     entities = []
@@ -114,6 +123,8 @@ def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None):
                 # Capsule proxy kept entirely inside the visible procedural mound/colony envelope.
                 world.obstacles.append(Cylinder(eid, tuple(pos - [0, 0, r]),
                                                 tuple(pos - [0, 0, max(r, scale-r)]), r, "habitat"))
+    if patches:
+        add_patches(world, entities, patches, exclusion, np.random.default_rng(np.random.SeedSequence([seed, 8272])))
     if placed:
         return entities, placed_schools(placed, rng)
     for k in range(4):
@@ -129,6 +140,46 @@ def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None):
     return entities, schools
 
 
+# Size range (scale) per kind, as in the site-wide layout.
+PATCH_SCALE = {"coral": (.35, 1.0), "rock": (.65, 1.6), "seastar": (.10, .23), "seagrass": (.5, 1.5), "kelp": (.5, 1.5)}
+
+
+def add_patches(world, entities, patches, exclusion, rng) -> None:
+    """Dense patches: a reef bommie field or a seagrass bed a scenario places where the launch looks.
+
+    ``patches``: ``[{"centre": (n, e), "radius": r, "counts": {"coral": 24, ...}}]``. Entities follow the same
+    rules as the site-wide layout (terrain-rooted, 4 m from keep-clear points, 2 m from obstacles) and rocks and
+    corals get the same capsule colliders. Their ids continue the site-wide numbering."""
+    from .world import Cylinder
+    for patch in patches:
+        centre = np.asarray(patch["centre"], float)
+        radius = float(patch["radius"])
+        for kind, count in patch["counts"].items():
+            for _ in range(int(count)):
+                for attempt in range(40):
+                    angle = rng.uniform(0, 2 * math.pi)
+                    xy = centre + radius * math.sqrt(rng.uniform(0, 1)) * np.array([math.cos(angle), math.sin(angle)])
+                    if any(np.linalg.norm(xy - p[:2]) < 4.0 for p in exclusion):
+                        continue
+                    z = float(world.terrain.sample_many(np.array([[*xy, 0]]))[0][0])
+                    pos = np.array([*xy, z])
+                    # Colonies may crowd each other in a patch, but not interpenetrate.
+                    if any(o.sdf(pos - [0, 0, .5])[0] < (.25 if o.kind == "habitat" else 2.0) for o in world.obstacles):
+                        continue
+                    break
+                else:
+                    continue
+                low, high = PATCH_SCALE[kind]
+                scale = float(rng.uniform(low, high))
+                eid = f"{kind}-{len(entities)}"
+                entities.append({"id": eid, "kind": kind, "pos": pos.round(4).tolist(), "scale": round(scale, 4),
+                                 "yaw": float(rng.uniform(0, 360)), "variant": int(rng.integers(0, 3))})
+                if kind in ("rock", "coral"):
+                    r = scale * (.6 if kind == "rock" else .45)
+                    world.obstacles.append(Cylinder(eid, tuple(pos - [0, 0, r]),
+                                                    tuple(pos - [0, 0, max(r, scale - r)]), r, "habitat"))
+
+
 def placed_schools(specs, rng) -> list:
     """Schools at scenario-given homes, each starting on its orbit (see step_schools) at a seeded phase."""
     out = []
@@ -141,17 +192,29 @@ def placed_schools(specs, rng) -> list:
     return out
 
 
+def _escape_hole(world):
+    """Optional priority hole while fish are escaping a torn pen (presentation + soft bounds)."""
+    hole = getattr(world, "escape_hole", None)
+    if hole is None:
+        return None
+    return np.asarray(hole, float)
+
+
 def step_schools(world, dt, vehicles):
-    if not world.fish_schools:
+    escape = _escape_hole(world)
+    schools = world.fish_schools
+    if not schools:
         return
-    flows = world.current_at_many([school["pos"] for school in world.fish_schools], world.time)
-    for school, flow in zip(world.fish_schools, flows):
-        p, phase = school["pos"], school["phase"]
+    positions = [np.asarray(school["pos"], float) for school in schools]
+    opening = world.sdf_pairs(np.stack(positions))
+    draft = []
+    for school, p, surface in zip(schools, positions, opening):
+        phase = school["phase"]
         angle = world.time * .06 + phase
         radius = 10 if school.get("pen") else 5
         target = school["home"] + np.array([math.cos(angle) * radius, math.sin(angle) * radius, math.sin(angle*.7)*.6])
         desired = (target - p) * .25
-        desired += flow * .35
+        desired += world.current_at(p, world.time) * .35
         for vehicle in vehicles:
             away = p - np.asarray(vehicle["pos"], float)
             distance = np.linalg.norm(away)
@@ -163,7 +226,12 @@ def step_schools(world, dt, vehicles):
                 distance = np.linalg.norm(away)
                 if vehicle.get("light", 0) and distance < 8:
                     desired += away / max(distance, .1) * (8 - distance) * .25
-        d, normal, _ = world.sdf(p)
+            if escape is not None:
+                # Crowd toward the torn panel and slip a short way outside — not a full stock model.
+                to_hole = escape - p
+                desired += to_hole * .35
+                desired += (escape - np.array([24., 0., escape[2]])) * .08
+        d, normal = surface
         if d < 3:
             desired += normal * (3-d) * 1.5
         if p[2] < 2:
@@ -171,15 +239,18 @@ def step_schools(world, dt, vehicles):
         speed = np.linalg.norm(desired)
         desired *= min(1.0, 1.4 / max(speed, 1e-9))
         school["vel"] += (desired - school["vel"]) * min(1, dt * 2)
-        nxt = p + school["vel"] * dt
-        nd, nn, _ = world.sdf(nxt)
+        draft.append(p + school["vel"] * dt)
+    closing = world.sdf_pairs(np.stack(draft))
+    for school, nxt, surface in zip(schools, draft, closing):
+        nd, nn = surface
         if nd < 2.0:
-            nxt += nn * (2.0-nd)
+            nxt = nxt + nn * (2.0 - nd)
         nxt[2] = max(1.5, nxt[2])
         if school.get("pen"):
             offset = nxt[:2] - [24., 0.]
             radius = np.linalg.norm(offset)
-            if radius > 14:
-                nxt[:2] = [24., 0.] + offset * 14 / radius
+            limit = 18.5 if escape is not None else 14.
+            if radius > limit:
+                nxt[:2] = [24., 0.] + offset * limit / radius
             nxt[2] = np.clip(nxt[2], 3., 13.)
         school["pos"] = nxt
