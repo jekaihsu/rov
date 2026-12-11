@@ -183,6 +183,12 @@ class WrapMeasure(unittest.TestCase):
         half = [(-2.0, .07), (-1.0, .07), (.07, 0.0), (-1.0, -.07), (-2.0, -.07)]
         self.assertGreater(abs(self.angle(post, half, 2)), 170.0)
 
+    def test_a_cable_dragged_over_a_seabed_item_wraps_it_where_it_turns(self):
+        # Lying over a 0.3 m rock and dragged sideways: the sampled bend sits just past the rock.
+        rock = SnagFeature("rock", (0., 0., 6.4), 0.3, 0.4)
+        dragged = [(-2.0, 0.), (-1.0, 0.), (.25, .08), (1.0, .8), (1.8, 1.6)]
+        self.assertGreater(abs(self.angle(rock, dragged, 2)), 40.0)
+
     def test_laid_round_a_polygonal_pen_counts_the_turn_to_the_vehicle_side(self):
         touch = np.ones(9, bool)
         step = math.radians(7.5)

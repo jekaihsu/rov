@@ -114,12 +114,26 @@ def chord_bend(x: np.ndarray, l0: np.ndarray, node: int, reach: float = 1.5) -> 
     return horizontal_bend(x[node] - x[back], x[ahead] - x[node])
 
 
+COMPACT_RADIUS_M = 0.5   # a rod, rope, stanchion or seabed item no wider than about one cable node spacing
+
+
+def is_compact(obstacle) -> bool:
+    """True for a capsule thin enough that any bend at it goes round it.
+
+    Such an item has no face for the cable to fold along, and with nodes about half a metre apart the
+    sampled bend often sits just past it (a cable dragged across a rock turns beyond the rock), so the
+    inside-facing test below would miss a real wrap."""
+    radius = getattr(obstacle, "radius", None)
+    return hasattr(obstacle, "p0") and radius is not None and float(radius) <= COMPACT_RADIUS_M
+
+
 def wrap_angle(obstacle, x: np.ndarray, l0: np.ndarray, node: int, reach: float = 1.5) -> float:
     """Signed horizontal angle the cable turns round ``obstacle`` at ``node`` (rad).
 
     The chord bend counts only as far as the inside of the bend faces the obstacle: the outward
-    surface normal at the node must point against the bend. Round a pile, a rope, a stanchion or
-    a panel edge the cable curves towards the obstacle and the whole bend counts. A hairpin or
+    surface normal at the node must point against the bend. Round a pile or a panel edge the cable
+    curves towards the obstacle and the whole bend counts; at a compact item (``is_compact``: a rope,
+    stanchion or seabed rock) every bend counts. A hairpin or
     self-fold lying on a flat face curves along the face (normal across the bend) and counts
     nothing, and a cable pressed into a face and pulled away from it curves away and counts nothing.
     """
@@ -137,8 +151,16 @@ def wrap_angle(obstacle, x: np.ndarray, l0: np.ndarray, node: int, reach: float 
     size = float(np.linalg.norm(inside))
     if size < 1e-9:
         return 0.0
+    if is_compact(obstacle):
+        return bend
+    # Horizontal part of the outward normal only: a cable lying over the top of a low seabed item is
+    # still turned round it, while a fold on a level face (normal straight up) has no direction to wrap.
     _, normal = obstacle.sdf(x[node])
-    support = -float(np.dot(normal[:2], inside / size))
+    across = np.asarray(normal[:2], float)
+    reach_xy = float(np.linalg.norm(across))
+    if reach_xy < 1e-6:
+        return 0.0
+    support = -float(np.dot(across / reach_xy, inside / size))
     return bend * min(max(support, 0.0), 1.0)
 
 
