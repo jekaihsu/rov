@@ -21,6 +21,7 @@ import {installTetherReel} from './tether_reel.js';
 import {thrusterLabel} from './hud/thruster_names.js';
 import {installStartPresentation} from './start_presentation.js';
 import {installSpawnHold, installSpawnLoadPause, primeSpawnHold} from './spawn_hold.js';
+import {installLaunchLamps} from './launch_lamps.js';
 import {objectiveFade, objectiveNearFade} from './hud/objective_fade.js';
 import {installFlightFeedback} from './story/flight_feedback.js';
 import {installPhotoFeedback} from './hud/photo_feedback.js';
@@ -503,6 +504,7 @@ const expeditionPanel=installExpeditionPanel({send,getSession:()=>session,takePh
 const pilotGuide=installPilotGuide({getState:()=>S,getWorld:()=>W,readOnly:!!REPLAY});
 let startPresentation=null;
 let spawnHold=null;
+let launchLamps=null;
 installDisplayPrefs();
 const skipFrame = createFrameGate();
 const careerDive = installCareerDive({send, getWorld: () => W, getCamMode: () => camMode, readOnly: !!REPLAY,
@@ -647,6 +649,7 @@ function onState(m) {
     needResync = false;
   }
   spawnHold?.update(m, W);
+  launchLamps?.update(m, W);
   setConn('run', rep ? '回放 · 錄製的訓練飛行' : m.paused ? '已連線 · 暫停' : '已連線');
   if (W) connectionNotice.connected();
   target.pos = P(m.pos, target.pos); Q(m.q, target.q);
@@ -712,6 +715,7 @@ const input = installInput({blocked: () => studio.active || freeDive?.blocked ||
 const {rc, hold, keys, touch, out, toggleLock, toggleDepth, cycleMode, cycleLed} = input;
 startPresentation = installStartPresentation({send, rc, readOnly: !!REPLAY});
 spawnHold = installSpawnHold({rc, readOnly: !!REPLAY});
+launchLamps = installLaunchLamps({rc, readOnly: !!REPLAY});
 installSpawnLoadPause({
   send, readOnly: !!REPLAY,
   holdsLaunch: () => !!(W?.scenario?.start_depth_hold && (S == null || S.t < 20)),

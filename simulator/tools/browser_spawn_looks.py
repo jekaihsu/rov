@@ -15,7 +15,9 @@ from _browser import http_base, launch, timeout, ws_base
 
 SCENES = ('cold_open_jacket', 'harbor_inspection', 'hull_inspection', 'aquaculture_pen',
           'open_water', 'wreck_survey', 'tutorial_pool')
-OUT = Path(__file__).resolve().parents[2] / 'docs/design/scene-look-v1'
+# ROV_LOOKS_SCENES picks another scene list (comma separated); ROV_LOOKS_OUT another output folder.
+EXTRA_SCENES = tuple(filter(None, os.getenv('ROV_LOOKS_SCENES', '').split(',')))
+OUT = Path(os.getenv('ROV_LOOKS_OUT') or Path(__file__).resolve().parents[2] / 'docs/design/scene-look-v1')
 
 
 def forward_commands(viewer, host):
@@ -30,7 +32,7 @@ def forward_commands(viewer, host):
 
 # These two launches arm depth hold. Wait until that hold is actually flying, so a slow mesh load
 # cannot freeze the shutter on the still-locked pose.
-HOLD_KEYS = () if os.getenv('ROV_LOOKS_NO_HOLD') else ('hull_inspection', 'wreck_survey')
+HOLD_KEYS = () if os.getenv('ROV_LOOKS_NO_HOLD') else ('hull_inspection', 'wreck_survey', 'jacket_inspection')
 
 
 def frame_ready(packet, key, seen):
@@ -71,7 +73,7 @@ def main():
     selected = set(filter(None, os.getenv('ROV_LOOKS_ONLY', '').split(',')))
     with sync_playwright() as playwright:
         browser = launch(playwright, headless=True)
-        for key in SCENES:
+        for key in EXTRA_SCENES or SCENES:
             if selected and key not in selected:
                 continue
             page = browser.new_page(viewport={'width': 1600, 'height': 900}, device_scale_factor=1)
@@ -95,7 +97,8 @@ def main():
                     page.wait_for_function("!!window.__viewer.scene.getObjectByName('spool-station-boat')",
                                            timeout=timeout(90000))
                 if key == 'wreck_survey':
-                    wreck_ready = "window.__viewer.scene.getObjectByName('WreckChenjiaoLOD')?.levels.length === 3"
+                    # scene_models.js loads only the LOD level the camera is on (SceneModelLOD).
+                    wreck_ready = "window.__viewer.scene.getObjectByName('SceneModelLOD')?.levels.length >= 1"
                     page.wait_for_function(wreck_ready, timeout=timeout(90000))
                 page.evaluate('''() => new Promise((resolve) => {
                   requestAnimationFrame(() => requestAnimationFrame(resolve));
@@ -107,7 +110,9 @@ def main():
                     assert not state['locked'] and state['keep_depth']
                 else:
                     assert state['t'] < 13, state['t']
-                assert state['rc']['right_switch'] == 0
+                # Lamps off unless the scenario launches with them on (scenario.start_lamps, the pilot's switch).
+                lamps = page.evaluate('() => window.__viewer.W.scenario.start_lamps || 0')
+                assert state['rc']['right_switch'] == lamps, (state['rc']['right_switch'], lamps)
                 page.screenshot(path=str(OUT / f'{key}-{tag}.jpg'), type='jpeg', quality=88, timeout=timeout(90000))
                 print(key, state['t'], state['pos'], state['euler'], flush=True)
             finally:
