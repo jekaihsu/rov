@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROV Solution · 潛點前後對照</title>
+<style>
+  :root {color-scheme:dark; --mint:#69ebcf; --line:#2b414f; font:16px/1.6 system-ui,sans-serif}
+  body {margin:0; background:#07121b; color:#ecf5f9}
+  main {margin:auto; width:min(94%,1320px); padding:22px 0}
+  header,nav,.controls {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  header {justify-content:space-between}
+  h1 {font-size:clamp(20px,3vw,32px); margin:0; font-weight:600}
+  small {letter-spacing:.14em; font:600 12px monospace; color:var(--mint)}
+  nav {border-top:1px solid var(--line); margin:16px auto; padding-top:16px}
+  button,select {background:#112434; border:1px solid var(--line); border-radius:6px; padding:7px 13px;
+    color:inherit; cursor:pointer; font:inherit}
+  button:hover,select:hover {border-color:var(--mint)}
+  select {max-width:calc(100% - 115px)}
+  .controls {margin-inline-start:auto}
+  output {color:#a8bbca; font:14px monospace; margin-right:8px}
+  figure {--x:50%; position:relative; margin:0; border:1px solid var(--line); background:#0c202c; overflow:hidden}
+  img {width:100%; display:block}
+  #before, input, #divider, .badge {position:absolute; top:0}
+  #before {clip-path:inset(0 calc(100% - var(--x)) 0 0); left:0}
+  input {width:100%; height:100%; margin:0; inset:0; opacity:0; cursor:ew-resize; z-index:2}
+  figure:focus-within {outline:2px solid var(--mint)}
+  #divider {left:var(--x); height:100%; width:2px; background:#fff9; transform:translateX(-50%)}
+  #divider span {position:sticky; top:42vh; display:block; width:40px; transform:translate(-19px,-50%);
+    color:#081f28; background:var(--mint); text-align:center; line-height:40px; border-radius:50%; font-weight:bold}
+  .badge {background:#05121cdb; padding:3px 11px; border-radius:3px; top:12%; font-size:14px}
+  #old {left:12px} #fresh {right:12px; color:var(--mint)}
+  p {margin:12px 0 5px}
+  footer {font-size:14px; color:#a4b9c9}
+  #cards {max-width:900px; margin:0 auto}
+  #cards:not([hidden]) {display:flex; justify-content:center; flex-wrap:wrap; gap:16px}
+  .tile {width:min(95%,420px); aspect-ratio:320/308; background-size:500% 800%; border:1px solid var(--line)}
+  #cards strong {padding:4px 9px; border-radius:4px; font-size:13px; background:#07121b; color:var(--mint)}
+  #cards .tile:first-child {background-image:url(catalogue-before.png)}
+  #cards .tile:last-child {background-image:url(catalogue-after.png)}
+  #cards .tile:first-child strong {color:white}
+  @media(max-width:675px) {.controls {margin:0} button,select {font-size:14px} .badge {font-size:12px}}
+</style>
+<main>
+  <header>
+    <div><small>ROV SOLUTION &nbsp; / &nbsp; MAP 01</small><h1>潛點前後對照</h1></div>
+    <small>21 組實景　·　39 組導航圖</small>
+  </header>
+  <a href="ship.html" style="color:var(--mint)">旋轉檢視整艘維修船 ↗</a>
+  <nav aria-label="比對選項">
+    <button id="prev" aria-label="上一組">←</button>
+    <select id="site" aria-label="潛點"></select>
+    <button id="next" aria-label="下一組">→</button>
+    <div class="controls">
+      <output id="counter"></output>
+      <button data-value="100">原版</button>
+      <button data-value="50">並排</button>
+      <button data-value="0">新版</button>
+    </div>
+  </nav>
+  <p id="caption" aria-live="polite"></p>
+  <section id="cards" hidden>
+    <div class="tile"><strong>原版</strong></div>
+    <div class="tile"><strong>新版</strong></div>
+  </section>
+  <figure>
+    <img id="after" alt="新版">
+    <img id="before" alt="原版">
+    <span class="badge" id="old">原版</span>
+    <span class="badge" id="fresh">新版</span>
+    <div id="divider"><span>↔</span></div>
+    <input type="range" min="0" max="100" value="50" aria-label="拖曳分隔線調整原版可見範圍">
+  </figure>
+  <footer>從潛點選單選取單張導航圖，可查看個別繪製次數。實景可拖曳分隔線，或用方向鍵微調。實景以固定相機、相同種子和中畫質擷取，水中微粒與魚群可能隨時間移動。</footer>
+</main>
+<script>
+  const views = [
+    ['ship_overview', '海纜維修船全景', '從駕駛台後方到船尾，依序可見接續工作間、雙纜槽、折臂吊機、雙收纜鼓與液壓尾架。'],
+    ['ship_plan', '維修船俯視', '中央是收放纜作業區，兩舷淺綠色通道避開滾輪與絞盤。'],
+    ['ship_bow', '船首與駕駛台', '看船首導輪、沿甲板弧度上升的纜槽、繫纜樁、駕駛台窗框與通訊罩。'],
+    ['ship_deck', '沿船尾向前看', '從船尾向前追蹤收纜路徑。支架之間保留作業空間。'],
+    ['ship_stern', '船尾與吊架', '看尾架底座、液壓撐桿、鋼索、吊塊、尾輪與舷側防碰墊。'],
+    ['ship_work', '作業甲板', '收纜鼓、張緊輪、檢修蓋與固定浮球的托架。用站在外側走道上的船員比較尺度。'],
+    ['ship_news', '遊戲劇情畫面', '同一段劇情的第 16 秒。鏡頭移到船尾上方，保留新聞字幕。'],
+    ['wind_shadow', '風場 B 腿出纜口', '出纜口附近的護套離底，陰影在貼近海床處逐漸加深。'],
+    ['monopile_current', '單樁電力纜', '看金屬套筒、接縫、緊固件與漸縮的防彎護套。'],
+    ['coral_reef','珊瑚礁','看前景的指狀珊瑚、兩側桌形珊瑚邊緣，以及根部的碎屑與陰影。'],
+    ['seagrass_meadow','海草床','比較葉片的長短、彎曲、亮度，以及草叢與礁石周圍的底質。'],
+    ['tutorial_pool','室內測試水池','池底三條縱向參考線相隔 5 公尺，短刻度相隔 1 公尺。池中移除了海藻、魚群和礁石碰撞體。'],
+    ['pool_gear','水池回收練習','從左到右依序為樣品容器、手提工具箱與帶吊環的配重。'],
+    ['harbor_surface','淺港入口','從港內朝防波堤外看，確認浮標在水道上，船隻位於防波堤外。'],
+    ['harbor_shallows','港內淺水區','泥底的管段與沉物周圍加入接觸陰影，保留原有濁度。'],
+    ['open_water','開放水域','看繫泊重塊與平躺的錨鏈，懸空的鏈段不在海床上留下陰影。'],
+    ['jacket_inspection','導管架樁腿','比較基座周圍的明暗與接地範圍。'],
+    ['aquaculture_pen_net','箱網外側巡檢','比較左上方導航圖。浮框、繫纜與錨點分層顯示，底網不再遮蓋任務點。'],
+    ['hull_inspection','船殼底部檢查','比較左上方船體收窄的船首與船尾，以及橘色的巡檢位置。'],
+    ['wreck_survey','沉船調查','左上方的沉船輪廓由碰撞場投影而來，提供方位參考。'],
+    ['sonar_search_echoes','聲納搜尋','左上方地圖隱藏目標與干擾物，仍可看見纜線與周邊環境。'],
+    ['catalogue','全部 39 組導航圖','原始出生點、正北朝上。角落的比例尺對應該潛點。切換原版與新版可比較完整圖集。'],
+  ];
+  // The catalogue sheet has five columns of 320 × 308 cells in simulator catalogue order.
+  const charts = [
+    ['東南放纜位', 141, 21],
+    ['北面 B 腿', 157, 18],
+    ['季末 C 腿', 141, 21],
+    ['事故演練｜導管架內受困', 141, 19],
+    ['事故演練｜沉船勾纏', 44, 18],
+    ['險情演練｜揚沙迷航', 41, 16],
+    ['險情演練｜鋼構羅盤失準', 42, 18],
+    ['險情演練｜流速超限', 41, 16],
+    ['室內測試水池', 45, 11],
+    ['聲納搜尋', 42, 12],
+    ['聲納搜尋（三回波）', 44, 12],
+    ['開放水域熟悉', 62, 25],
+    ['導管架樁腿巡檢', 141, 25],
+    ['單樁抗流懸停', 193, 17],
+    ['纜線纏繞脫困', 43, 18],
+    ['船殼底部檢查', 187, 25],
+    ['船殼底部檢查（靠泊附著評級）', 189, 25],
+    ['沉船調查', 70, 23],
+    ['碧海號沉船調查', 41, 24],
+    ['珊瑚礁生態觀察', 257, 18],
+    ['海草床低干擾調查', 49, 18],
+    ['港灣協作巡檢', 201, 29],
+    ['港內避風淺水區', 69, 23],
+    ['碼頭壁抽測', 201, 29],
+    ['碼頭海生物量測', 201, 29],
+    ['碼頭複查', 201, 28],
+    ['船尾附著評級', 189, 25],
+    ['舷側測厚', 189, 25],
+    ['港灣協作巡檢（低能見度抽樣）', 201, 29],
+    ['港灣協作巡檢（交班前複查）', 201, 28],
+    ['離岸養殖箱網', 571, 19],
+    ['離岸養殖箱網（平潮）', 571, 19],
+    ['離岸養殖箱網（網內下水）', 555, 15],
+    ['離岸養殖箱網（破網逃魚）', 571, 17],
+    ['箱網外側巡檢', 751, 19],
+    ['錨繩巡檢', 575, 20],
+    ['離岸風場導管架', 141, 21],
+    ['碧海號沉船調查（自由潛水）', 59, 15],
+    ['隨機情境 #42', 67, 21],
+  ];
+  const menu = document.querySelector('#site');
+  const control = document.querySelector('input');
+  const stage = document.querySelector('figure');
+  for (const [name, label] of views) menu.add(new Option(label, name));
+  const group = document.createElement('optgroup');
+  group.label = '單張導航圖';
+  charts.forEach(function addChart([name], i) {
+    group.append(new Option('導航圖 · ' + name, 'map-' + i));
+  });
+  menu.append(group);
+  function split(value) {
+    control.value = value;
+    stage.style.setProperty('--x', control.value + '%');
+    document.querySelector('#old').hidden = value < 12;
+    document.querySelector('#fresh').hidden = value > 88;
+    document.querySelector('#divider').hidden = value == 0 || value == 100;
+  }
+  function show(index) {
+    menu.selectedIndex = (index + menu.length) % menu.length;
+    const chart = menu.selectedIndex - views.length;
+    const cards = document.querySelector('#cards');
+    cards.hidden = chart < 0;
+    stage.hidden = chart >= 0;
+    for (const button of document.querySelectorAll('[data-value]')) button.hidden = chart >= 0;
+    document.querySelector('#counter').textContent = (menu.selectedIndex + 1) + ' / ' + menu.length;
+    if (chart >= 0) {
+      const [title, oldCount, newCount] = charts[chart];
+      document.querySelector('#caption').textContent =
+        title + '　·　每次重畫的畫布繪製呼叫從 ' + oldCount + ' 次降至 ' + newCount + ' 次。';
+      for (const tile of cards.children) {
+        tile.style.backgroundPosition = (chart % 5) * 25 + '% ' + Math.floor(chart / 5) * 100 / 7 + '%';
+      }
+      return;
+    }
+    const [name, label, caption] = views[menu.selectedIndex];
+    document.querySelector('#caption').textContent = caption;
+    for (const version of ['before', 'after']) {
+      const image = document.getElementById(version);
+      image.src = name + '-' + version + (name === 'catalogue' ? '.png' : '.jpg');
+      image.alt = label + (version === 'before' ? '原版' : '新版');
+    }
+    split(name === 'catalogue' ? 0 : 50);
+  }
+  menu.onchange = () => show(menu.selectedIndex);
+  document.querySelector('#prev').onclick = () => show(menu.selectedIndex - 1);
+  document.querySelector('#next').onclick = () => show(menu.selectedIndex + 1);
+  control.oninput = () => split(Number(control.value));
+  for (const button of document.querySelectorAll('[data-value]')) {
+    button.onclick = () => split(Number(button.dataset.value));
+  }
+  show(0);
+</script>
+</html>

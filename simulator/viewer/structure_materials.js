@@ -159,6 +159,7 @@ const PRESETS = {
   // harbour piles: wet concrete on metre UVs
   pileConcrete: {color: 0x8f8b80, roughness: .9, metalness: 0, coat: 0x9a968a, cover: [.85, .6, .4], splash: .15,
     scan: 'concrete', scanColor: 0xd8d4ca},
+  cableJacket: {color: 0x34383a, roughness: .7, metalness: .06, coat: 0x282a29, cover: [.3, .24, .18], splash: 0},
   rubber: {color: 0xffffff, roughness: .85, metalness: 0, coat: 0x1d1e1f, cover: [.35, .25, .15], splash: 0,
     map: 'rubber'},
   // hull: growth, peel and weld relief come from hull_surface.js; the generic depth-band tint stays light

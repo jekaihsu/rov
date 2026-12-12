@@ -1,4 +1,5 @@
 /* Top-down NED chart with bounded live trails, world geometry and pointer/keyboard zoom. */
+import {planLines} from '../site_plan.js';
 import {STRINGS as S} from './strings.js';
 export function createMap(canvas) {
   const ctx = canvas.getContext('2d');
@@ -34,32 +35,9 @@ export function createMap(canvas) {
     ctx.arc(x, y, Math.max(2, radius * scale), 0, Math.PI * 2);
     ctx.stroke();
   }
-  function obstaclePoints(o) {
-    if (o.type === 'box') {
-      return [[o.center[0] - o.half[0], o.center[1] - o.half[1]],
-        [o.center[0] + o.half[0], o.center[1] + o.half[1]]];
-    }
-    if (o.type === 'wall') {
-      const a = o.normal_deg * Math.PI / 180;
-      return [-1, 1].map(function endpoint(sign) {
-        return [o.point[0] - sign * Math.sin(a) * o.width / 2,
-          o.point[1] + sign * Math.cos(a) * o.width / 2];
-      });
-    }
-    if (o.type === 'model') {
-      const a = (o.heading_deg || 0) * Math.PI / 180;
-      const [lo, hi] = o.bounds_local;
-      return [[lo[0], lo[1]], [lo[0], hi[1]], [hi[0], hi[1]], [hi[0], lo[1]], [lo[0], lo[1]]]
-        .map(function corner(p) {
-          return [o.origin[0] + p[0] * Math.cos(a) - p[1] * Math.sin(a),
-            o.origin[1] + p[0] * Math.sin(a) + p[1] * Math.cos(a)];
-        });
-    }
-    return [o.p0, o.p1].filter(Boolean);
-  }
   function fit() {
     const points = [...vehicles.map(v => v.pos), ...(world.objectives || []).map(o => o.point),
-      ...(world.obstacles || []).filter(o => o.kind !== 'habitat').flatMap(obstaclePoints)].filter(Boolean);
+      ...(world.obstacles || []).filter(o => o.kind !== 'habitat').flatMap(planLines).flat()].filter(Boolean);
     if (!points.length) return;
     const ns = points.map(p => p[0]);
     const es = points.map(p => p[1]);
@@ -89,23 +67,14 @@ export function createMap(canvas) {
       line([[center[0] - h / scale, e], [center[0] + h / scale, e]], '#a0cde514');
     }
     for (const o of world.obstacles || []) {
-      if (o.type === 'wall' || o.type === 'model') {
-        line(obstaclePoints(o), '#718b9688');
-      } else if (o.p0 && o.p1) {
+      if (o.p0 && o.p1) {
         ctx.lineWidth = Math.max(1, (o.radius || .1) * scale * 2);
         line([o.p0, o.p1], '#718b9655');
         ctx.lineWidth = 1;
         circle(o.p0, o.radius || .1, '#718b9688');
         circle(o.p1, o.radius || .1, '#718b9688');
-      } else if (o.center && o.half) {
-        const angle = (o.yaw_deg || 0) * Math.PI / 180;
-        const corners = [[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]].map(function corner(p) {
-          const n = p[0] * o.half[0];
-          const e = p[1] * o.half[1];
-          return [o.center[0] + n * Math.cos(angle) - e * Math.sin(angle),
-            o.center[1] + n * Math.sin(angle) + e * Math.cos(angle)];
-        });
-        line(corners, '#718b9688');
+      } else {
+        for (const path of planLines(o)) line(path, '#718b9688');
       }
     }
     const activeVehicle = vehicles.find(v => v.id === selected);

@@ -59,6 +59,9 @@ def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None, pat
     rng = np.random.default_rng(np.random.SeedSequence([seed, 8271]))
     entities = []
     schools = []
+    # An indoor tank has only its authored training fixtures. Skip marine colliders as well as visuals.
+    if biome == "pool":
+        return entities, schools
     if biome == "aquaculture":
         for k in range(8):
             phase = k * math.tau / 8

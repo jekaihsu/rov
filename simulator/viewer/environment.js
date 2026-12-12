@@ -14,6 +14,7 @@
 import {FIND_COLORS, attachedKelp, findGeometry} from './inspection_finds.js';
 import * as THREE from 'three';
 import { KELP_FLOW_GLSL, createKelpFlowUniforms, updateKelpFlow } from './kelp_flow.js';
+import {habitatRange} from './habitat_range.js';
 import {marineGeometry, upgradeMarineMesh} from './marine_registry.js';
 import {createSharedSchools} from './fish_schools.js';
 import {installReefDressing, reefCoralGeometry, reefCoralMaterial, reefCoralStyle, reefCoralTint} from './reef_life.js';
@@ -94,6 +95,7 @@ export class Environment {
     // Read only at photo capture; no raycasts or observation work in update().
     this.observationTargets = [];
     this.inspectionBatches = [];
+    this.habitatRanges = [];
     this.inspectionRange = 2 * (world.scenario?.visibility_m || 12) + 1.6;
     this.uniforms = { uTime: { value: 0 }, uFlow: { value: new THREE.Vector3() }, ...createKelpFlowUniforms() };
     const key = `${world.scenario?.key || 'x'}:${world.scenario?.seed ?? ''}`;
@@ -268,7 +270,7 @@ export class Environment {
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geo.setIndex(indices);
       geo.computeVertexNormals();
-      const material = seabedMaterial(siteProfile(this.world), this.detail);
+      const material = seabedMaterial(siteProfile(this.world), this.detail, this.world);
       material.side = THREE.DoubleSide;
       const terrain = new THREE.Mesh(geo,material);
       terrain.userData.paintable = true;
@@ -289,7 +291,7 @@ export class Environment {
       p.setY(i, Math.max(h, 0.005));
     }
     g.computeVertexNormals();
-    const terrain = new THREE.Mesh(g, seabedMaterial(siteProfile(this.world), this.detail));
+    const terrain = new THREE.Mesh(g, seabedMaterial(siteProfile(this.world), this.detail, this.world));
     terrain.position.set(this.centre.x, this.seabedY, this.centre.z);
     terrain.receiveShadow = true;terrain.userData.paintable=true;
     this.group.add(terrain);
@@ -320,7 +322,7 @@ export class Environment {
         mat = M([0x958574, 0x854a32, 0x8e9289][variant]);
       } else if (kind === 'coral') {
         geo = reefCoralGeometry(reefCoralStyle(entities[0]), this.detail);
-        mat = reefCoralMaterial(reefCoralStyle(entities[0]));
+        mat = reefCoralMaterial(reefCoralStyle(entities[0]), this.detail);
       } else if (kind === 'seastar') {
         geo = marineGeometry('seastar', variant); mat=M([0xaf7148,0x927650,0x765e55][variant]);
       } else if (kind === 'rock') {
@@ -328,7 +330,8 @@ export class Environment {
       } else {
         geo=marineGeometry(kind, variant);
         mat=kelpMaterial(this.uniforms);
-        mat.color.set(kind==='seagrass'?0x53683d:0x5e643a);
+        mat.vertexColors = !!geo.attributes.color;
+        mat.color.set(kind === 'seagrass' ? 0x738640 : 0x5e643a);
       }
       const mesh = new THREE.InstancedMesh(geo,mat,entities.length);
       if (kind === 'rock') {
@@ -336,7 +339,10 @@ export class Environment {
       } else if (!onNet && kind !== 'harbor_tool' && !Object.hasOwn(FIND_COLORS, kind)) {
         upgradeMarineMesh(mesh, kind, variant).catch(() => false);
       }
-      mesh.userData.observationEntities = entities.map(e=>({entity_id:e.id,category:e.kind}));
+      mesh.userData.observationEntities = entities.map(e => ({entity_id: e.id, category: e.kind}));
+      const targets = [];
+      const observable = Object.hasOwn(FIND_COLORS, kind)
+        || ['coral', 'seastar', 'kelp', 'seagrass', 'harbor_tool'].includes(kind);
       if(kind==='kelp'||kind==='seagrass') mesh.userData.observationBend = this.uniforms;
       for (let i=0;i<entities.length;i++) {
         const item=entities[i], p=P(item.pos);
@@ -346,14 +352,18 @@ export class Environment {
         if(kind==='seagrass') scale.y*=.55;
         matrix.compose(p,rotation,scale);mesh.setMatrixAt(i,matrix);
         if (kind === 'coral') mesh.setColorAt(i, reefCoralTint(item));
-        if(Object.hasOwn(FIND_COLORS, kind) || ['coral','seastar','kelp','seagrass','harbor_tool'].includes(kind))
-          this.observationTargets.push({entity_id:item.id,category:kind,mesh,instanceIds:[i]});
+        if (observable) {
+          targets[i] = {entity_id: item.id, category: kind, mesh, instanceIds: [i]};
+          this.observationTargets.push(targets[i]);
+        }
       }
       mesh.instanceMatrix.needsUpdate=true;
       mesh.receiveShadow=true;mesh.castShadow=kind==='rock'||kind==='coral';
       // Animated vertex displacement extends outside the unbent grass bounds.
       if (onNet || Object.hasOwn(FIND_COLORS, kind)) {
         this.inspectionBatches.push({mesh, anchors: entities.map(item => P(item.pos))});
+      } else if (this.world.scenario?.visibility_m > 0) {
+        this.habitatRanges.push(habitatRange(mesh, targets, this.world.scenario.visibility_m));
       }
       if(kind==='kelp'||kind==='seagrass')mesh.frustumCulled=false;
       else mesh.computeBoundingSphere();
@@ -476,6 +486,7 @@ export class Environment {
     if (flow) this.uniforms.uFlow.value.lerp(flow, 1 - Math.exp(-dt));
     updateKelpFlow(this.uniforms, flowField, this.uniforms.uFlow.value, -this.seabedY, performance.now());
     const under = camera.position.y < 0;
+    for (const updateRange of this.habitatRanges) updateRange(camera.position);
     for (const {mesh, anchors} of this.inspectionBatches || []) {
       mesh.visible = !under || anchors.some(anchor => anchor.distanceTo(camera.position) < this.inspectionRange);
     }
