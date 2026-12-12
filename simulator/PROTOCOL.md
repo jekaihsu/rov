@@ -192,8 +192,10 @@ the default for internal training builds and the acceptance baseline, sends `ass
 `assist:2`. Clients MUST omit both fields unless the received `state.assist` is an object.
 A host with flight assistance never rejects a packet because of these two fields: an `assist` that
 is not 0, 1 or 2, or a `profile` that is not one of the three strings (including non-string values),
-falls back to `0` / `"normal"` and the rest of the packet is applied. All other RC values must
-still be finite numbers. Legacy hosts without `state.assist` reject string-valued RC fields,
+falls back to `0` / `"normal"` and the rest of the packet is applied. A client may also request `station_lock: true` (a JSON boolean) only after
+receiving `state.assist.station_lock_supported === true`. Only literal true enables this setting.
+False, a malformed value, or omission from a complete RC packet switches it off. A partial controller
+sample may omit it to preserve the viewer's setting. Other RC values must be finite numbers. Legacy hosts without `state.assist` reject string-valued RC fields,
 including `profile`; the input layer does not modify physical PWM channel meanings.
 
 Stick meaning depends on `operation_mode` (see `qysim/rc.py`); the viewer only sends raw channels.
@@ -482,7 +484,7 @@ settings instead of reverting omitted metadata. Complete browser RC packets keep
 the documented manual defaults. SDK remote control
 and active navigation bypass assistance. Depth keeping retains vertical priority.
 A/C interpret velocity in heading-aligned horizontal coordinates; S uses body axes.
-All translation sticks must be within 0.02 and ground speed below 0.05 m/s to
+For the existing level 2 assist, all translation sticks must be within 0.02 and ground speed below 0.05 m/s to
 capture a position. Any translation stick outside that threshold releases it.
 The simulator currently assumes bottom lock only at 0.1–100 m bottom altitude
 with finite ground velocity. Outside this window assistance falls back to manual,
@@ -505,6 +507,31 @@ rotate with the control frame so their world direction remains consistent.
 Manual thrust control remains the default, on the host and in the viewer's `real` fidelity
 preset, and is compared byte-for-byte against its frozen pre-assistance implementation. Velocity and position assistance are
 optional simulator features, not claims about real vehicle defaults.
+
+**Optional horizontal station lock** is independent of the velocity profiles below. The simulator
+only offers this mode with the realistic sensor layer. Ideal sensors do not advertise it or use
+physics truth to hold station. It applies to a local pilot at `assist: 0` with a fresh bottom fix. It captures the estimated
+north/east position when both decoded horizontal commands first reach zero, even at speed.
+Translation input on either horizontal axis clears the target and uses manual thrust immediately.
+Yaw and depth changes do not release the target. Stale or lost fixes clear both the target
+and the accumulated correction. Reacquisition at neutral captures a new point. Pilot lockout,
+motor lock, navigation, failsafe, takeover and higher assist levels suppress this loop.
+It uses the same allocator and power limits. Neither the SDK API nor SDK control behavior changes.
+
+`state.rc.station_lock` echoes the requested setting. Read `state.assist.station_lock` for the
+actual state. The older `state.assist.holding` flag still refers to level 2, not this loop.
+
+| Value | Meaning |
+|---|---|
+| `off` | Disabled or superseded by another mode |
+| `pilot` | Horizontal command active, manual thrust |
+| `waiting` | Stale sample, manual control pending fresh data |
+| `lost` | No usable fix, manual control |
+| `holding` | Position loop active, including braking and return travel |
+| `limited` | Position loop active, requested motor demand exceeds nominal authority |
+
+Neither active state confirms the vehicle has stopped. Power, thermal and fault limits can reduce
+available thrust further. These gains and the simulated loss policy are provisional.
 
 Profile parameters scale with vehicle specifications rather than a model ID:
 

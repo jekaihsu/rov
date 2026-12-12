@@ -1,0 +1,15 @@
+{
+  "stationLock": "DVL 水平定點",
+  "stationLockHelp": "手動模式下，前進與橫移回中時自動煞停並定點。仍可調整深度與航向。DVL 失鎖時須手動控位。",
+  "stationStatus": {
+    "off": "DVL 定點關閉",
+    "waiting": "等待 DVL 更新 · 手動控位",
+    "pilot": "手動推進 · 回中定點",
+    "holding": "DVL 定位控制中",
+    "limited": "DVL 定點 · 推力不足",
+    "lost": "DVL 失鎖 · 已轉手動",
+    "unsupported": "伺服器不支援 DVL 定點",
+    "remote": "SDK 控制中 · 定點停用",
+    "locked": "解鎖後啟用 DVL 定點"
+  }
+}

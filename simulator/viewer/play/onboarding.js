@@ -6,6 +6,7 @@
 // story radio, the pause menu or the results are up. The pause menu lists the same steps as 操作教學, and the
 // settings turn the hints off or show them again (onboarding_settings.js).
 import { actionKey, axisChannel, bindingRow, pilotAxisKeys } from '../input/bindings.js';
+import { stationMoveHint } from '../input/station_lock.js';
 import { deviceFamily, glyph, padNames } from '../input/glyphs.js';
 import { pauseMenuOpen } from '../menu/pause.js';
 import { dvlReason } from '../hud/assist_pill.js';
@@ -198,7 +199,7 @@ export function installOnboarding({ input, readOnly = false }) {
       const assisted = (state?.rc?.assist ?? state?.assist?.level ?? 0) > 0;
       return {
         heading,
-        text: assisted ? STRINGS.moveAssisted : text,
+        text: stationMoveHint(state) ?? (assisted ? STRINGS.moveAssisted : text),
         lines: MOVES.map(function moveLine(axis) {
           return lineOf(axisCaps(axis, family, keys), STRINGS.moves[axis], progress.moves[axis]);
         }),

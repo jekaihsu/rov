@@ -76,6 +76,7 @@ function buildRow(item, fidelity, prefix) {
   const field = control.input || control.node;
   field.id = `${prefix}-${item.id}`;
   label.htmlFor = field.id;
+  field.disabled = !!fidelity.disabled?.(item.id);
   const head = element('div', 'fidelity-head');
   head.append(label);
   let badge = null;
