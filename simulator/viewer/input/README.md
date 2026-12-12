@@ -6,6 +6,20 @@ button activates, secondary returns. Activate a binding field, release the navig
 press a button to capture a binding, or enter `a0`, `-a1`, `b7`, `b7~` (digital
 threshold), or `b7,b6` (positive minus negative). Reset restores defaults.
 
+## Device selection and reconnect
+
+Automatic selection follows the most recently moved pad. Choosing a pad in the dialog pins its browser
+slot and reported device ID for this page. A selection via `?pad=0` pins only the slot. If a selected
+device is absent, other pads cannot supply flight commands. A pad reconnected at a different slot can be
+selected manually. Two identical devices that reuse the same slot and report the same ID are indistinguishable.
+
+After an in-flight disconnect, the pause menu resumes automatically only when the returning controller
+is neutral. Both stick pairs must be inside their configured radial dead zones. Analogue triggers and
+extra axes bound to flight must also be released. To reproduce the check without hardware, run
+`python tools/run_browser_checks.py browser_controllers_smoke` from `simulator/`. It injects synthetic
+browser reports and checks the simulator's RC telemetry. With default settings a right stick Y of -0.14
+produces 1533 PWM in flight and cannot auto-resume, while release produces 1500 PWM.
+
 ## Binding table and contexts
 
 `bindings.js` is the only place where default keys and gamepad sources are declared. Each row names an

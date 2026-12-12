@@ -1,8 +1,28 @@
 // Input shaping and mapping regressions, independent of browser globals.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { radial, curve, bindingValue } from "../viewer/input/actions.js";
-import { deviceKey, normalize } from "../viewer/input/devices.js";
+import { radial, curve, bindingValue, centeredForResume } from "../viewer/input/actions.js";
+import { deviceKey, normalize, padSelection } from "../viewer/input/devices.js";
+import { BINDINGS } from "../viewer/input/bindings.js";
+
+test("automatic resume respects radial dead zones, trigger travel and rebound flight axes", () => {
+  const snapshot = { axes: [0.05, 0, 0.075, 0.075, -1], buttons: Array(8).fill(0) };
+  assert.equal(centeredForResume(snapshot, BINDINGS, 0.08, 0.08), false);
+  assert.equal(centeredForResume(snapshot, BINDINGS, 0.08, 0.12), true);
+  assert.equal(centeredForResume(snapshot, BINDINGS, 0.04, 0.12), false);
+  snapshot.axes.fill(0);
+  snapshot.buttons[7] = 0.08;
+  assert.equal(centeredForResume(snapshot, BINDINGS, 0.08, 0.08), false);
+  snapshot.buttons[7] = 0;
+  snapshot.axes[4] = 0.5;
+  const rebound = [{ axis: true, pad: "-a4" }];
+  assert.equal(centeredForResume(snapshot, rebound, 0.08, 0.08), false);
+  snapshot.axes[4] = 0;
+  assert.equal(centeredForResume(snapshot, rebound, 0, 0), true);
+  snapshot.rawAxes = [0, 0, 1, 0];
+  assert.equal(centeredForResume(snapshot, BINDINGS, 0.08, 0.08), false, "masked stick is still held");
+});
+
 test("radial deadzone preserves direction and saturates diagonally", () => {
   assert.deepEqual(radial(0.02, 0.03), [0, 0]);
   const [x, y] = radial(1, 1);
@@ -49,6 +69,17 @@ test("active device follows movement, explicit selection, hot unplug", () => {
   assert.equal(devices.poll().pad.index, 1);
   assert.equal(devices.poll("0").pad.index, 0);
   assert.equal(devices.poll("keyboard").pad, null);
+  const selected = pads[0];
+  pads = [null, pads[1]];
+  assert.equal(devices.poll("0").pad, null, "activity on another pad cannot replace a selected device");
+  assert.equal(devices.poll("0").snapshot, null);
+  assert.equal(devices.poll().pad.index, 1, "automatic selection still follows the active pad");
+  const choice = padSelection(selected);
+  pads[0] = { ...selected, id: "replacement" };
+  assert.equal(devices.poll(choice).pad, null, "a new controller may reuse the vacant slot");
+  pads[0] = selected;
+  assert.equal(devices.poll(choice).pad, selected);
+  assert.equal(devices.poll("0").pad, selected);
   pads = [];
   assert.equal(devices.poll().pad, null);
 });
