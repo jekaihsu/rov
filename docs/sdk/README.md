@@ -72,3 +72,5 @@ finally:
 
 連線範例預設使用執行中伺服器的場景。指定其他埠時，TCP 範例加 `--port`，聲納範例加 `--url ws://127.0.0.1:埠號`。
 [協定概念](protocol.md) · [常見問題](faq.md) · [完整線上格式](../../simulator/PROTOCOL.md)
+
+需要同步控制受測資料時，請參閱[被動記錄與校時](passive-log.md)。
