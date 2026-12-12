@@ -87,6 +87,26 @@ class FieldClientTest(unittest.TestCase):
         self.assertGreater(samples[-1]["time_s"], samples[0]["time_s"])
         self.assertTrue(all(row["status"]["Depth"] > 0 for row in samples))
 
+    def test_passive_capture_keeps_paired_replies_and_monotonic_clock(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "passive.jsonl"
+            self.example("passive_log", str(path), "--seconds", "1", "--port", str(self.port))
+            samples = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertGreaterEqual(len(samples), 2)
+        previous = 0
+        for row in samples:
+            self.assertEqual(row["source"], "sandbox")
+            self.assertNotIn("targets", row)
+            self.assertEqual(row["status"]["status"], "ok")
+            self.assertEqual(set(row["get_rov_data"]["data"]), {"dvl", "rov"})
+            timing = row["timing"]
+            request = timing["status"]["request_s"]
+            response = timing["get_rov_data"]["response_s"]
+            self.assertGreaterEqual(request, previous)
+            self.assertGreater(response, request)
+            self.assertEqual(row["time_s"], response - timing["origin_s"])
+            previous = response
+
     def test_sonar_finds_charted_target(self):
         out = self.example("sonar_target", "--url", f"ws://127.0.0.1:{self.ws_port}")
         hit = json.loads(out)["target"]
