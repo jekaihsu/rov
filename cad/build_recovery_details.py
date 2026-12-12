@@ -329,6 +329,55 @@ def export():
     print(f"Recovery details: {2 * len(parts)} objects, {len(meshes)} shared meshes, {2 * faces} triangles")
 
 
+def workshop():
+    """Photograph the same removable cylinder horizontally, with the pin out to expose both bores."""
+    from mathutils import Matrix
+
+    scene = bpy.context.scene
+    rotation = Matrix(((0, 1, 0), (0, 0, 1), (1, 0, 0))).to_4x4()
+    bpy.context.view_layer.update()
+    for obj in scene.objects:
+        if obj['mount'] != 'ram' or not obj.name.startswith('recovery.port.'):
+            obj.hide_render = True
+            continue
+        obj.matrix_world = rotation @ Matrix.Translation((-.72, 0, 0)) @ obj.matrix_world
+    scene.render.engine = 'CYCLES'
+    scene.cycles.use_denoising = False
+    scene.cycles.samples = 18
+    scene.cycles.max_bounces = 4
+    scene.render.resolution_x = 1600
+    scene.render.resolution_y = 900
+    scene.render.resolution_percentage = 100
+    scene.world = bpy.data.worlds.new('Workshop daylight')
+    scene.world.color = (.43, .5, .6)
+    deck = paint('Shop floor', (.102, .129, .15), .02)
+    timber = paint('Packing', (.225, .135, .075), .02)
+    for y in (.665, 3.65):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, y, -.22))
+        block = bpy.context.object
+        block.dimensions = (.77, .19, .132)
+        block.data.materials.append(timber)
+    bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, -.286))
+    bpy.context.object.data.materials.append(deck)
+    for loc, width, energy in [((-.52, -.15, 2.3), 1.1, 85), ((1.2, 1.2, 1.5), .65, 61)]:
+        bpy.ops.object.light_add(type='AREA', location=loc)
+        light = bpy.context.object
+        light.rotation_euler = (Vector((0, .6, 0)) - light.location).to_track_quat('-Z', 'Y').to_euler()
+        light.data.energy = energy
+        light.data.shape = 'RECTANGLE'
+        light.data.size = width
+        light.data.size_y = 3.5
+    bpy.ops.object.camera_add(location=(-.645, -.88, .49))
+    cam = bpy.context.object
+    scene.camera = cam
+    cam.data.lens = 53
+    cam.rotation_euler = (Vector((0, .247, 0)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    scene.render.image_settings.file_format = 'JPEG'
+    scene.render.image_settings.quality = 94
+    scene.render.filepath = str(OUT / 'fork.jpg')
+    bpy.ops.render.render(write_still=True)
+
+
 if __name__ == "__main__":
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -336,3 +385,5 @@ if __name__ == "__main__":
     build()
     tag_parts(bpy.context.scene.objects, 'recovery')
     export()
+    if "--bench" in sys.argv:
+        workshop()

@@ -3,7 +3,8 @@
 // the summary the results screen shows, and the licence exam (a pass needs the whole dive at the real preset).
 // Pure over the save and the data; the caller stores the save.
 import {
-  applyReputation, clientLabel, contractStatus, contractView, gradeFor, gradeIndex, hasLicence, itemView, licenceProgress,
+  applyReputation, clientLabel, contractStatus, contractView, gradeFor, gradeIndex,
+  hasLicence, itemView, licenceProgress,
 } from './rules.js';
 import { loggedBreak, normalizeIncident, tetherIncident } from './incidents.js';
 import { localizedEndorsement } from './localize_data.js';
