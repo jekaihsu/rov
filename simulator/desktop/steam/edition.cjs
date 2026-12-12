@@ -40,4 +40,11 @@ function editionConfig(env = process.env) {
   return EDITIONS[resolveEdition(env)];
 }
 
-module.exports = { EDITIONS, resolveEdition, editionConfig };
+// Keep the edition's artwork independent of the selected vehicle, control mode and flight aids.
+function viewerQuery(edition, { ws, model, quality }) {
+  const params = new URLSearchParams({ ws, model, quality });
+  if (edition === 'steam') params.set('assets', 'generic');
+  return params;
+}
+
+module.exports = { EDITIONS, resolveEdition, editionConfig, viewerQuery };

@@ -23,10 +23,15 @@ function pose(clip, body) {
 export function actionPose(action, time = 0, height = 1.78) {
   const swing = Math.sin(time * 3.1);
   if (action === 'cable') {
-    const left = [0.16, 1.04 + 0.07 * swing, 0.4];
-    const right = [-0.14, 0.9 - 0.06 * swing, 0.5];
+    const lift = Math.cos(time * 3.1);
+    const left = [0.16, 1.04 + 0.052 * swing, 0.4 - .053 * lift];
+    const right = [-0.14, 0.9 - 0.046 * swing, 0.47 + .046 * lift];
     return pose('Idle', {
-      bend: 0.32,
+      bend: .3 + .018 * lift,
+      twist: .057 * lift,
+      pelvis: [.024 * swing, -.022, .015],
+      elbowL: [.39, 1.08 + .055 * swing, .07 - .035 * lift],
+      elbowR: [-.36, 1.04 - .04 * swing, .11 + .035 * lift],
       head: [0.04 * swing, 0.42],
       handL: left,
       handR: right,
@@ -42,7 +47,7 @@ export function actionPose(action, time = 0, height = 1.78) {
       pelvis: [0, -0.2375 + (1.8 - height) * 0.41, 0.16],
       feet: [[0.12, 0.02, feetForward], [-0.12, 0.02, feetForward]],
       bend: 0.20,
-      head: [0, 0.38],
+      head: [.09 * Math.sin(.85 * time), .38 + .025 * Math.cos(.7 * time)],
       handL: [0.18, 0.98, 0.60],
       handR: [-0.16, 0.98, 0.60],
       gripL: {aim: [0.18, 0.98, 0.82], up: [1, 0, 0], close: 0.25, flexDirection: [0, -1, 0]},
@@ -52,7 +57,8 @@ export function actionPose(action, time = 0, height = 1.78) {
   if (action === 'point') {
     return pose('Idle', {
       bend: 0.08,
-      head: [-0.15, -0.05],
+      twist: -.06,
+      head: [-.15 + .07 * Math.sin(time), -.05 + .018 * Math.cos(time)],
       handL: [0.2, 0.98, 0.16],
       handR: [-0.23, 1.42, 0.62],
       elbowR: [-0.5, 1.25, 0.12],
@@ -64,7 +70,7 @@ export function actionPose(action, time = 0, height = 1.78) {
     const right = [-0.19, height - 0.32, 0.19];
     return pose('Idle', {
       bend: 0.04,
-      head: [0.25, 0.04],
+      head: [.21 + .04 * Math.sin(time), .04 + .018 * Math.cos(time * 2)],
       handL: [0.18, 1.02, 0.18],
       handR: right,
       elbowR: [-0.42, height - 0.66, 0.16],
@@ -73,7 +79,8 @@ export function actionPose(action, time = 0, height = 1.78) {
   }
   if (action === 'grab') {
     return pose('Idle', {
-      bend: 0.22,
+      bend: .22 + .016 * Math.sin(time * 1.3),
+      pelvis: [.012 * Math.sin(time * 1.4), -.04, .025],
       head: [0, 0.25],
       handL: [0.18, 0.92, 0.46],
       handR: [-0.18, 0.92, 0.46],
@@ -83,6 +90,8 @@ export function actionPose(action, time = 0, height = 1.78) {
   }
   if (action === 'idle') {
     return pose('Idle', {
+      lean: .012 * Math.sin(time * .88),
+      pelvis: [.012 * Math.sin(time * .88), -.008, 0],
       handL: [0.26, 0.88, 0.06],
       handR: [-0.26, 0.88, 0.06],
       elbowL: [0.35, 1.05, -0.12],

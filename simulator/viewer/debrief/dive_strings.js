@@ -2,6 +2,10 @@
 import {localize} from '../i18n/index.js';
 
 export const STRINGS = localize('debrief.dive_strings', {
+  "cutEvidence": "斷點距捲筒 {m} m，斷裂當下的峰值張力為 {n} N。",
+  "review_gland": "接頭脫落。回看最後一次轉向時，機尾的纜是否已經繃直？",
+  "review_cable": "纜身過載。回看張力攀升前的收纜和推進指令，哪一刻還能卸力？",
+  "review_chafe": "外皮磨穿。沿航跡找出纜線反覆擦過的位置，下次從哪一側繞開？",
   "title": "潛後作業報告",
   "local": "內部訓練 · 本機紀錄",
   "close": "返回重播",

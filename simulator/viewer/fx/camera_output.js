@@ -7,6 +7,7 @@
 // Every option is a uniform, not a define: switching views (the camera look is onboard only) or toggling beautify
 // never recompiles the shader.
 import * as THREE from 'three';
+import { DAYLIGHT_GRADE } from './daylight.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { exposureUniforms } from './exposure.js';
 import { WHITE_BALANCE_GLSL } from './white_balance.js';
@@ -34,6 +35,8 @@ const FRAGMENT = /* glsl */ `
   uniform sampler2D tCameraExposure;
   uniform sampler2D tCameraBalance;
   uniform float uApplyExposure;
+  uniform bool uDaylight;
+  ${DAYLIGHT_GRADE}
   uniform float uLook;
   uniform vec2 uBlocks;
   uniform float uTime;
@@ -93,6 +96,9 @@ const FRAGMENT = /* glsl */ `
     #ifdef SRGB_TRANSFER
       gl_FragColor = sRGBTransferOETF(gl_FragColor);
     #endif
+    // The daylight curve expects display RGB. Folding it here avoids another screen-sized target
+    // and a copy of the full frame as the camera crosses the surface.
+    if (uDaylight) gl_FragColor = daylightGrade(gl_FragColor);
   }`;
 
 export class CameraOutputPass extends OutputPass {
@@ -102,6 +108,7 @@ export class CameraOutputPass extends OutputPass {
       tCameraExposure: exposureUniforms.tCameraExposure,
       tCameraBalance: exposureUniforms.tCameraBalance,
       uApplyExposure: { value: 0 },
+      uDaylight: { value: false },
       uLook: { value: 0 },
       uBlocks: { value: new THREE.Vector2(1, 1) },
       uTime: { value: 0 },
@@ -118,10 +125,11 @@ export class CameraOutputPass extends OutputPass {
 
   // Per frame: applyExposure when no separate camera pass sits between the exposure pass and this one; look is the
   // folded camera pass's uniforms (or null); vignette 0..1.
-  configure({ applyExposure, look, vignette }) {
+  configure({ applyExposure, look, vignette, daylight = false }) {
     const uniforms = this.uniforms;
     uniforms.uApplyExposure.value = applyExposure ? 1 : 0;
     uniforms.uVignette.value = vignette;
+    uniforms.uDaylight.value = daylight;
     uniforms.uLook.value = look ? look.uAmount.value : 0;
     if (!look) return;
     uniforms.uBlocks.value.copy(look.uBlocks.value);

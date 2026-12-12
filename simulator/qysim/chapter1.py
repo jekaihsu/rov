@@ -133,6 +133,7 @@ def sonar_search_echoes() -> Scenario:
     """sonar_search with two decoy rocks beside the approach: three echoes, one instrument."""
     sc = sonar_search()
     sc.key = "sonar_search_echoes"
+    sc.water_type = "harbour"
     sc.name = STRINGS["echoes_name"]
     sc.brief = STRINGS["echoes_brief"]
     sc.obstacles = list(sc.obstacles) + [

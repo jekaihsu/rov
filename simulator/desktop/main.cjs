@@ -12,7 +12,7 @@ if(process.env.ROV_DESKTOP_SMOKE&&process.env.ROV_DESKTOP_SMOKE_DATA){
   fs.mkdirSync(process.env.ROV_DESKTOP_SMOKE_DATA,{recursive:true});app.setPath('userData',process.env.ROV_DESKTOP_SMOKE_DATA);
 }
 const { createSteam, readAppId } = require('./steam_service.cjs');
-const { editionConfig } = require('./steam/edition.cjs');
+const { editionConfig, viewerQuery } = require('./steam/edition.cjs');
 
 function productName() {
   return editionConfig().productName;
@@ -379,9 +379,10 @@ app.whenReady().then(async()=>{
   // The launch menu decides the cinematic per dive (下水動畫 setting and the briefing switch); a ?nointro here would
   // turn it, and the pre-dive procedure, off for every desktop dive.
   try {
-    const wsAddress = encodeURIComponent(`ws://127.0.0.1:${ws}`);
-    const query = `?ws=${wsAddress}&model=${preferredModel}&quality=${preferredQuality}${recoveryQuery}`;
-    await window.loadURL(`http://127.0.0.1:${http}/${query}`);
+    const params = viewerQuery(edition, {
+      ws: `ws://127.0.0.1:${ws}`, model: preferredModel, quality: preferredQuality,
+    });
+    await window.loadURL(`http://127.0.0.1:${http}/?${params}${recoveryQuery}`);
   } catch {
     await failed('timeout');
     return;

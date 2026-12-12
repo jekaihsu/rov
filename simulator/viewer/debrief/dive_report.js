@@ -69,7 +69,12 @@ export function openDiveReport(clip, seek) {
   drawPlots(article, record, clip.world);
   append(article, 'h3', S.review);
   const comments = findings(record.metrics);
-  if (!comments.length) append(article, 'p', S.noData);
+  const cut = record.fracture;
+  if (cut && ['gland', 'cable', 'chafe'].includes(cut.where)) {
+    append(article, 'p', S.cutEvidence.replace('{m}', cut.from_spool_m).replace('{n}', cut.tension_n));
+    append(article, 'p', S['review_' + cut.where]);
+  }
+  if (!comments.length && !cut) append(article, 'p', S.noData);
   for (const rule of comments) {
     const value = record.metrics[rule.metric];
     append(article, 'p', S[rule.message].replace('{v}', String(+value.toFixed(2)))

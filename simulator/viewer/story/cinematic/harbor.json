@@ -71,6 +71,7 @@
   },
   "strait": {
    "world": "open_water",
+   "location": "strait",
    "sky": "morning",
    "visibility": 15,
    "actors": [
@@ -96,7 +97,25 @@
        "heading": 0
       }
      ],
-     "lights": 0.3
+     "lights": 0.3,
+     "crew": [
+      {
+       "x": 6.3,
+       "z": -26.8,
+       "heading": -54,
+       "pose": "stand",
+       "rig": "fang_qing"
+      },
+      {
+       "x": -6.25,
+       "z": -19.85,
+       "heading": 120,
+       "pose": "stand",
+       "vest": "yellow",
+       "at": 1.3,
+       "rig": "zhou_kai"
+      }
+     ]
     },
     {
      "kind": "seabedCable",
@@ -189,6 +208,70 @@
     }
    ],
    "waterType": "oceanic"
+  },
+  "recovery": {
+   "world": "open_water",
+   "location": "strait",
+   "sky": "morning",
+   "actors": [
+    {
+     "kind": "cableShip",
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "swell": 0.65,
+     "recoveryAt": 45,
+     "crew": [
+      {
+       "x": 6.27,
+       "z": -33.88,
+       "heading": -121,
+       "watch": "caller",
+       "rig": "fang_qing",
+       "height": 1.7
+      },
+      {
+       "x": -6.34,
+       "z": -33.85,
+       "heading": 120,
+       "watch": "signal",
+       "rig": "zhou_kai",
+       "vest": "yellow",
+       "height": 1.8
+      }
+     ]
+    }
+   ]
+  },
+  "drag": {
+   "world": "open_water",
+   "location": "strait",
+   "sky": "morning",
+   "waterType": "oceanic",
+   "visibility": 11,
+   "actors": [
+    {
+     "kind": "seabedCable",
+     "dragAt": 38,
+     "radius": 0.048,
+     "route": [
+      [
+       0,
+       -5
+      ],
+      [
+       0,
+       5
+      ]
+     ]
+    }
+   ]
+  },
+  "shear": {
+   "insert": "repairSample",
+   "actors": []
   }
  },
  "shots": [
@@ -253,30 +336,30 @@
      {
       "t": 0,
       "position": [
-       40,
-       4,
-       22
+       9,
+       46,
+       -158
       ],
       "target": [
        -40,
-       9,
-       -52
+       -6,
+       -60
       ],
-      "fov": 30
+      "fov": 41
      },
      {
       "t": 10,
       "position": [
-       33,
-       4.6,
-       14
+       -8,
+       38,
+       -122
       ],
       "target": [
        -40,
-       9,
-       -40
+       -6,
+       -30
       ],
-      "fov": 30
+      "fov": 41
      }
     ]
    },
@@ -325,14 +408,14 @@
     "cable": [
      [
       668,
-      452
+      500
      ],
      [
-      860,
-      560
+      850,
+      538
      ],
      [
-      1240,
+      1255,
       480
      ]
     ],
@@ -340,11 +423,11 @@
      "curve": [
       [
        668,
-       452
+       514
       ],
       [
        820,
-       400
+       554
       ],
       [
        1012,
@@ -411,6 +494,292 @@
     "location": "seabedLocation",
     "date": "seabedDate",
     "start": 1.2
+   }
+  },
+  {
+   "set": "drag",
+   "duration": 7,
+   "bars": 80,
+   "fade": 0.37,
+   "cue": "openingTension",
+   "ambient": 240,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       -1.36,
+       -23.29,
+       -1.309
+      ],
+      "target": [
+       0.55,
+       -24.84,
+       0
+      ],
+      "fov": 38
+     },
+     {
+      "t": 7,
+      "position": [
+       -0.56,
+       -23.79,
+       -1.14
+      ],
+      "target": [
+       1.06,
+       -24.85,
+       0
+      ],
+      "fov": 36
+     }
+    ]
+   },
+   "subtitle": {
+    "speaker": "dragLabel",
+    "line": "dragLine",
+    "start": 0.3,
+    "end": 6.5
+   }
+  },
+  {
+   "set": "recovery",
+   "duration": 4.4,
+   "bars": 80,
+   "fade": 0.37,
+   "cue": "openingTension",
+   "ambient": 850,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       7.12,
+       6.9,
+       -36.95
+      ],
+      "target": [
+       5.88,
+       6.55,
+       -33.6
+      ],
+      "fov": 38
+     },
+     {
+      "t": 4.4,
+      "position": [
+       6.72,
+       7.12,
+       -37.16
+      ],
+      "target": [
+       5.42,
+       6.7,
+       -33.4
+      ],
+      "fov": 41
+     }
+    ]
+   },
+   "subtitle": {
+    "speaker": "deckLead",
+    "line": "watchLine",
+    "start": 0.3,
+    "end": 3.9
+   }
+  },
+  {
+   "set": "recovery",
+   "duration": 4.1,
+   "bars": 80,
+   "fade": 0.37,
+   "cue": "openingTension",
+   "ambient": 850,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       14.26,
+       8.6,
+       -36.5
+      ],
+      "target": [
+       3.77,
+       10.11,
+       -36.52
+      ],
+      "fov": 52
+     },
+     {
+      "t": 4.1,
+      "position": [
+       15.2,
+       9.52,
+       -38.9
+      ],
+      "target": [
+       3.55,
+       10.33,
+       -36.72
+      ],
+      "fov": 54
+     }
+    ]
+   },
+   "subtitle": {
+    "speaker": "deckWatch",
+    "line": "boomLine",
+    "start": 0.3,
+    "end": 3.6
+   }
+  },
+  {
+   "set": "recovery",
+   "duration": 5,
+   "bars": 80,
+   "fade": 0.37,
+   "cue": "openingTension",
+   "ambient": 850,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       5.33,
+       9.69,
+       -44.16
+      ],
+      "target": [
+       0.14,
+       7.46,
+       -38.98
+      ],
+      "fov": 42
+     },
+     {
+      "t": 5,
+      "position": [
+       4.49,
+       8.34,
+       -43.8
+      ],
+      "target": [
+       0.23,
+       7.73,
+       -39.3
+      ],
+      "fov": 39
+     }
+    ]
+   },
+   "subtitle": {
+    "speaker": "deckLead",
+    "line": "holdLine",
+    "start": 0.3,
+    "end": 4.5
+   }
+  },
+  {
+   "set": "shear",
+   "duration": 8,
+   "bars": 54,
+   "fade": 0.28,
+   "ambient": 310,
+   "vignette": 0.47,
+   "camera": {
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       6.1,
+       3.1,
+       14.1
+      ],
+      "target": [
+       0,
+       0.81,
+       0
+      ],
+      "fov": 38
+     },
+     {
+      "t": 1.9,
+      "position": [
+       2.1,
+       1.15,
+       9.45
+      ],
+      "target": [
+       0,
+       0.09,
+       0
+      ],
+      "fov": 30
+     },
+     {
+      "t": 3.55,
+      "position": [
+       1.5,
+       0.65,
+       8.9
+      ],
+      "target": [
+       0,
+       -0.15,
+       0
+      ],
+      "fov": 27.4
+     },
+     {
+      "t": 4.7,
+      "position": [
+       3.56,
+       1.21,
+       8.77
+      ],
+      "target": [
+       -0.26,
+       -0.03,
+       0.06
+      ],
+      "fov": 30.6
+     },
+     {
+      "t": 6.3,
+      "position": [
+       4.8,
+       1.36,
+       7.32
+      ],
+      "target": [
+       -1.4,
+       0.43,
+       0.59
+      ],
+      "fov": 24.5
+     },
+     {
+      "t": 8,
+      "position": [
+       5.12,
+       1.26,
+       5.96
+      ],
+      "target": [
+       -1.65,
+       0.51,
+       0.77
+      ],
+      "fov": 20.4
+     }
+    ]
+   },
+   "card": {
+    "location": "shearLabel",
+    "date": "shearNote",
+    "start": 0.02,
+    "end": 1.95
    }
   }
  ]

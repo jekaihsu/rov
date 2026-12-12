@@ -13,19 +13,26 @@ import {
   backdropChapter as chapterForBackdrop,
   backdropLocation as locationForBackdrop,
   backdropScene as sceneForBackdrop,
+  journalCard,
 } from './journal_backdrop.js';
 
 const STRINGS = localize('menu.front_page', {
   resume: '繼續', story: '劇情', training: '訓練', settings: '設定', exit: '離開',
-  internal: '內部工具', locked: '完成前一關',
+  internal: '內部工具', locked: '尚未開放',
   locations: {
     tutorial_pool: '清晨 · 室內水池',
     open_water: '日間 · 港外',
     harbor_inspection: '日間 · 港口',
     aquaculture_pen: '陰天 · 養殖場外海',
+    harbor_shallows: '上午 · 港內淺灘',
+    cable_survey: '礫環海峽 · 斷端勘查',
+    cable_recheck: '礫環海峽 · 接續後複查',
     prologue: '清晨 · 室內水池',
     ch1: '日間 · 港口',
     ch2: '陰天 · 養殖場外海',
+    ch3: '上午 · 離岸風場',
+    ch4: '礫環海峽 · 海纜勘查',
+    ch5: '礫環海峽 · 海纜修復',
   },
 });
 
@@ -102,7 +109,7 @@ export function buildStory(ctx) {
   const tabs = journal(ctx.career).map(function chapterTab(group) {
     return {
       id: group.chapter.id,
-      label: group.chapter.title.split(' · ')[0],
+      label: group.chapter.title.split(/\s*[·・]\s*/)[0],
       mount(pane) {
         const grid = element('div', 'field-grid');
         pane.append(grid);
@@ -120,13 +127,15 @@ export function buildStory(ctx) {
               focused = true;
             }
             const record = ctx.career.save.contracts[contract.id];
-            const sub = status.available ? medalLabel(record?.medal || 'none') : STRINGS.locked;
             button.dataset.medal = record?.medal || 'none';
-            button.title = status.reasons.map(reason => reason.text).join('\n');
+            if (!status.available) {
+              button.title = status.reasons.map(reason => reason.text).join('\n');
+              button.setAttribute('aria-description', button.title);
+            }
             button.append(titleCard({
               number: contract.id.split('_')[0].toUpperCase(), client: group.chapter.title,
-              symbol: {prologue: 'pool', ch1: 'harbor', ch2: 'offshore'}[group.chapter.id],
-              title: contract.title, sub, scenario: contract.scenario,
+              title: contract.title,
+              ...journalCard(contract, status, medalLabel(button.dataset.medal), STRINGS.locked),
             }));
             button.addEventListener('click', function openOrder() {
               if (status.available) ctx.openContract(contract);

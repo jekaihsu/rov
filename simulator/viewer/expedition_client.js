@@ -21,7 +21,7 @@ export function installExpeditionClient({send,capture,getState,getWorld,getSessi
     try{
       const shot=await capture();
       if(!shot.blob)throw Error('照片擷取失敗，請再試一次。');
-      onShutter?.();
+      onShutter?.(state,shot);
       const metadata=JSON.parse(JSON.stringify({createdAt:new Date().toISOString(),cameraMode:shot.view,scene:world?.scenario?.key,
         sceneName:world?.scenario?.name,depth:state?.depth??state?.pos?.[2],vehicle_id:state?.vehicle_id,model_id:state?.model_id,pos:state?.pos,
         photographer:getSession()?.player_id,pose:{t:state?.t,pos:state?.pos,q:state?.q}}));

@@ -20,5 +20,8 @@
   "angleDrift": "拍摄角度偏离参考",
   "measureSoft": "软附着 {cm} cm",
   "measureHard": "硬附着 {cm} cm",
-  "measurePlain": "{cm} cm"
+  "measurePlain": "{cm} cm",
+  "obscured": "目标被挡住了。换个角度再拍。",
+  "capture": "深度 {depth} m · 航向 {yaw}° · 潜次 {time} s",
+  "station": "请回到刚才的站位，稳住再拍。"
 }

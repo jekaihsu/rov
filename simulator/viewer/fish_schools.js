@@ -22,6 +22,8 @@ import {
   KIT_SPECIES, fishSite, kitMaterial, loadKitSpecies, schoolKitSpecies, setKitDetail,
 } from './fish_kit.js';
 import {penTurn, placePenFish} from './pen_life.js';
+import {terrainHeight} from './bed_contacts.js';
+import {COASTAL, coastalSpecies, loadCoastal} from './coastal_fish.js';
 
 const P = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
 // Level of detail per tier for all schools together: at most `full` fish within `fullRange` metres use the full
@@ -103,10 +105,12 @@ function levelMesh(body, material, capacity, school, level) {
 
 function buildSchool(school, context, random) {
   const {world, detail, lod, bodies} = context;
-  const farm = fishSite(world) === 'pen' && !school.wild;
+  const farm = context.site === 'pen' && !school.wild;
   // Species comes from the school record when set (wild schools); otherwise the site kit table.
-  const species = KIT_SPECIES[school.species] ? school.species : schoolKitSpecies(world, school.id);
-  const length = KIT_SPECIES[species].length;
+  const fixed = KIT_SPECIES[school.species] || (context.site !== 'pen' && COASTAL[school.species]);
+  const local = coastalSpecies(context.site, school, context.coastalId);
+  const species = fixed ? school.species : local || schoolKitSpecies(world, school.id);
+  const length = (COASTAL[species] || KIT_SPECIES[species]).length;
   const count = farm ? Math.ceil(school.count * (PEN_CROWD[detail] || 1)) : school.count;
   const spread = Math.max(1, length / SCHOOL_BOX_LENGTH);
   const offsets = farm ? null : schoolOffsets(count, random, spread);
@@ -133,7 +137,7 @@ function buildSchool(school, context, random) {
     distance: new Float32Array(count), level: new Uint8Array(count)};
   return {id: school.id, species, tint, mesh: group, meshes, fish, farm, pos, target: pos.clone(),
     vel: new THREE.Vector3(0, 0, 0.3), heading: null, stage, visible: true,
-    motion: createSchoolMotion(fish, {length}, random)};
+    motion: createSchoolMotion(fish, {length, pectoralStroke: !!COASTAL[species]}, random)};
 }
 
 function seeded(text) {
@@ -153,12 +157,17 @@ function seeded(text) {
 
 const offsetWorld = new THREE.Vector3();
 
-function freeSchoolPlacer(school) {
+function freeSchoolPlacer(school, followPitch) {
+  const flutter = school.species === 'bannerfish' ? 1.4 : .9;
   return function placeFreeFish(item, t, position, euler) {
     offsetWorld.copy(item.offset).applyAxisAngle(THREE.Object3D.DEFAULT_UP, school.heading);
     position.copy(school.pos).add(offsetWorld);
-    position.y += Math.sin(t * 0.9 + item.phase) * 0.08;
-    euler.set(0, school.heading, 0);
+    const phase = t * flutter + item.phase;
+    position.y += Math.sin(phase) * .08;
+    // Climb with the school and the individual's vertical drift. Limit pitch at very low forward speeds.
+    const climb = school.vel.y + Math.cos(phase) * .08 * flutter;
+    const pitch = THREE.MathUtils.clamp(-Math.atan2(climb, Math.max(.3, school.vel.length())), -.35, .35);
+    euler.set(followPitch ? pitch : 0, school.heading, 0);
   };
 }
 
@@ -179,7 +188,8 @@ function steerSchool(school, dt) {
     return;
   }
   const delta = Math.atan2(Math.sin(wanted - school.heading), Math.cos(wanted - school.heading));
-  const limit = SCHOOL_TURN_RATE * dt;
+  const agility = school.species === 'bannerfish' ? 1.48 : school.species === 'barracuda' ? .85 : 1;
+  const limit = SCHOOL_TURN_RATE * dt * agility;
   school.heading += Math.max(-limit, Math.min(limit, delta));
 }
 
@@ -270,7 +280,8 @@ function upgradeSpecies(schools, species) {
     if (!materials.has(key)) materials.set(key, kitMaterial(asset, level, tint));
     return materials.get(key);
   }
-  return loadKitSpecies(species).then(function swapBodies(asset) {
+  const loading = COASTAL[species] ? loadCoastal(species) : loadKitSpecies(species);
+  return loading.then(function swapBodies(asset) {
     for (const school of schools) {
       if (school.species !== species) continue;
       for (const level of LEVELS) {
@@ -300,12 +311,27 @@ export function createSharedSchools(group, world, detail, worldSeed) {
       geometry.scale(.58 / .30, .58 / .30, .58 / .30);
     }
   }
-  const context = {world, detail, lod, bodies};
-  const schools = (world.habitat?.fish_schools || []).map(function makeSchool(school) {
+  const records = world.habitat?.fish_schools || [];
+  // The harbour shallows and monopile routes have only three authored schools. Keep their first two.
+  const coastalId = records.some(s => s.id === 'school-3') ? 'school-3' : 'school-2';
+  // Seabed material alone is a poor proxy for fish habitat: the silt on a cable route also occurs at wrecks.
+  const site = fishSite(world);
+  const cableRoute = site === 'wreck' && world.obstacles?.some(ob => ob.kind === 'shore_cable') &&
+    !world.obstacles.some(ob => ob.kind === 'wreck');
+  const context = {world, detail, lod, bodies, site: cableRoute ? 'offshore' : site, coastalId};
+  const schools = records.map(function makeSchool(school) {
     const built = buildSchool(school, context, seeded(`${school.id}:${worldSeed}`));
+    if (!farm) built.motion.constrain = keepInWater;
     group.add(built.mesh);
     return built;
   });
+  // The server limits the school centre. Give individual bodies clearance after wander and avoidance too.
+  // A radius of 0.7 lengths covers a pitched tail or banner filament plus the local slope on these sites.
+  function keepInWater(position, length) {
+    const clearance = .7 * length + .06;
+    const bed = world.terrain || world.seabed_depth ? terrainHeight(world, position.z, -position.x) : -Infinity;
+    position.y = Math.min(-clearance, Math.max(bed + clearance, position.y));
+  }
   const observationTargets = schools.map((school) => ({entity_id: school.id, category: 'fish_school',
     mesh: school.mesh}));
   const entries = schools.flatMap((school) => school.fish.map((_, index) => ({school, index})));
@@ -315,7 +341,7 @@ export function createSharedSchools(group, world, detail, worldSeed) {
   // Placers are stable per school (heading is read through the school object); allocating them every frame
   // was a measurable GC cost on the pen site.
   for (const school of schools) {
-    school.place = school.farm ? penSchoolPlacer(school) : freeSchoolPlacer(school);
+    school.place = school.farm ? penSchoolPlacer(school) : freeSchoolPlacer(school, !farm);
     school.farAcc = 0;
   }
   const ready = Promise.all([...new Set(schools.map((school) => school.species))].map(

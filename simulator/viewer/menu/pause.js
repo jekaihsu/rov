@@ -190,7 +190,8 @@ function buildSettings(input) {
 // order's confirmations and early hand-in from career/dive.js, recovery during a dive from procedure/index.js), so
 // a pad player reaches them without the mouse. A disabled entry shows its title as the reason.
 // tutorial: optional {tutorialLabel, renderTutorial(container)} (play/onboarding.js), listed as 操作教學.
-export function installPauseMenu({ input, send, state, replay = false, extraActions = null, tutorial = null, studio = null }) {
+export function installPauseMenu({input, send, state, replay = false, extraActions = null,
+  tutorial = null, studio = null, currentJob = null}) {
   const root = element('section', 'pause-menu');
   root.id = 'pauseMenu';
   root.hidden = true;
@@ -248,7 +249,7 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
   // The objective summary and, in the expedition sea, contracts the host can accept with the pad.
   function renderObjective() {
     const current = state();
-    const lines = current ? objectiveSummary(current) : [];
+    const lines = current ? objectiveSummary(current, currentJob?.()) : [];
     objectiveLines.replaceChildren(...lines.map(function line(text) {
       return element('li', '', text);
     }));

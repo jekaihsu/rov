@@ -59,7 +59,11 @@ export function extractEventsFromFrames(frames, injections) {
       const names = Object.keys(wraps);
       events.push(eventRow('tether_snag', t, names.join(', ') || 'snag'));
     }
-    if (rising(prevBroken, broken)) events.push(eventRow('tether_break', t, ''));
+    if (rising(prevBroken, broken)) {
+      const cut = tether.fracture;
+      const detail = cut ? [cut.where, cut.from_spool_m + ' m', cut.tension_n + ' N'].join(' · ') : '';
+      events.push(eventRow('tether_break', cut?.t ?? t, detail, cut));
+    }
     prevWarn = warn;
     prevWrap = snagged;
     prevBroken = broken;

@@ -1,6 +1,9 @@
 // Career rules over the save (save.js) and the career data (data.js): which YX work orders are on the board and
 // why one is locked, licence grades and progress, and the recommended next contract. Pure functions, no DOM, so
 // node --test can load them. Licences only open job types; nothing here changes how a vehicle flies.
+import { withCableHandover } from './cable_handover.js';
+import { loggedBreak, normalizeIncident } from './incidents.js';
+import { REPUTATION_ABORT } from './scoring.js';
 import { logDive, realHours } from './save.js';
 import { localize } from '../i18n/index.js';
 import {
@@ -50,8 +53,8 @@ export function contractById(data, id) {
 }
 
 /** Display view of a contract (translated copy; ids unchanged). */
-export function contractView(contract) {
-  return localizedContract(contract);
+export function contractView(contract, save = null) {
+  return withCableHandover(localizedContract(contract), save);
 }
 
 export function itemById(data, id) {
@@ -198,6 +201,14 @@ export function licenceProgress(save, data) {
   };
 }
 
+/** Return the actual recorded change, including the floor at zero. */
+export function applyReputation(save, client, delta) {
+  const before = Object.hasOwn(save.reputation, client) ? save.reputation[client] : 0;
+  const total = Math.max(0, before + delta);
+  save.reputation[client] = total;
+  return { delta: total - before, total };
+}
+
 /**
  * A dive that left no result (page closed, back to the menu without submitting) enters the logbook as aborted:
  * no pay, but its real and assisted hours count. Returns the logbook line, or null when nothing was open.
@@ -206,6 +217,13 @@ export function closeAbandonedDive(save) {
   const active = save.activeDive;
   if (!active) return null;
   save.activeDive = null;
+  const settled = loggedBreak(save, active.id, active.contract);
+  if (settled) return settled;
+  const incident = normalizeIncident(active.incident);
+  // Ordinary departures retain their legacy behavior. Only confirmed damage has the abort consequence here.
+  if (incident && active.client) {
+    incident.reputationDelta = applyReputation(save, active.client, REPUTATION_ABORT).delta;
+  }
   const record = save.contracts[active.contract] || { completed: 0, attempts: 0, best: 0, medal: 'none' };
   record.attempts += 1;
   save.contracts[active.contract] = record;
@@ -217,10 +235,12 @@ export function closeAbandonedDive(save) {
     site: active.site,
     vehicle: active.vehicle,
     block: active.block,
+    equipment: active.equipment,
     duration_s: active.duration_s,
     real_s: active.real_s,
     assisted_s: active.assisted_s,
     outcome: 'aborted',
+    incident,
     deliverables: active.deliverables,
     exam: active.exam,
   });

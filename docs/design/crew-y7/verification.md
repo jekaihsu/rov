@@ -115,3 +115,12 @@ JSON artifact 兩種輸出均包含六個近距離、六個遠距離模型及外
 
 本輪執行了完整 Python、Node、smoke/menu、角色檢查，以及本分支四次、`main` 兩次 GPU 預算檢查，
 沒有聲稱跑過選測器的整套瀏覽器腳本。
+
+## MAP1 甲板動作複驗
+
+2026-12-12 在職涯、選裝、收放和載具外觀整合後，執行
+`cd simulator && python tools/run_browser_checks.py browser_smoke browser_menu_smoke browser_crew_portraits`。
+三項通過，時間依序為 85.5、81.5 和 38.6 秒。同一輪重拍六人的待命、工作、四人合照和下水畫面，
+[原始結果](validation.json)記錄 6 人各 54 幀及 4 人各 8 個下水時刻。
+背心最大邊長倍率 1.379，四人同框共 88 次繪製、147,359 個三角形，貼圖 35 MB。
+[Blender 分件](../cable-operations/blender/README.md)可用於檢查骨架和衣物。角色仍適合中景。

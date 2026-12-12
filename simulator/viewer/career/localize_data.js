@@ -70,10 +70,20 @@ export function localizedContract(contract) {
       start: radioCopy.start || contract.radio.start,
       done: radioCopy.done || contract.radio.done,
     };
+    if (contract.radio.lines && radioCopy.lines) {
+      radio.lines = contract.radio.lines.map(function translateLine(line) {
+        const localized = radioCopy.lines[line.when];
+        if (!localized) return line;
+        return { ...line, speaker: localized.speaker || line.speaker, text: localized.text || line.text };
+      });
+    }
     if (contract.radio.partial != null) {
       radio.partial = radioCopy.partial || contract.radio.partial;
     }
   }
+  const hazards = contract.hazards?.map(function mapHazard(entry) {
+    return { ...entry, label: src?.hazards?.[entry.id] || entry.label };
+  });
   const deliverables = (contract.deliverables || []).map(function mapDeliverable(entry) {
     const label = src?.deliverables?.[entry.id] || entry.label;
     return { ...entry, label };
@@ -85,6 +95,7 @@ export function localizedContract(contract) {
     summary: pick('contracts', id, 'summary', contract.summary),
     brief: pick('contracts', id, 'brief', contract.brief),
     radio,
+    ...(hazards ? { hazards } : {}),
     deliverables,
   };
 }

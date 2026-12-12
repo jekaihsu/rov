@@ -30,16 +30,16 @@
       "label": "一級駕駛員",
       "short": "一級",
       "realHours": 3,
-      "exam": null,
-      "opens": "搜救、水庫、離岸風電（後續章節）"
+      "exam": "c3_window",
+      "opens": "離岸風場 B 腿檢查與資深考核"
     },
     {
       "id": "senior",
       "label": "資深駕駛員",
       "short": "資深",
       "realHours": 10,
-      "exam": null,
-      "opens": "海纜、夜間、多機（後續章節）"
+      "exam": "c3_handoff",
+      "opens": "海纜斷端勘查、通道確認與接續後複查"
     },
     {
       "id": "supervisor",

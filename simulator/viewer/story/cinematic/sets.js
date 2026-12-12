@@ -17,8 +17,10 @@ import {interpolateScalar, interpolateVector} from '../../trailer/camera_path.js
 import {seabedMaterial, siteProfile} from '../../seabed.js';
 import {crewById} from '../../crew/roster.js';
 import {actionPose} from '../../crew/actions.js';
+import {deckWatch} from '../../crew/deck_watch.js';
 import {createCrewRadio} from '../../crew/props.js';
 import {spawnCrew} from '../../crew/stage.js';
+import {deckHeight} from './cable_ship_hull.js';
 import {buildCableShip} from './cable_ship.js';
 import {anchorScar, createRelief, seabedCable} from './seabed_cable.js';
 
@@ -57,9 +59,10 @@ function bob(object, spec, t) {
   object.rotation.x = Math.sin(t * 0.37 + phase * 1.7) * 0.012 * swell;
 }
 
-function cableShipActor(spec) {
-  const ship = buildCableShip({lights: spec.lights || 0});
+function cableShipActor(spec, assets) {
+  const ship = buildCableShip({lights: spec.lights || 0, working: spec.recoveryAt != null});
   const before = new THREE.Vector3();
+  const updateCrew = deckCrew(ship.group, spec, assets, z => deckHeight(z) + .02, 0);
   return {
     object: ship.group,
     update(t) {
@@ -69,6 +72,9 @@ function cableShipActor(spec) {
       placeActor(ship.group, spec, t);
       ship.setSpeed(spec.path ? before.distanceTo(ship.group.position) / 0.5 : 0);
       bob(ship.group, {...spec, swell: (spec.swell ?? 1) * 0.5}, t);
+      const seconds = t - (spec.recoveryAt ?? 0);
+      ship.rig?.update(seconds, spec);
+      updateCrew(seconds);
     },
   };
 }
@@ -82,7 +88,8 @@ const POSES = {
 };
 
 function crewMember(human, colours, member, deck, stern) {
-  const figure = new Humanoid(human, {helmet: 0xf4f4ef, ...colours, height: member.height || 1.75});
+  const helmet = member.rig && member.vest !== 'yellow' ? 0xf6bd22 : 0xf4f4ef;
+  const figure = new Humanoid(human, {helmet, ...colours, height: member.height || 1.75});
   figure.root.position.set(member.x, deck, stern + member.z);
   figure.root.rotation.y = (member.heading || 0) * DEG;
   figure.play('Idle', {at: member.at || 0});
@@ -97,11 +104,22 @@ function castMember(member, assets, deck, stern) {
   const person = member.id ? crewById(member.id) : null;
   const lib = person ? assets.crew?.[member.id] : null;
   if (!lib) {
-    if (!assets.human) return null;
+    // Background hands can share a dressed rig without assigning a story character to this vessel.
+    const worker = assets.crew?.[member.rig] || assets.human;
+    if (!worker) return null;
     const colours = member.vest === 'yellow' ? {shirt: 0x5b6770, pants: 0x30343a, vest: 0xffc21a}
       : {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13};
-    const figure = crewMember(assets.human, colours, member, deck, stern);
-    return {human: figure, update(dt) { figure.update(dt, figure.pose); }};
+    const figure = crewMember(worker, colours, member, deck, stern);
+    const radio = member.watch === 'caller' ? createCrewRadio(figure) : null;
+    return {
+      human: figure,
+      update(dt, t) {
+        const rotation = figure.root.parent.rotation;
+        const pose = member.watch ? deckWatch(member.watch, t, figure.height, rotation.z, rotation.x) : figure.pose;
+        figure.update(dt, pose);
+        radio?.update();
+      },
+    };
   }
   const human = spawnCrew(lib, person);
   human.root.position.set(member.x, deck, stern + member.z);
@@ -118,6 +136,23 @@ function castMember(member, assets, deck, stern) {
   };
 }
 
+// Deck crew move in ship-local coordinates, following the vessel's pitch, roll and heave.
+function deckCrew(boat, spec, assets, heightAt, stern) {
+  const crew = [];
+  for (const member of spec.crew || []) {
+    const cast = castMember(member, assets, heightAt(member.z), stern);
+    if (!cast) continue;
+    boat.add(cast.human.root);
+    crew.push(cast);
+  }
+  let last = 0;
+  return function updateCrew(t) {
+    const dt = Math.max(0, Math.min(.1, t - last));
+    last = t;
+    for (const cast of crew) cast.update(dt, t);
+  };
+}
+
 // The work boat and its deck crew.
 function workBoatActor(spec, assets) {
   const boat = placeWorkBoat({boat: assets.boat}, [0, 0, 0], [-1, 0, 0]);
@@ -125,24 +160,13 @@ function workBoatActor(spec, assets) {
   holder.add(boat);
   boat.position.set(0, 0, 0);
   boat.rotation.set(0, 0, 0);
-  const deck = boat.userData.deckY;
-  const stern = boat.userData.sternZ;
-  const crew = [];
-  for (const member of spec.crew || []) {
-    const cast = castMember(member, assets, deck, stern);
-    if (!cast) continue;
-    boat.add(cast.human.root);
-    crew.push(cast);
-  }
-  let last = 0;
+  const updateCrew = deckCrew(boat, spec, assets, () => boat.userData.deckY, boat.userData.sternZ);
   return {
     object: holder,
     update(t) {
       placeActor(holder, spec, t);
       bob(holder, spec, t);
-      const dt = Math.max(0, Math.min(0.1, t - last));
-      last = t;
-      for (const cast of crew) cast.update(dt, t);
+      updateCrew(t);
     },
   };
 }
@@ -168,6 +192,7 @@ async function vehicleActor(spec, options) {
   const material = new THREE.MeshStandardMaterial({color: 0xe9c534, roughness: 0.5});
   const tether = new THREE.Mesh(new THREE.BufferGeometry(), material);
   const surface = spec.tetherTo ? new THREE.Vector3().fromArray(spec.tetherTo) : null;
+  const socket = model.model.getObjectByName('anchor_tether');
   const anchor = new THREE.Vector3();
   const middle = new THREE.Vector3();
   return {
@@ -178,8 +203,8 @@ async function vehicleActor(spec, options) {
       holder.position.y += Math.sin(t * 0.8) * 0.03;
       holder.rotation.z = Math.sin(t * 0.6) * 0.02;
       if (!surface) return;
-      holder.updateMatrixWorld(true);
-      anchor.set(0, 0.12, -0.32).applyMatrix4(holder.matrixWorld);
+      if (socket) socket.getWorldPosition(anchor);
+      else holder.localToWorld(anchor.set(0, 0.12, -0.32));
       const back = anchor.clone().add(new THREE.Vector3(0, 0.35, -1.2).applyQuaternion(holder.quaternion));
       middle.copy(back).lerp(surface, 0.45);
       middle.y -= 0.8;
@@ -203,16 +228,21 @@ const ACTORS = {
 };
 const ON_SEABED = new Set(['seabedCable', 'scar']);
 
-// A set may carry U5 scenario weather (qysim/weather.py fields); the daylight rig reads world.scenario.weather.
-function withWeather(world, weather) {
-  if (!world || !weather) return world;
-  return {...world, scenario: {...world.scenario, weather}};
+// The strait borrows open water's 25 m seabed. Its training mooring would come through the recovery
+// ship's hull. Keep the habitat and the board's own cable and vessel, without changing the source site.
+export function filmWorld(world, {location, weather}) {
+  if (!world) return world;
+  const scenario = {...world.scenario};
+  if (weather) scenario.weather = weather;
+  if (location !== 'strait') return {...world, scenario};
+  const obstacles = world.obstacles.filter(ob => ob.kind === 'habitat');
+  return {...world, obstacles, scenario: {...scenario, key: 'cinematic_strait'}};
 }
 
 export async function buildSet(spec, {worlds, detail = 'medium', assets = {}, lod = 1}) {
   const root = new THREE.Group();
   root.name = 'film-set';
-  const world = withWeather(worlds[spec.world], spec.weather);
+  const world = filmWorld(worlds[spec.world], spec);
   if (!world) throw new Error('Unknown film world: ' + spec.world);
   const env = new Environment(root, world, {detail});
   const structures = buildStructures(world, {detail});

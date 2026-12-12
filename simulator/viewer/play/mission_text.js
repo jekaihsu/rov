@@ -47,7 +47,7 @@ export function scoreValue(state) {
 }
 
 // One line for the HUD mission readout and the drawer's score state.
-export function scoreSummary(state) {
+export function scoreSummary(state, job) {
   const mode = state?.mission?.mode;
   const campaign = state?.campaign;
   if (campaign?.status === 'active' && campaign.objective) return campaign.objective;
@@ -55,7 +55,7 @@ export function scoreSummary(state) {
     const label = state.expedition?.active?.label;
     return label ? STRINGS.contract.replace('{label}', label) : STRINGS.expedition;
   }
-  if (mode === 'free_explore') return STRINGS.free;
+  if (mode === 'free_explore') return job?.title ? STRINGS.contract.replace('{label}', job.title) : STRINGS.free;
   const score = state?.score;
   if (!score) return STRINGS.waiting;
   if (score.failed) return STRINGS.failed.replace('{reason}', score.failed);
@@ -69,7 +69,7 @@ export function scoreSummary(state) {
 }
 
 // Current objective for the pause menu: a heading line and up to three detail lines.
-export function objectiveSummary(state) {
+export function objectiveSummary(state, job) {
   const lines = [];
   const campaign = state?.campaign;
   if (campaign?.status === 'active') {
@@ -92,7 +92,7 @@ export function objectiveSummary(state) {
     if (!active) lines.push(STRINGS.offers);
     return lines;
   }
-  if (mode === 'free_explore') return [scoreSummary(state)];
+  if (mode === 'free_explore') return [scoreSummary(state, job)];
   const objectives = state?.score?.objectives || [];
   const current = objectives.find(function open(objective) {
     return !objective.done;

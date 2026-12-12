@@ -21,7 +21,7 @@ export function blockLevel(save, data, modelId) {
 
 /** Writes every vehicle's Block level into the save (fleet_names.js blockFor() reads it). */
 export function updateBlocks(save, data) {
-  for (const id of FLEET) save.vehicles[id] = { block: blockLevel(save, data, id) };
+  for (const id of FLEET) save.vehicles[id].block = blockLevel(save, data, id);
   return save.vehicles;
 }
 
