@@ -27,7 +27,7 @@ import { checkpoint } from './incidents.js';
 import { createPilotClock } from './pilot_clock.js';
 import { createCareerRadio } from './radio.js';
 import { CHAPTER1_MISSIONS } from '../story/chapter1_model.js';
-import { contractById, contractStatus, contractView, itemLabel } from './rules.js';
+import { chapterView, contractById, contractStatus, contractView, itemLabel } from './rules.js';
 import { loadDiveSave } from './dive_save.js';
 import { storeCareer } from './save.js';
 import { partialAccepted, payout, DELIVERABLE_KIND_LABELS } from './scoring.js';
@@ -163,7 +163,7 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     });
     if (!chapter) return;
     chapterCardShown = true;
-    const title = String(chapter.title || '').replace(' · ', '｜');
+    const title = String(chapterView(chapter).title || '').replace(' · ', '｜');
     showTitleCard(chapterCardData({
       id: chapter.id,
       title,
@@ -380,7 +380,9 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
       ...dive, snapshot, submitted, examValid,
     }, { sceneKeys });
     save = result.save;
-    storeCareer(save);
+    storeCareer(save, { mirror: !result.duplicate });
+    // The original report already awarded progress. Do not emit another result from a delayed snapshot.
+    if (result.duplicate) return null;
     if (result.summary.exam.passed) playRadio('licence');
     else if (result.summary.pay.outcome === 'complete') playRadio('done');
     else if (result.summary.pay.outcome === 'partial') playRadio('partial');

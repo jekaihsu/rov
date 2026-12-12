@@ -18,7 +18,8 @@ import {
   tile,
 } from '../menu/big_picture.js';
 import { medalLabel } from '../play/results_model.js';
-import { boardChapters, clientLabel, contractView, gradeFor, jobLabel } from './rules.js';
+import { boardChapters, clientLabel, contractView, gradeFor, jobLabel, licenceProgress, nextShift } from './rules.js';
+import { basePay } from './scoring.js';
 import { COPY } from './copy.js';
 import { previousIncident } from './incidents.js';
 import { exportCareer, importCareer } from './save.js';
@@ -30,7 +31,12 @@ const STRINGS = localize('career.board', {
   status: { open: '可接案', locked: '未開放', done: '已完成' },
   optional: '支線',
   exam: '執照考核',
-  pay: '報酬',
+  pay: '底薪',
+  repeatPay: '重接底薪',
+  practice: '有薪實練 · 2–5 分鐘',
+  earned: '上次實領 {pay} 元',
+  remaining: '距考照還差 {min} 分鐘真實操控',
+  credit: '僅真實模式操控時數計入考照',
   current: '洋流',
   depth: '海床',
   best: '{medal} · {score} 分',
@@ -125,7 +131,8 @@ export function buildBoard(ctx) {
   const hero = createHero();
   hero.element.id = 'boardHero';
   const { button: open, label: openLabel } = primaryButton('boardOpen', STRINGS.open);
-  hero.actions.append(open);
+  const practice = linkButton('boardPractice', STRINGS.practice);
+  hero.actions.append(open, practice);
   const strips = new Map();
   const refreshers = [];
   let activeTab = '';
@@ -148,6 +155,17 @@ export function buildBoard(ctx) {
       chips.push(STRINGS.best.replace('{medal}', medalLabel(record.medal)).replace('{score}', String(record.best)));
     }
     if (previousIncident(career.save, contract.id)) chips.push([COPY.tetherIncident.tag, 'warn']);
+    if (contract.chapter === 'shifts') {
+      const save = career.save;
+      const last = save.logbook.findLast(function same(line) {
+        return line.contract === contract.id;
+      });
+      if (last) chips.push(STRINGS.earned.replace('{pay}', moneyText(last.pay)));
+      const { exam, requiredHours, realHours } = licenceProgress(save, career.data);
+      const minutes = Math.ceil((requiredHours - realHours) * 60);
+      if (exam && minutes > 0) chips.push(STRINGS.remaining.replace('{min}', String(minutes)));
+      else if (exam) chips.push(STRINGS.credit);
+    }
     return chips;
   }
   function showContract(contract) {
@@ -169,7 +187,8 @@ export function buildBoard(ctx) {
       stats.push([STRINGS.depth, String(Math.round(facts.deep ?? 0)), 'm']);
       stats.push([STRINGS.current, (contract.currentKn ?? facts.current).toFixed(1), 'kn']);
     }
-    stats.push([STRINGS.pay, moneyText(contract.pay), STRINGS.moneyUnit]);
+    const payLabel = status.repeat ? STRINGS.repeatPay : STRINGS.pay;
+    stats.push([payLabel, moneyText(basePay(contract, status.repeat)), STRINGS.moneyUnit]);
     hero.setStats(stats);
     hero.setChips(statusChips(contract, status));
     hero.element.dataset.status = status.status;
@@ -199,6 +218,9 @@ export function buildBoard(ctx) {
     return strips.get(activeTab) || null;
   }
   const chapters = boardChapters(career.data, career.save, career.sceneKeys);
+  const hasShifts = chapters.some(function visible(entry) {
+    return entry.chapter.id === 'shifts';
+  });
   const tabs = chapters.map(function chapterTab(entry) {
     return {
       id: entry.chapter.id,
@@ -212,7 +234,8 @@ export function buildBoard(ctx) {
           const current = boardChapters(career.data, career.save, career.sceneKeys).find(function byId(item) {
             return item.chapter.id === entry.chapter.id;
           });
-          const keep = strip.current?.dataset.contract;
+          const suggested = entry.chapter.id === 'shifts' ? nextShift(current?.contracts || [], career.save) : null;
+          const keep = suggested?.contract.id || strip.current?.dataset.contract;
           const cards = (current?.contracts || []).map(function card(item) {
             return contractTile(item.contract, item.status, { career, onChoose: ctx.openContract });
           });
@@ -252,11 +275,16 @@ export function buildBoard(ctx) {
   });
   function selected(id) {
     activeTab = id;
+    practice.hidden = !hasShifts || id === 'shifts' || id === 'other';
     hero.element.hidden = id === 'other' && !isInternalEdition();
     const card = activeStrip()?.current;
     if (card) showTile(card);
   }
   const panel = createSettingsPanel({ idPrefix: 'board', tabs, onSelect: selected });
+  practice.addEventListener('click', function choosePractice() {
+    panel.select('shifts');
+    activeStrip()?.current?.focus();
+  });
   open.addEventListener('click', function openCurrent() {
     activeStrip()?.current?.click();
   });

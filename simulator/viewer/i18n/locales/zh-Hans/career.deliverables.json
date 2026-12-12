@@ -23,5 +23,6 @@
   "measurePlain": "{cm} cm",
   "obscured": "目标被挡住了。换个角度再拍。",
   "capture": "深度 {depth} m · 航向 {yaw}° · 潜次 {time} s",
-  "station": "请回到刚才的站位，稳住再拍。"
+  "station": "请回到刚才的站位，稳住再拍。",
+  "precision": "最大水平偏差 {horizontal} m · 最大深度偏差 {vertical} m"
 }

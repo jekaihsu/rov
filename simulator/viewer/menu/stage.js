@@ -280,6 +280,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
   let tools = [];
   let showcase = false;
   let journal = '';
+  let clearForeground = false;
   let still = false;
   let disposed = false;
   let raf = 0;
@@ -507,9 +508,14 @@ export function createStage(host, { quality = 'auto' } = {}) {
     }
   }
   // entry: a scene_previews.json entry; showcase: frame it as the title backdrop (SHOWCASE) instead.
-  function setScene(entry, { showcase: hero = false, journal: chapter = '' } = {}) {
+  function setScene(entry, { showcase: hero = false, journal: chapter = '', workOrder = false } = {}) {
     if (!entry || disposed) return;
-    if (state.sceneKey === entry.key && hero === showcase && journal === chapter) return;
+    // A work order shares the journal's uncluttered foreground. Never centre its hull on a kelp blade.
+    // Changing between this view and the full site must also invalidate the cached environment.
+    const clear = Boolean(chapter || workOrder);
+    const reuse = state.sceneKey === entry.key && clear === clearForeground && !!chapter === !!journal;
+    if (reuse && hero === showcase && journal === chapter) return;
+    clearForeground = clear;
     journal = chapter;
     still = false;
     keyLight.color.set(journal === 'prologue' ? 0xffbf89 : journal === 'ch2' ? 0xb4cad4 : 0xffffff);
@@ -518,15 +524,16 @@ export function createStage(host, { quality = 'auto' } = {}) {
     setPose(poseName);
     const seas = {prologue: ['#3d5a62', 4, 26], ch1: ['#284a4b', 4, 34], ch2: ['#15383f', 2, 22]};
     setSea(seas[journal] || (hero ? SHOWCASE.fog : SEA));
-    if (state.sceneKey === entry.key) {
-      placeAnchor(entry.world);
-      dressJournal(journal ? journalWorld(entry.world) : entry.world);
+    const source = clear ? journalWorld(entry.world) : entry.world;
+    if (reuse) {
+      placeAnchor(source);
+      placeSiteFocus(source);
+      dressJournal(source);
       snapped = false;
       return;
     }
     state.sceneKey = entry.key;
     const ticket = ++sceneTicket;
-    const source = journal ? journalWorld(entry.world) : entry.world;
     environment?.dispose();
     environment = new Environment(scene, source, { detail: backdropDetail(hero) });
     disposeTree(structures);

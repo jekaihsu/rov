@@ -21,6 +21,7 @@ const STRINGS = localize('career.deliverables', {
   offFrame: '照片未列入交付：目標不在畫面中。',
   obscured: '目標被遮住了。換個角度再拍。',
   station: '請回到剛才的站位，穩住再拍。',
+  precision: '最大水平偏差 {horizontal} m · 最大深度偏差 {vertical} m',
   capture: '深度 {depth} m · 航向 {yaw}° · 潛次 {time} s',
   noTarget: '照片已存檔，但附近沒有待拍的交付項目。',
   accepted: '照片列入交付：{label}',
@@ -324,6 +325,29 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     const pos = vector(state.pos);
     return !!pos && distance(pos, item.def.point) <= radius;
   }
+  // Give the trainee a repeatable target for the next shift. Only the final uninterrupted hold
+  // contributes to the two peaks. These are position errors in the simulator, not a change to the score.
+  function practiceStation(item, state, dt, stable) {
+    const local = state.locked === false && !state.input_latched && !state.remote_control && !state.tether?.broken;
+    const velocity = vector(state.vel);
+    if (!stable || !local || !velocity?.every(Number.isFinite)) {
+      item.horizontal = 0;
+      item.vertical = 0;
+      hold(item, false, dt);
+      return;
+    }
+    if (!dt || state.paused) return;
+    const [n, e, depth] = state.pos;
+    const [tn, te, target] = item.def.point;
+    item.horizontal = Math.max(item.horizontal || 0, Math.hypot(n - tn, e - te));
+    item.vertical = Math.max(item.vertical || 0, Math.abs(depth - target));
+    hold(item, true, dt);
+    if (item.done) {
+      item.reading = format(STRINGS.precision, {
+        horizontal: item.horizontal.toFixed(2), vertical: item.vertical.toFixed(2),
+      });
+    }
+  }
   function update(item, state, dt) {
     const def = item.def;
     if (def.kind === 'state') {
@@ -332,7 +356,9 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
       const [top, bottom] = def.depth_range || [-Infinity, Infinity];
       if (within(state, item, def.radius || 1.5) && state.pos[2] >= top && state.pos[2] <= bottom) finish(item);
     } else if (def.kind === 'station_keep') {
-      hold(item, within(state, item, def.radius || 1) && speed(state) < STILL_SPEED, dt);
+      const stable = within(state, item, def.radius || 1) && speed(state) < STILL_SPEED;
+      if (contract.chapter === 'shifts' && def.continuous) practiceStation(item, state, dt, stable);
+      else hold(item, stable, dt);
     } else if (def.kind === 'inspect') {
       const facing = aim(state, def.face || def.point).yaw <= FACING_DEG;
       hold(item, within(state, item, def.radius || 1.5) && facing, dt);

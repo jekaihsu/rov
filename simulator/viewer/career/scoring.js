@@ -26,6 +26,11 @@ export const DELIVERABLE_KIND_LABELS = STRINGS.kinds;
 
 // Repeating a contract already completed pays this share of its base pay.
 export const REPEAT_RATE = 0.75;
+
+/** Amount quoted on the board before medals, partial delivery and penalties. */
+export function basePay(contract, repeat = false) {
+  return Math.round((contract.pay || 0) * (repeat ? REPEAT_RATE : 1));
+}
 // Quality multiplier on the base pay per medal of a completed contract.
 export const QUALITY = { gold: 1.3, silver: 1.15, bronze: 1, none: 0.85 };
 // A completed contract never pays less than this share of its gross, whatever the deductions.
@@ -76,7 +81,7 @@ export function partialAccepted(contract, snapshot) {
 export function payout(contract, snapshot, { repeat = false, submitted = false } = {}) {
   const scored = scoreDive(snapshot);
   const rate = repeat ? REPEAT_RATE : 1;
-  const base = Math.round((contract.pay || 0) * rate);
+  const base = basePay(contract, repeat);
   let outcome = 'aborted';
   if (scored.complete && !submitted) outcome = 'complete';
   else if (scored.complete || partialAccepted(contract, snapshot)) outcome = 'partial';

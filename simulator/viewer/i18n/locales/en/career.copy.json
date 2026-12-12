@@ -55,6 +55,10 @@
     "ch5": {
       "title": "Chapter 5 · Back on the line",
       "summary": "October. Lifting stops. Return when cleared to inspect the joint."
+    },
+    "shifts": {
+      "title": "Paid practice",
+      "summary": "Cover a short job for the crew. Get paid on recovery. Repeat any 2–5 minute shift without taking an exam."
     }
   },
   "contracts": {
@@ -544,6 +548,110 @@
         "scope": "Sign for visible surfaces only",
         "withdraw": "Retrace to the boat-side recovery area at 12 m",
         "return": "Return and surface"
+      }
+    },
+    "shift_pool_trim": {
+      "title": "Early shift · Depth hold check",
+      "clientName": "YX Marine Services · Workshop",
+      "summary": "About 2 min. Test the vehicle for the workshop. Ease off and hover for five seconds.",
+      "brief": "We adjusted the ballast last night. Arm underwater. Go about 4 m straight ahead and hover for five seconds at 4.4 m depth. Back up to the pool centre and rise slowly.",
+      "radio": {
+        "speaker": "Ma Li",
+        "start": "Breakfast is still hot. Get her wet, then arm.",
+        "done": "I’ll sign the test sheet. Your egg roll’s on the table.",
+        "lines": {
+          "unlock": {
+            "speaker": "Ma Li",
+            "text": "Four metres ahead. Ease off early. She’ll coast."
+          },
+          "trim": {
+            "speaker": "Zhou Kai",
+            "text": "Five seconds. Back to the centre. I’ll take in the slack."
+          }
+        }
+      },
+      "deliverables": {
+        "unlock": "Arm the thrusters underwater",
+        "trim": "Go 4 m ahead. Hover at 4.4 m depth for 5 s",
+        "recover": "Return to launch and ascend to 1.6 m or shallower"
+      }
+    },
+    "shift_pile_plate": {
+      "title": "Retake · Pile 2",
+      "clientName": "YX Marine Services · Harbour crew",
+      "summary": "About 3 min. Frame the number plate from a safe distance for the handover log.",
+      "brief": "The last photo cut the number in half. Head north towards pile 2, straight ahead. Stop at 2.8 m depth, about 2–3 m short. Use the onboard camera to photograph the plate, then back south to launch.",
+      "radio": {
+        "speaker": "Fang Qing",
+        "start": "Middle pile, straight ahead. I need the whole number.",
+        "done": "That’s the log sorted. Thanks.",
+        "lines": {
+          "approach": {
+            "speaker": "Zhou Kai",
+            "text": "The current’s setting you onto the pile. Leave room."
+          },
+          "plate": {
+            "speaker": "Fang Qing",
+            "text": "That’ll do. Back south and rise once clear."
+          }
+        }
+      },
+      "deliverables": {
+        "approach": "Approach pile 2 to the north at 2.8 m depth",
+        "plate": "Photograph the pile 2 plate onboard",
+        "recover": "Return to launch and ascend to 1.6 m or shallower"
+      }
+    },
+    "shift_chain": {
+      "title": "Between tides · Mooring chain",
+      "clientName": "Qingyu Harbour · Pier crew",
+      "summary": "About 4 min. Hold against a cross-current and photograph the low bend in the mooring chain.",
+      "brief": "The pier crew are checking sag between A1 and A2. Go north outside the piles. Hover west of the chain at 2 m depth for three seconds. Face east and tilt up slightly to frame both ends of the lowest span. Return southwest, keeping clear of the chain.",
+      "radio": {
+        "speaker": "Lin Cen",
+        "start": "Stay outside the piles. Keep the tether off the chain.",
+        "done": "Log the tide with the photo.",
+        "lines": {
+          "steady": {
+            "speaker": "Zhou Kai",
+            "text": "Steady. Look east and tilt up a touch."
+          },
+          "bend": {
+            "speaker": "Lin Cen",
+            "text": "Both ends in frame. Withdraw southwest."
+          }
+        }
+      },
+      "deliverables": {
+        "steady": "Hover outside A1 and A2 for 3 s",
+        "bend": "Stay on station and frame both ends of the low span",
+        "recover": "Return to launch and ascend to 1.6 m or shallower"
+      }
+    },
+    "shift_net_watch": {
+      "title": "Slack water · Net patrol",
+      "clientName": "Qingwan pens · Net crew",
+      "summary": "About 5 min. Get a photo for the repair crew and follow the net downstream to five o’clock.",
+      "brief": "Start at six o’clock on the south side. Move about 1 m ahead and photograph the upper tear at 7 m depth. Follow the net east to five o’clock, 2–5 m off the net and 5–9 m deep. Let the school pass and retrace your route south.",
+      "radio": {
+        "speaker": "Zhou Kai",
+        "start": "Upper tear first. If the fish get in the way, wait them out.",
+        "done": "Tether in. The repair crew can take over.",
+        "lines": {
+          "tear": {
+            "speaker": "Fang Qing",
+            "text": "Repair crew got it. Follow the net east to five o’clock."
+          },
+          "arc": {
+            "speaker": "Zhou Kai",
+            "text": "That covers it. Retrace your run. I’ll tend the line."
+          }
+        }
+      },
+      "deliverables": {
+        "tear": "Photograph the south wall’s upper tear at 7 m",
+        "arc": "Patrol 6 to 5 o’clock, 2–5 m off, 5–9 m deep",
+        "recover": "Return to launch and ascend to 1.6 m or shallower"
       }
     }
   },

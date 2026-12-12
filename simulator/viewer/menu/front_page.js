@@ -1,5 +1,7 @@
 // The field journal shares work orders, progress and medals with the career board and dive results.
-import { boardChapters, recommendedContract } from '../career/rules.js';
+import { boardChapters, nextShift, recommendedContract } from '../career/rules.js';
+import { basePay } from '../career/scoring.js';
+import { moneyText } from '../career/board.js';
 import { shopTitle } from '../career/shop.js';
 import { medalLabel } from '../play/results_model.js';
 import { chapterCardData } from '../brand/chapters.js';
@@ -19,6 +21,8 @@ import {
 const STRINGS = localize('menu.front_page', {
   resume: '繼續', story: '劇情', training: '訓練', settings: '設定', exit: '離開',
   internal: '內部工具', locked: '尚未開放',
+  shiftPay: '基本報酬 {amount} 元',
+  shiftRepeat: '重接底薪 {amount} 元',
   locations: {
     tutorial_pool: '清晨 · 室內水池',
     open_water: '日間 · 港外',
@@ -116,13 +120,15 @@ export function buildStory(ctx) {
         function refresh() {
           const current = journal(ctx.career).find(item => item.chapter.id === group.chapter.id);
           grid.replaceChildren();
+          const practice = group.chapter.id === 'shifts';
+          const suggestion = practice ? nextShift(current.contracts, ctx.career.save) : null;
           let focused = false;
           for (const { contract, status } of current.contracts) {
             const button = element('button', 'field-order');
             button.dataset.order = contract.id;
             button.setAttribute('aria-disabled', String(!status.available));
             button.classList.toggle('is-locked', !status.available);
-            if (status.available && !focused) {
+            if (status.available && !focused && (!suggestion || suggestion.contract.id === contract.id)) {
               button.dataset.autofocus = '';
               focused = true;
             }
@@ -132,10 +138,14 @@ export function buildStory(ctx) {
               button.title = status.reasons.map(reason => reason.text).join('\n');
               button.setAttribute('aria-description', button.title);
             }
+            const pay = status.repeat ? STRINGS.shiftRepeat : STRINGS.shiftPay;
+            const sub = practice ? pay.replace('{amount}', moneyText(basePay(contract, status.repeat)))
+              : medalLabel(button.dataset.medal);
             button.append(titleCard({
-              number: contract.id.split('_')[0].toUpperCase(), client: group.chapter.title,
+              number: practice ? String(contract.order / 10).padStart(2, '0') : contract.id.split('_')[0].toUpperCase(),
+              client: group.chapter.title,
               title: contract.title,
-              ...journalCard(contract, status, medalLabel(button.dataset.medal), STRINGS.locked),
+              ...journalCard(contract, status, sub, STRINGS.locked),
             }));
             button.addEventListener('click', function openOrder() {
               if (status.available) ctx.openContract(contract);

@@ -23,5 +23,6 @@
   "measurePlain": "{cm} cm",
   "obscured": "対象が隠れています。角度を変えて撮り直してください。",
   "capture": "深度 {depth} m · 針路 {yaw}° · 潜航 {time} s",
-  "station": "先ほどの位置で静止して撮影してください。"
+  "station": "先ほどの位置で静止して撮影してください。",
+  "precision": "最大水平誤差 {horizontal} m · 最大深度誤差 {vertical} m"
 }

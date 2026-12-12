@@ -63,6 +63,11 @@
       "id": "ch5",
       "title": "第五章 · 接通以後",
       "summary": "十月，吊班喊停。再次放行時，把修復段帶回岸台。"
+    },
+    {
+      "id": "shifts",
+      "title": "有薪實練",
+      "summary": "替班做一件小事，回收後領薪。每趟約 2–5 分鐘，可重接，不列入考核。"
     }
   ],
   "contracts": [
@@ -3129,6 +3134,366 @@
             0,
             1
           ]
+        }
+      ]
+    },
+    {
+      "id": "shift_pool_trim",
+      "chapter": "shifts",
+      "order": 10,
+      "title": "早班 · 定深複檢",
+      "client": "yx",
+      "clientName": "YX 海事服務 · 維修班",
+      "job": "checkout",
+      "scenario": "tutorial_pool",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "bluerov2_heavy",
+        "falcon"
+      ],
+      "licence": "none",
+      "pay": 1000,
+      "reputation": 1,
+      "optional": true,
+      "partial": 1,
+      "summary": "約 2 分鐘。替維修班試車，練習收推力、穩住五秒。",
+      "brief": "昨晚剛調過配重。入水後解鎖，照現在的航向往前約 4 m，在水深 4.4 m 處穩住五秒。倒回池心，再慢慢上浮。",
+      "radio": {
+        "speaker": "馬力",
+        "start": "早餐還熱。先下水，解鎖。",
+        "done": "試車單我簽。你的蛋餅在桌上。",
+        "lines": [
+          {
+            "when": "unlock",
+            "speaker": "馬力",
+            "text": "往前四米。快到就收手，還會滑一點。"
+          },
+          {
+            "when": "trim",
+            "speaker": "周楷",
+            "text": "五秒到了。往池心退，我收線。"
+          }
+        ]
+      },
+      "deliverables": [
+        {
+          "id": "unlock",
+          "kind": "state",
+          "condition": {
+            "path": "locked",
+            "op": "eq",
+            "value": false
+          },
+          "label": "入水後解鎖推進器"
+        },
+        {
+          "id": "trim",
+          "kind": "station_keep",
+          "point": [
+            6,
+            -3.5,
+            4.4
+          ],
+          "radius": 1.6,
+          "hold_s": 5,
+          "continuous": true,
+          "after": "unlock",
+          "label": "前進約 4 m，在水深 4.4 m 穩住五秒"
+        },
+        {
+          "id": "recover",
+          "kind": "surface",
+          "point": [
+            0,
+            0,
+            0.8
+          ],
+          "radius": 2.4,
+          "depth_range": [
+            0,
+            1.6
+          ],
+          "label": "回投放點，上浮至 1.6 m 以內",
+          "after": "trim"
+        }
+      ]
+    },
+    {
+      "id": "shift_pile_plate",
+      "chapter": "shifts",
+      "order": 20,
+      "title": "補拍 · 二號樁牌",
+      "client": "yx",
+      "clientName": "YX 海事服務 · 港內班",
+      "job": "gvi",
+      "scenario": "harbor_shallows",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "bluerov2_heavy",
+        "falcon"
+      ],
+      "licence": "none",
+      "pay": 1400,
+      "reputation": 2,
+      "optional": true,
+      "partial": 1,
+      "summary": "約 3 分鐘。替交班簿補一張樁牌，練習停在樁外取景。",
+      "brief": "上張照片只拍到半個數字。向北靠近正前方的二號樁，在水深 2.8 m 處停下。離樁約 2–3 m，用機載鏡頭拍下號碼，再向南退回投放點。",
+      "radio": {
+        "speaker": "方晴",
+        "start": "正前方，中間那根。我要看整個二。",
+        "done": "交班簿補齊了，謝啦。",
+        "lines": [
+          {
+            "when": "approach",
+            "speaker": "周楷",
+            "text": "流往樁那邊送。留點距離。"
+          },
+          {
+            "when": "plate",
+            "speaker": "方晴",
+            "text": "這張行。往南退，退開再浮。"
+          }
+        ]
+      },
+      "deliverables": [
+        {
+          "id": "approach",
+          "kind": "checkpoint",
+          "point": [
+            2.6,
+            0,
+            2.8
+          ],
+          "radius": 1.7,
+          "label": "朝北靠近二號樁，水深 2.8 m"
+        },
+        {
+          "id": "plate",
+          "kind": "photo",
+          "point": [
+            5.3,
+            0,
+            2.8
+          ],
+          "standoff": [
+            1.5,
+            4
+          ],
+          "after": "approach",
+          "label": "機載鏡頭拍二號樁牌"
+        },
+        {
+          "id": "recover",
+          "kind": "surface",
+          "point": [
+            -7,
+            0,
+            0.8
+          ],
+          "radius": 2.4,
+          "depth_range": [
+            0,
+            1.6
+          ],
+          "label": "回投放點，上浮至 1.6 m 以內",
+          "after": "plate"
+        }
+      ]
+    },
+    {
+      "id": "shift_chain",
+      "chapter": "shifts",
+      "order": 30,
+      "title": "潮間 · 繫船鏈",
+      "client": "harbor",
+      "clientName": "青嶼港 · 碼頭班",
+      "job": "mooring",
+      "scenario": "harbor_inspection",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "bluerov2_heavy",
+        "falcon"
+      ],
+      "licence": "trainee",
+      "pay": 2200,
+      "reputation": 3,
+      "optional": true,
+      "partial": 1,
+      "summary": "約 4 分鐘。逆著橫流穩住鏡頭，替碼頭班拍下垂最低的一段鏈。",
+      "brief": "碼頭班要比對 A1 和 A2 間的鏈條下垂量。沿樁外北上，在鏈西側、水深 2 m 穩住三秒。朝東微微抬頭，拍齊最低一段的兩端。往西南退回艇邊，別從鏈下穿。",
+      "radio": {
+        "speaker": "林岑",
+        "start": "走樁外。纜別搭到鏈上。",
+        "done": "把潮位跟照片記在一起。",
+        "lines": [
+          {
+            "when": "steady",
+            "speaker": "周楷",
+            "text": "穩了。往東看，鏡頭抬一點。"
+          },
+          {
+            "when": "bend",
+            "speaker": "林岑",
+            "text": "兩端都有。往西南退。"
+          }
+        ]
+      },
+      "deliverables": [
+        {
+          "id": "steady",
+          "kind": "station_keep",
+          "point": [
+            23.5,
+            -13.5,
+            2
+          ],
+          "radius": 1.3,
+          "hold_s": 3,
+          "continuous": true,
+          "label": "在 A1、A2 之間的外側穩住三秒"
+        },
+        {
+          "id": "bend",
+          "kind": "photo",
+          "point": [
+            23.5,
+            -10.15,
+            1.18
+          ],
+          "frame": [
+            [
+              23,
+              -10.15,
+              1.18
+            ],
+            [
+              24,
+              -10.15,
+              1.18
+            ]
+          ],
+          "standoff": [
+            1.8,
+            5
+          ],
+          "after": "steady",
+          "label": "保持站位，拍齊鏈底兩端"
+        },
+        {
+          "id": "recover",
+          "kind": "surface",
+          "point": [
+            12,
+            -20,
+            0.8
+          ],
+          "radius": 2.4,
+          "depth_range": [
+            0,
+            1.6
+          ],
+          "label": "回投放點，上浮至 1.6 m 以內",
+          "after": "bend"
+        }
+      ]
+    },
+    {
+      "id": "shift_net_watch",
+      "chapter": "shifts",
+      "order": 40,
+      "title": "平潮 · 巡網一段",
+      "client": "aquaculture",
+      "clientName": "青灣箱網 · 巡網班",
+      "job": "net",
+      "scenario": "aquaculture_pen_slack",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "bluerov2_heavy",
+        "falcon"
+      ],
+      "licence": "grade2",
+      "pay": 2800,
+      "reputation": 4,
+      "optional": true,
+      "partial": 1,
+      "summary": "約 5 分鐘。補網班在等破洞近照，順流巡到五點鐘再回來。",
+      "brief": "從南側六點鐘下水，前進約 1 m，拍水深 7 m 的上破洞。離網 2–5 m，水深保持 5–9 m，沿網向東巡到五點鐘。魚群過去再靠近，沿原路退回南邊。",
+      "radio": {
+        "speaker": "周楷",
+        "start": "先拍上面那個洞。魚擋著就等一下。",
+        "done": "纜收好了。補網班可以接手了。",
+        "lines": [
+          {
+            "when": "tear",
+            "speaker": "方晴",
+            "text": "補網班收到了。沿網往東，巡到五點。"
+          },
+          {
+            "when": "arc",
+            "speaker": "周楷",
+            "text": "這段夠了。原路回來，線我收。"
+          }
+        ]
+      },
+      "deliverables": [
+        {
+          "id": "tear",
+          "kind": "photo",
+          "point": [
+            6.08,
+            1.17,
+            7
+          ],
+          "standoff": [
+            1.3,
+            2.8
+          ],
+          "label": "拍南面上破洞，水深 7 m"
+        },
+        {
+          "id": "arc",
+          "kind": "lap",
+          "center": [
+            24,
+            0,
+            0
+          ],
+          "arc": [
+            150,
+            180
+          ],
+          "radius_range": [
+            20,
+            23
+          ],
+          "depth_range": [
+            5,
+            9
+          ],
+          "sectors": 48,
+          "after": "tear",
+          "label": "距網 2–5 m，水深 5–9 m，六點巡到五點"
+        },
+        {
+          "id": "recover",
+          "kind": "surface",
+          "point": [
+            3,
+            0,
+            0.8
+          ],
+          "radius": 2,
+          "depth_range": [
+            0,
+            1.6
+          ],
+          "label": "回投放點，上浮至 1.6 m 以內",
+          "after": "arc"
         }
       ]
     }

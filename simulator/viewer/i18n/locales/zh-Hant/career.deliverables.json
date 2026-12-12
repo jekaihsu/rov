@@ -23,5 +23,6 @@
   "measurePlain": "{cm} cm",
   "obscured": "目標被遮住了。換個角度再拍。",
   "capture": "深度 {depth} m · 航向 {yaw}° · 潛次 {time} s",
-  "station": "請回到剛才的站位，穩住再拍。"
+  "station": "請回到剛才的站位，穩住再拍。",
+  "precision": "最大水平偏差 {horizontal} m · 最大深度偏差 {vertical} m"
 }

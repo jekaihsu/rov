@@ -26,7 +26,8 @@ function complete(id, save, extra = {}) {
     items, done: items.length, total: items.length, requiredDone: items.length, requiredTotal: items.length,
     complete: true, tetherBroken: false, penalties: [],
   };
-  const dive = { id, snapshot, examValid: true, duration_s: 120, real_s: 120, assisted_s: 0, ...extra };
+  const dive = { id: `${id}-${save.logbook.length}`, snapshot, examValid: true,
+    duration_s: 120, real_s: 120, assisted_s: 0, ...extra };
   return settleDive(save, data, contract, dive).summary;
 }
 

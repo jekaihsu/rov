@@ -30,6 +30,7 @@ export function backdropScene(career, next) {
 export function backdropLocation(locations, career, next) {
   const scene = backdropScene(career, next);
   const chapter = backdropChapter(career, next);
+  if (scene === 'aquaculture_pen_slack') return locations.aquaculture_pen;
   return locations[scene] || locations[next?.chapter] || locations[chapter] || locations.prologue || '';
 }
 
@@ -40,7 +41,8 @@ const PREVIEW_SITES = new Set(['aquaculture_pen', 'sonar_search', 'cable_survey'
 
 /** Locked cards show a drawing. Show the blocking requirement without needing a pointer tooltip. */
 export function journalCard(contract, status, medal, fallback) {
-  const scenario = status.available ? contract.scenario : '';
+  const site = contract.scenario === 'aquaculture_pen_slack' ? 'aquaculture_pen' : contract.scenario;
+  const scenario = status.available ? site : '';
   const image = PREVIEW_SITES.has(scenario) ? new URL(`./previews/${scenario}.jpg`, import.meta.url).href : '';
   return {
     symbol: SYMBOLS[contract.chapter] || 'generic',

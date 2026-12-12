@@ -20,5 +20,7 @@
     "ch3": "Morning · Offshore wind farm",
     "ch4": "Lihuan Strait · Cable survey",
     "ch5": "Lihuan Strait · Cable repair"
-  }
+  },
+  "shiftPay": "Base pay {amount} credits",
+  "shiftRepeat": "Repeat base {amount} credits"
 }

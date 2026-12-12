@@ -2,9 +2,9 @@
 // why one is locked, licence grades and progress, and the recommended next contract. Pure functions, no DOM, so
 // node --test can load them. Licences only open job types; nothing here changes how a vehicle flies.
 import { withCableHandover } from './cable_handover.js';
-import { loggedBreak, normalizeIncident } from './incidents.js';
+import { normalizeIncident } from './incidents.js';
 import { REPUTATION_ABORT } from './scoring.js';
-import { logDive, realHours } from './save.js';
+import { logDive, loggedDive, realHours } from './save.js';
 import { localize } from '../i18n/index.js';
 import {
   localizedChapter,
@@ -162,21 +162,47 @@ export function boardChapters(data, save, sceneKeys = null) {
   });
 }
 
-/** The next contract to offer under 繼續職涯: the first open main-line job, else the first open one. */
+/** Pick a different paid exercise after recovery. Never reorder the board under the player's cursor. */
+export function nextShift(entries, save) {
+  const shifts = entries.filter(function available({ contract, status }) {
+    return contract.chapter === 'shifts' && status.available;
+  });
+  const newShift = shifts.find(function untried({ status }) {
+    return !status.repeat;
+  });
+  if (newShift) return newShift;
+  // The log is oldest first. An older save can retain a completion after the corresponding dive has rolled off.
+  const last = new Map();
+  save.logbook.forEach(function track(line, index) {
+    if (line.outcome === 'complete') last.set(line.contract, index);
+  });
+  return shifts.sort(function leastRecent(a, b) {
+    return (last.get(a.contract.id) ?? -1) - (last.get(b.contract.id) ?? -1);
+  })[0];
+}
+
+/** Keep the next main job first. During a gap offer fresh side jobs, then rotate paid practice. */
 export function recommendedContract(data, save, sceneKeys = null) {
   const entries = boardChapters(data, save, sceneKeys).flatMap(function list(chapter) {
     return chapter.contracts;
   });
+  // Finishing a job in practice can still leave its licence outstanding. Offer the exam again
+  // once eligible even if the log already shows a paid completion.
+  const nextExam = licenceProgress(save, data).exam?.id;
   const fresh = entries.find(function mainLine(entry) {
-    return entry.status.status === 'open' && !entry.contract.optional;
+    return !entry.contract.optional && entry.status.available &&
+      (!entry.status.repeat || entry.contract.id === nextExam);
   });
   const open = entries.find(function anyOpen(entry) {
-    return entry.status.status === 'open';
+    return entry.status.status === 'open' && entry.contract.id !== 'p0_induction';
+  });
+  const induction = entries.find(function optionalTutorial(entry) {
+    return entry.contract.id === 'p0_induction' && entry.status.status === 'open';
   });
   const repeat = entries.find(function repeatable(entry) {
     return entry.status.available;
   });
-  return (fresh || open || repeat)?.contract || null;
+  return (fresh || open || nextShift(entries, save) || induction || repeat)?.contract || null;
 }
 
 /** Licence ladder position: the grade held, the next one, its real-hour requirement and exam contract. */
@@ -217,7 +243,7 @@ export function closeAbandonedDive(save) {
   const active = save.activeDive;
   if (!active) return null;
   save.activeDive = null;
-  const settled = loggedBreak(save, active.id, active.contract);
+  const settled = loggedDive(save, active.id);
   if (settled) return settled;
   const incident = normalizeIncident(active.incident);
   // Ordinary departures retain their legacy behavior. Only confirmed damage has the abort consequence here.
