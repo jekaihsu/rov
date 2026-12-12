@@ -1,5 +1,6 @@
 // Physical site fittings. Every loose wire and raised splice band is within the collider dressing allowance.
 import * as THREE from 'three';
+import {tipRotation, tornSection} from './cable_end.js';
 
 function point([n, e, d]) {
   return new THREE.Vector3(-e, -d, n);
@@ -101,18 +102,13 @@ export function shoreCable(set, ob, tube, merged) {
   const run = fit(tube(a, b, radius, r), 'cableJacket', 'solid');
   run.material.color.multiplyScalar(.52);
   if (ob.kind !== 'frayed_end') return;
-  const side = new THREE.Vector3(0, 1, 0).cross(axis).normalize();
-  const up = axis.clone().cross(side);
-  const wires = [];
-  for (let k = 0; k < 16; k++) {
-    const angle = Math.PI * k / 8;
-    const normal = side.clone().multiplyScalar(Math.cos(angle)).addScaledVector(up, Math.sin(angle));
-    const start = b.clone().addScaledVector(normal, radius * .86);
-    const mid = start.clone().addScaledVector(axis, .055).addScaledVector(normal, .008);
-    const end = mid.clone().addScaledVector(axis, .03 + .021 * Math.cos(k * 5));
-    end.addScaledVector(normal, .029 + .011 * Math.sin(k * 3));
-    wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([start, mid, end]), 5, .0032, 4));
-  }
-  fit(merged(wires), 'steelPlate');
-  fit(tube(b, b.clone().addScaledVector(axis, .065), .02, 10), 'anode');
+  const end = tornSection(axis.x < 0 ? 80 : 82, set.detailName === 'low');
+  end.scale(radius, radius, radius);
+  end.applyQuaternion(tipRotation(axis));
+  end.translate(b.x, b.y, b.z);
+  const fitting = fit(end, 'anode');
+  fitting.material.color.set(0xffffff);
+  fitting.material.vertexColors = true;
+  fitting.material.roughness = .48;
+  fitting.material.metalness = .38;
 }

@@ -7,6 +7,7 @@
 //   seabedCable(spec, {world, relief, ground})        // ground: a seabed material from seabed.js
 //   anchorScar(spec, {world, relief, ground})
 import * as THREE from 'three';
+import {tipRotation, tornSection} from '../../cable_end.js';
 import {dragScene} from './drag_scene.js';
 
 const LIFT = 0.012;
@@ -207,36 +208,16 @@ function bermPatch(samples, burial, radius, sample, ground) {
   return mesh;
 }
 
-// Broken end: the cut sheath, the insulated core standing proud and the armour wires splayed outwards.
-function brokenEnd(group, tip, direction, radius, armour, seed) {
-  const next = random(seed);
-  const forward = direction.clone().normalize();
-  const side = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
-  const up = forward.clone().cross(side).normalize();
-  const wire = new THREE.MeshStandardMaterial({color: 0x6f6b62, roughness: 0.45, metalness: 0.7});
-  const count = 16;
-  for (let k = 0; k < count; k++) {
-    const angle = (k / count) * Math.PI * 2 + next() * 0.2;
-    const radial = side.clone().multiplyScalar(Math.cos(angle)).add(up.clone().multiplyScalar(Math.sin(angle)));
-    const start = tip.clone().addScaledVector(radial, radius * 0.9);
-    const reach = 0.12 + next() * 0.22;
-    const bend = start.clone().addScaledVector(forward, reach * 0.45).addScaledVector(radial, reach * 0.35);
-    const end = start.clone().addScaledVector(forward, reach * 0.7).addScaledVector(radial, reach * (0.6 + next()));
-    // A wire resting on the bed cannot arch back through the ground between its control points.
-    bend.y = Math.max(bend.y, tip.y - radius * .74);
-    end.y = Math.max(end.y, tip.y - radius * .74);
-    const curve = new THREE.CatmullRomCurve3([start, bend, end]);
-    group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.0032, 4), wire));
-  }
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.5, radius * 0.5, radius * 1.6, 12),
-    new THREE.MeshStandardMaterial({color: 0xd9d6cc, roughness: 0.5}));
-  core.position.copy(tip).addScaledVector(forward, radius * 0.6);
-  core.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), forward);
-  group.add(core);
-  const cap = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.98, 16), armour);
-  cap.position.copy(tip);
-  cap.lookAt(tip.clone().add(forward));
-  group.add(cap);
+export function brokenEnd(group, tip, direction, radius, armour, seed) {
+  const material = new THREE.MeshStandardMaterial({vertexColors: true, metalness: .38, roughness: .48});
+  const end = new THREE.Mesh(tornSection(seed), material);
+  end.name = 'torn-armour';
+  end.position.copy(tip);
+  end.quaternion.copy(tipRotation(direction));
+  end.scale.setScalar(radius);
+  end.castShadow = true;
+  end.receiveShadow = true;
+  group.add(end);
 }
 
 /** A telecom cable along `route` ([x, z] points): partly buried, bermed, armour-wired, optionally broken. */
