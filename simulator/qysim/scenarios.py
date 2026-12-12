@@ -566,7 +566,7 @@ def tutorial_pool() -> Scenario:
     return Scenario("tutorial_pool", STRINGS["pool_name"], STRINGS["pool_brief"],
                     seabed_depth=8, visibility_m=20, start_pos=(2, -1.7, 4.4), start_heading_deg=-28, start_pitch_deg=-9,
                     habitat_origin=(0, 0, 3), tether_length=35, seabed_type="rock",
-                    water="fresh", enclosed=True,
+                    water="fresh", enclosed=True, biome="pool",
                     current=CurrentProfile(0, 0, 0, 0, 0, 0, 0),
                     obstacles=[Wall(STRINGS["pool_walls"][0], (12, 0, 0), 180, 24, 0),
                                Wall(STRINGS["pool_walls"][1], (-12, 0, 0), 0, 24, 0),

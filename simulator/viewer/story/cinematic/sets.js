@@ -19,6 +19,7 @@ import {crewById} from '../../crew/roster.js';
 import {actionPose} from '../../crew/actions.js';
 import {createCrewRadio} from '../../crew/props.js';
 import {spawnCrew} from '../../crew/stage.js';
+import {deckHeight} from './cable_ship_hull.js';
 import {buildCableShip} from './cable_ship.js';
 import {anchorScar, createRelief, seabedCable} from './seabed_cable.js';
 
@@ -57,9 +58,10 @@ function bob(object, spec, t) {
   object.rotation.x = Math.sin(t * 0.37 + phase * 1.7) * 0.012 * swell;
 }
 
-function cableShipActor(spec) {
+function cableShipActor(spec, assets) {
   const ship = buildCableShip({lights: spec.lights || 0});
   const before = new THREE.Vector3();
+  const updateCrew = deckCrew(ship.group, spec, assets, z => deckHeight(z) + .02, 0);
   return {
     object: ship.group,
     update(t) {
@@ -69,6 +71,7 @@ function cableShipActor(spec) {
       placeActor(ship.group, spec, t);
       ship.setSpeed(spec.path ? before.distanceTo(ship.group.position) / 0.5 : 0);
       bob(ship.group, {...spec, swell: (spec.swell ?? 1) * 0.5}, t);
+      updateCrew(t);
     },
   };
 }
@@ -82,7 +85,8 @@ const POSES = {
 };
 
 function crewMember(human, colours, member, deck, stern) {
-  const figure = new Humanoid(human, {helmet: 0xf4f4ef, ...colours, height: member.height || 1.75});
+  const helmet = member.rig && member.vest !== 'yellow' ? 0xf6bd22 : 0xf4f4ef;
+  const figure = new Humanoid(human, {helmet, ...colours, height: member.height || 1.75});
   figure.root.position.set(member.x, deck, stern + member.z);
   figure.root.rotation.y = (member.heading || 0) * DEG;
   figure.play('Idle', {at: member.at || 0});
@@ -97,10 +101,12 @@ function castMember(member, assets, deck, stern) {
   const person = member.id ? crewById(member.id) : null;
   const lib = person ? assets.crew?.[member.id] : null;
   if (!lib) {
-    if (!assets.human) return null;
+    // Background hands can share a dressed rig without assigning a story character to this vessel.
+    const worker = assets.crew?.[member.rig] || assets.human;
+    if (!worker) return null;
     const colours = member.vest === 'yellow' ? {shirt: 0x5b6770, pants: 0x30343a, vest: 0xffc21a}
       : {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13};
-    const figure = crewMember(assets.human, colours, member, deck, stern);
+    const figure = crewMember(worker, colours, member, deck, stern);
     return {human: figure, update(dt) { figure.update(dt, figure.pose); }};
   }
   const human = spawnCrew(lib, person);
@@ -118,6 +124,23 @@ function castMember(member, assets, deck, stern) {
   };
 }
 
+// Deck crew move in ship-local coordinates, following the vessel's pitch, roll and heave.
+function deckCrew(boat, spec, assets, heightAt, stern) {
+  const crew = [];
+  for (const member of spec.crew || []) {
+    const cast = castMember(member, assets, heightAt(member.z), stern);
+    if (!cast) continue;
+    boat.add(cast.human.root);
+    crew.push(cast);
+  }
+  let last = 0;
+  return function updateCrew(t) {
+    const dt = Math.max(0, Math.min(.1, t - last));
+    last = t;
+    for (const cast of crew) cast.update(dt, t);
+  };
+}
+
 // The work boat and its deck crew.
 function workBoatActor(spec, assets) {
   const boat = placeWorkBoat({boat: assets.boat}, [0, 0, 0], [-1, 0, 0]);
@@ -125,24 +148,13 @@ function workBoatActor(spec, assets) {
   holder.add(boat);
   boat.position.set(0, 0, 0);
   boat.rotation.set(0, 0, 0);
-  const deck = boat.userData.deckY;
-  const stern = boat.userData.sternZ;
-  const crew = [];
-  for (const member of spec.crew || []) {
-    const cast = castMember(member, assets, deck, stern);
-    if (!cast) continue;
-    boat.add(cast.human.root);
-    crew.push(cast);
-  }
-  let last = 0;
+  const updateCrew = deckCrew(boat, spec, assets, () => boat.userData.deckY, boat.userData.sternZ);
   return {
     object: holder,
     update(t) {
       placeActor(holder, spec, t);
       bob(holder, spec, t);
-      const dt = Math.max(0, Math.min(0.1, t - last));
-      last = t;
-      for (const cast of crew) cast.update(dt, t);
+      updateCrew(t);
     },
   };
 }

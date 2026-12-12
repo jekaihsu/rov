@@ -409,17 +409,47 @@ function bellmouth(set, ob) {
   set.add(tube(P(ob.p0), P(ob.p1), 0.18, radial, true, ob.radius - 0.01), 'steel', [ob.name], 'solid', [ob]);
 }
 
+// The export cable remains inside its own capsule, with a tapered boot and a bolted guard at the join.
 function cableProtection(set, ob) {
   const a = P(ob.p0);
   const b = P(ob.p1);
   const length = a.distanceTo(b);
+  if (length < 2) return simpleTube(set, ob, 'cableJacket');
   const dir = b.clone().sub(a).normalize();
-  const parts = [tube(a, b, ob.radius - 0.04, 10), ...exposedCaps(set.world, ob, ob.radius - 0.04, 10)];
-  for (let s = 0.4; s + 0.35 < length; s += 0.9) {
-    const c = a.clone().addScaledVector(dir, s);
-    parts.push(tube(c, c.clone().addScaledVector(dir, 0.35), ob.radius - 0.005, 10));
+  const radial = set.detail.radial;
+  const r = ob.radius;
+  const at = distance => a.clone().addScaledVector(dir, distance);
+  const parts = [tube(a, b, r * .69, radial), ...exposedCaps(set.world, ob, r * .69, radial)];
+  const steel = [];
+  const mid = length * .5;
+  const side = new THREE.Vector3().crossVectors(dir, UP).normalize();
+  const up = new THREE.Vector3().crossVectors(side, dir);
+  for (const sign of [-1, 1]) {
+    const point = distance => at(mid + sign * distance);
+    steel.push(tube(point(.015), point(.29), r * .9, radial, true));
+    steel.push(tube(point(.29), point(.37), r * .9, radial, true, r * .76));
+    steel.push(tube(point(.004), point(.061), r * .98, radial));
+    parts.push(tube(point(.36), point(.72), r * .78, radial, false, r * .697));
+    if (set.detailName === 'low') continue;
+    for (let i = 0; i < 5; i++) {
+      const distance = .39 + i * .067;
+      parts.push(tube(point(distance), point(distance + .023), r * (.83 - i * .016), radial));
+    }
+    for (let i = 0; i < 6; i++) {
+      const angle = i * Math.PI / 3;
+      const normal = side.clone().multiplyScalar(Math.cos(angle)).addScaledVector(up, Math.sin(angle));
+      const seat = point(.107);
+      steel.push(tube(seat.clone().addScaledVector(normal, r * .86),
+        seat.clone().addScaledVector(normal, r * .985), r * .082, 6));
+    }
   }
-  set.add(merged(parts), 'rubber', [ob.name], 'solid', [ob]);
+  for (let s = .28; s + .32 < length; s += .73) {
+    if (Math.abs(s + .16 - mid) < .93) continue;
+    parts.push(tube(at(s), at(s + .31), r * .84, radial));
+    for (const d of [s + .02, s + .26]) steel.push(tube(at(d), at(d + .03), r * .876, radial));
+  }
+  set.add(merged(parts), 'cableJacket', [ob.name], 'solid', [ob]);
+  set.add(merged(steel), 'steelPlate', [ob.name], 'solid', [ob]);
 }
 
 // ── rock armour (scour protection, quay toe) ─────────────────────────────────────────────────────────────

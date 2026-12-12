@@ -54,7 +54,7 @@ export function surfacePlan(world, centre = new THREE.Vector3()) {
   const scenario = world?.scenario || {};
   const key = String(scenario.key || '');
   const kinds = obstacleKinds(world);
-  if (key.includes('pool') || kinds.has('wall')) {
+  if (key.includes('pool') || scenario.biome === 'pool') {
     return {kind: 'indoor', farm: null, coast: null, vessels: [], buoys: false};
   }
   if (scenario.water_type === 'fresh_clear') {
@@ -72,20 +72,24 @@ export function surfacePlan(world, centre = new THREE.Vector3()) {
     }
     // Land behind the quay: the harbour's hills, washed out by the overcast haze.
     const quay = anchorOf(world, HARBOUR_KINDS, centre);
-    const toward = quay.x || quay.z ? Math.atan2(quay.z, quay.x) : null;
+    const wall = world.obstacles?.find(ob => ob.type === 'wall');
+    const normal = wall?.normal_deg * Math.PI / 180;
+    const toward = Number.isFinite(normal) ? normal - Math.PI / 2
+      : quay.x || quay.z ? Math.atan2(quay.z, quay.x) : null;
     return {kind: 'harbour', farm: null,
       coast: {arc: 170, distance: [800, 1300], height: [30, 90], toward},
       vessels: ['coaster', 'workboat', 'fishing'], buoys: true};
   }
   // Offshore wind farms stand roughly 10-60 km from shore: from inside one, or from open sea, no land is in
   // sight at the distances this scene can show, so these sites get open sea only.
+  const support = kinds.has('cable_protection') ? 'repair' : 'coaster';
   if (anyOf(kinds, JACKET_KINDS)) {
     return {kind: 'farm', farm: {type: 'jacket', mode: 'inside', anchor: anchorOf(world, JACKET_KINDS, centre)},
-      coast: null, vessels: ['ctv', 'coaster', 'fishing'], buoys: true};
+      coast: null, vessels: ['ctv', support, 'fishing'], buoys: true};
   }
   if (anyOf(kinds, MONOPILE_KINDS)) {
     return {kind: 'farm', farm: {type: 'large', mode: 'inside', anchor: anchorOf(world, MONOPILE_KINDS, centre)},
-      coast: null, vessels: ['ctv', 'coaster'], buoys: true};
+      coast: null, vessels: ['ctv', support], buoys: true};
   }
   return {kind: 'open-sea', farm: {type: 'mid', mode: 'distant'}, coast: null,
     vessels: ['coaster', 'fishing', 'workboat'], buoys: true};
@@ -210,7 +214,7 @@ function hull(length, beam, y0, y1, bowShare, hex) {
   const g = new THREE.ExtrudeGeometry(shape, {depth: y1 - y0, bevelEnabled: false});
   g.rotateX(-Math.PI / 2);
   g.translate(0, y0, 0);
-  return coloured(g.toNonIndexed(), hex);
+  return coloured(g, hex);
 }
 
 // Each builder returns parts in the vessel frame: bow on +z, waterline at y = 0.
@@ -228,6 +232,26 @@ const VESSEL_BUILDERS = {
     ];
   },
   // Small general cargo ship (about 90 m): dark hull, hatch covers, superstructure and funnel aft.
+  // The story vessel at several hundred metres, built as one untextured silhouette.
+  repair() {
+    const parts = [
+      hull(78, 15, -4.6, 5.5, .27, '#304d68'),
+      block(13.6, 9, 16, 0, 10, 14, '#d8dfdb'),
+      block(12.2, 2, 8, 0, 15.5, 17, '#293237'),
+      block(12.6, .6, 8.5, 0, 16.8, 17, '#e0dfd8'),
+      block(3, 6, 4, 0, 16, 9.8, '#eeeeea'),
+      post(.25, 17, 26, 0, 16.4, '#dce1df'),
+      block(5.6, .27, .4, 0, 22, 16, '#33444d'),
+      block(8.86, 1, .96, 0, 14.7, -38.5, '#edaa19'),
+      block(2.5, 3.5, 3, 0, 7, -38.5, '#edaa19')
+    ];
+    for (const side of [-1, 1]) {
+      parts.push(block(.8, 9.2, .9, side * 4.22, 10, -37.7, '#edaa19'));
+      parts.push(block(2, 1.6, 6, side * 7.24, 10, 11.4, '#f06a1c'));
+      parts.push(block(3.2, 3.6, 3.6, side * 3.34, 7.3, -23.5, '#9f422f'));
+    }
+    return parts;
+  },
   coaster() {
     return [
       hull(90, 14, -3, 5.5, 0.16, '#24323f'),
@@ -297,22 +321,23 @@ function placeVessel(name, centre, random, farm) {
     group.rotation.y = Math.atan2(nearest.x - group.position.x, nearest.z - group.position.z);
     return {v: group, ph: random() * 6.28, speed};
   }
-  const range = {coaster: [3200, 5200], fishing: [700, 1900], workboat: [450, 1200], ctv: [500, 1200]}[name];
+  const range = {repair: [275, 380], coaster: [3200, 5200], fishing: [700, 1900],
+    workboat: [450, 1200], ctv: [500, 1200]}[name];
   const a = random() * Math.PI * 2;
   const d = THREE.MathUtils.lerp(range[0], range[1], random());
   group.position.set(centre.x + Math.cos(a) * d, 0, centre.z + Math.sin(a) * d);
   group.rotation.y = random() * Math.PI * 2;
-  speed = {coaster: 4.5, fishing: 1.2, workboat: 0, ctv: 0}[name] * (random() < 0.6 ? 1 : 0);
+  speed = {repair: 0, coaster: 4.5, fishing: 1.2, workboat: 0, ctv: 0}[name] * (random() < 0.6 ? 1 : 0);
   return {v: group, ph: random() * 6.28, speed};
 }
 
 // Navigation buoys ------------------------------------------------------------------------------------------
 
-function buildBuoys(group, centre, random) {
+function buildBuoys(group, centre, random, positions) {
   const buoys = [];
   const cols = [0xf2c200, 0xc62828, 0x2e7d32, 0xf2c200];
   const material = (color) => new THREE.MeshStandardMaterial({color, roughness: 0.5, metalness: 0.05});
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < (positions?.length ?? 5); i++) {
     const a = i * 1.26 + random() * 0.4;
     const d = 70 + random() * 90;
     const b = new THREE.Group();
@@ -327,7 +352,8 @@ function buildBuoys(group, centre, random) {
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({color: 0xfff1a8}));
     lamp.position.y = 4.05;
     b.add(lamp);
-    b.position.set(centre.x + Math.cos(a) * d, 0, centre.z + Math.sin(a) * d);
+    if (positions) b.position.set(positions[i][0], 0, positions[i][1]);
+    else b.position.set(centre.x + Math.cos(a) * d, 0, centre.z + Math.sin(a) * d);
     group.add(b);
     buoys.push({b, lamp, ph: random() * 6.28});
   }
@@ -361,6 +387,18 @@ export function buildSurfaceSet(world, centre, random, {detail = 'medium', time 
   if (plan.coast) buildCoast(group, centre, plan, random, detail);
   const vessels = plan.vessels.map((name) => placeVessel(name, centre, random, farm));
   for (const vessel of vessels) group.add(vessel.v);
-  const buoys = plan.buoys ? buildBuoys(group, centre, random) : [];
+  // In the shallows the breakwater runs from x=-135 to x=15 at z=-72 (harbor_shallows_scene.js).
+  // Keep traffic offshore and place the channel marks west of the head, clear of the pontoon and yard.
+  const shallows = world.scenario?.key === 'harbor_shallows';
+  if (shallows) {
+    // Keep the 30 m boat away from the repair vessel passing the entrance along z = -186.
+    const anchorage = [[-190, -820], [86, -273], [290, -420]];
+    vessels.forEach(function moor({v}, index) {
+      v.position.set(anchorage[index][0], 0, anchorage[index][1]);
+      vessels[index].speed = 0;
+    });
+  }
+  const marks = shallows ? [[38, -37], [65, -89], [28, -106]] : null;
+  const buoys = plan.buoys ? buildBuoys(group, centre, random, marks) : [];
   return {group, vessels, buoys, plan, farm};
 }

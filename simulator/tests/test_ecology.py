@@ -1,6 +1,7 @@
 """Shared habitat contracts: reproducibility, placement, contact and local water."""
 import json
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -20,6 +21,25 @@ def make_world(key="coral_reef", seed=42):
 
 
 class HabitatTests(unittest.TestCase):
+    def test_offline_pool_preview_matches_the_live_habitat(self):
+        path = Path(__file__).resolve().parents[1] / 'viewer' / 'scene_previews.json'
+        scenes = json.loads(path.read_text(encoding='utf8'))
+        preview = next(item['world'] for item in scenes if item['key'] == 'tutorial_pool')
+        live, sc = make_world('tutorial_pool')
+        self.assertEqual(preview['scenario']['biome'], sc.biome)
+        self.assertEqual(preview['obstacles'], live.as_dict()['obstacles'])
+        self.assertEqual(preview['habitat'], live.as_dict()['habitat'])
+
+    def test_commissioning_pool_has_only_authored_walls(self):
+        for seed in (0, 42, 109):
+            with self.subTest(seed=seed):
+                w, sc = make_world("tutorial_pool", seed)
+                self.assertEqual(sc.water, "fresh")
+                self.assertEqual(w.habitat_entities, [])
+                self.assertEqual(w.fish_schools, [])
+                self.assertEqual([o.kind for o in w.obstacles], ["wall"] * 4)
+                np.testing.assert_array_equal(w.terrain.depths, sc.seabed_depth)
+
     def test_seed_reproduces_static_world_and_fish(self):
         a, _ = make_world(seed=21)
         b, _ = make_world(seed=21)

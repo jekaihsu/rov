@@ -472,6 +472,6 @@ export function updateFlightHUD(s, w, dt, input = {}) {
   const now = performance.now();
   if (now - mapDrawn < 1000 / MAP_HZ) return;
   mapDrawn = now;
-  if (index === 2) drawMinimap(mapCanvas, s, w, north);
-  if (density > 0) drawMinimap($('flightMap'), s, w, north);
+  if (index === 2) drawMinimap(mapCanvas, s, w, north, r.heading);
+  if (density > 0) drawMinimap($('flightMap'), s, w, north, r.heading);
 }

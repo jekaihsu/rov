@@ -55,7 +55,9 @@ async function loadCast(specs) {
   const ids = new Set();
   for (const spec of Object.values(specs)) {
     for (const actor of spec.actors || []) {
-      for (const member of actor.crew || []) if (member.id) ids.add(member.id);
+      for (const {id, rig} of actor.crew || []) {
+        if (id || rig) ids.add(id || rig);
+      }
     }
   }
   const cast = {};
