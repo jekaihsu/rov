@@ -7,6 +7,7 @@
 //   seabedCable(spec, {world, relief, ground})        // ground: a seabed material from seabed.js
 //   anchorScar(spec, {world, relief, ground})
 import * as THREE from 'three';
+import {dragScene} from './drag_scene.js';
 
 const LIFT = 0.012;
 
@@ -131,7 +132,7 @@ function armourTexture() {
   ctx.fillRect(0, 0, 128, 64);
   // Armour wires lay helically: diagonal stripes that tile seamlessly along and around the cable.
   for (let k = -8; k < 16; k++) {
-    const gradient = ctx.createLinearGradient(k * 8, 0, k * 8 + 6, 0);
+    const gradient = ctx.createLinearGradient(k * 8, 0, k * 8 + 3.5, -3.5);
     gradient.addColorStop(0, '#202223');
     gradient.addColorStop(0.5, '#7d7f78');
     gradient.addColorStop(1, '#202223');
@@ -221,7 +222,9 @@ function brokenEnd(group, tip, direction, radius, armour, seed) {
     const reach = 0.12 + next() * 0.22;
     const bend = start.clone().addScaledVector(forward, reach * 0.45).addScaledVector(radial, reach * 0.35);
     const end = start.clone().addScaledVector(forward, reach * 0.7).addScaledVector(radial, reach * (0.6 + next()));
-    end.y = Math.max(end.y, tip.y - radius * 1.2);
+    // A wire resting on the bed cannot arch back through the ground between its control points.
+    bend.y = Math.max(bend.y, tip.y - radius * .74);
+    end.y = Math.max(end.y, tip.y - radius * .74);
     const curve = new THREE.CatmullRomCurve3([start, bend, end]);
     group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.0032, 4), wire));
   }
@@ -258,6 +261,7 @@ export function seabedCable(spec, {world, relief, ground, floor}) {
   const texture = armourTexture();
   texture.repeat.set(total / 0.11, 1);
   const armour = new THREE.MeshStandardMaterial({map: texture, roughness: 0.48, metalness: 0.35});
+  if (spec.dragAt != null) return dragScene(spec, sample, armour, brokenEnd, groundMaterial(ground));
   const group = new THREE.Group();
   const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), points.length * 2, radius, 12),
     armour);

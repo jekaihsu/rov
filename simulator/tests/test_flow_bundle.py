@@ -29,6 +29,23 @@ class FlowBundleTests(unittest.TestCase):
             else:
                 self.assertTrue(np.array_equal(got, reference))
 
+    def test_solo_motion_matches_unbundled_sampling(self):
+        for site in ('open_water', 'aquaculture_pen', 'cable_survey', 'monopile_current'):
+            with self.subTest(site=site):
+                a = Simulator(site, 42)
+                b = Simulator(site, 42)
+                b.world.bundle_currents = None
+                for sim in (a, b):
+                    sim.apply_viewer_rc({"rc_lock": 0, "right_ud": 1600})
+                    for _ in range(50):
+                        sim.step()
+                np.testing.assert_array_equal(a.vehicle.s.pos, b.vehicle.s.pos)
+                np.testing.assert_array_equal(a.tether.x, b.tether.x)
+                for first, second in zip(a.world.fish_schools, b.world.fish_schools):
+                    np.testing.assert_array_equal(first['pos'], second['pos'])
+                for name, obj in a.world.work_objects.items():
+                    np.testing.assert_array_equal(obj['pos'], b.world.work_objects[name]['pos'])
+
     def test_cone_matches_python(self):
         rng = np.random.default_rng(42)
         for _ in range(20):

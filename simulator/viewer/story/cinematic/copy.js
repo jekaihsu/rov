@@ -2,6 +2,13 @@
 import {localize} from '../../i18n/index.js';
 
 export const STRINGS = localize('story.cinematic', {
+  "dragLabel": "班後討論 · 受力示意",
+  "dragLine": "泥痕顯示海纜受過拖拽。光靠斷口，能判定是誰造成的嗎？",
+  "deckLead": "甲板領班 · 回收演練",
+  "deckWatch": "船尾瞭望",
+  "watchLine": "左右舷回報，纜道淨空。吊架慢慢往外送。",
+  "boomLine": "兩側油缸同步。等吊架停穩，再收纜。",
+  "holdLine": "收到白色記號就停。把張力曲線和水下影像對時。",
   "harbor": "重看過場 · 修纜船出港（示範）",
   "ch3": "重看過場 · 第三章 外海也報障",
   "pause": "暫停",
@@ -10,7 +17,7 @@ export const STRINGS = localize('story.cinematic', {
   "loading": "準備畫面…",
   "portLocation": "青嶼港 · 外港錨地",
   "portDate": "十月 · 清晨",
-  "seabedLocation": "礫環海峽 · 水深 24 m",
+  "seabedLocation": "礫環海峽 · 水深 25 m",
   "seabedDate": "落底複查",
   "farmLocation": "離岸風場 · C 腿",
   "farmDate": "八月二十八日 · 班簿",
@@ -33,7 +40,7 @@ export const STRINGS = localize('story.cinematic', {
   "mapScale": "示意比例",
   "mapNote": "原創示意圖・非航海圖",
   "mapCableTitle": "礫環海峽 · 通訊海纜",
-  "markerBreak": "斷點 · 水深 24 m",
+  "markerBreak": "斷點 · 水深 25 m",
   "mapReportsTitle": "工單 · 八月底",
   "markerFarm": "風場工單 · C 腿",
   "markerOuter": "海峽外緣 · 報障單",

@@ -79,7 +79,10 @@ export function drawPlots(parent, record, world) {
   const track = samples.map(row => row.pos).filter(Boolean);
   const route = cable || [];
   const structures = world?.obstacles || [];
-  const points = [...track, ...route];
+  const tail = record.tail || [];
+  const cut = record.fracture?.point;
+  const points = [...track, ...route, ...tail];
+  if (cut) points.push(cut);
   if (!points.length) {
     for (const ob of structures) points.push(...[ob.p0, ob.p1, ob.center, ob.point].filter(Boolean));
   }
@@ -116,7 +119,12 @@ export function drawPlots(parent, record, world) {
     }
   }
   plotLine(chart, route.map(xy), '#c4771c');
+  if (tail.length) plotLine(chart, tail.map(xy), '#c4771c');
   plotLine(chart, track.map(xy), blue);
+  if (cut) {
+    const [cx, cy] = xy(cut);
+    chart.append(svg('circle', {cx, cy, r: 2.5, stroke: '#a73b20', fill: 'white'}));
+  }
   const northLabel = svg('text', {x: 4, y: 14, fill: '#193943', 'font-size': 12});
   northLabel.textContent = '↑ N';
   chart.append(northLabel);

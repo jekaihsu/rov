@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { KELP_FLOW_GLSL, createKelpFlowUniforms, updateKelpFlow } from './kelp_flow.js';
 import {habitatRange} from './habitat_range.js';
 import {marineGeometry, upgradeMarineMesh} from './marine_registry.js';
+import {insidePenFloor} from './aquaculture.js';
 import {createSharedSchools} from './fish_schools.js';
 import {installReefDressing, reefCoralGeometry, reefCoralMaterial, reefCoralStyle, reefCoralTint} from './reef_life.js';
 import {seabedMaterial, siteProfile} from './seabed.js';
@@ -106,6 +107,8 @@ export class Environment {
     this.spool = P(world.spool || [0, 0, 0]).setY(0);
     this._footprints(world);
     this._terrain();
+    const floorNet = insidePenFloor(world);
+    if (floorNet) this.group.add(floorNet);
     // deferHeavy: seabed + footprints first so the first dive frame can paint; habitat / surface / fish finish on
     // later frames (work_queue in app.js), typically under a black screen or title card.
     if (!options.deferHeavy) this.finishHeavy();

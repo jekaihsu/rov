@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import site_dressing as dressing
 from . import scene_density
+from .cable_watch import crossing, repaired_crossing
 from .fleet_names import WRECK_NAME
 from .flow import AiryWave, Tide
 from .silt import seabed_type_for as silt_seabed_type
@@ -833,6 +834,7 @@ def harbor_signoff() -> Scenario:
 def hull_quarter() -> Scenario:
     """Stern-quarter fouling run. The vehicle never crosses under the hull; the side change is astern of the rudder."""
     sc = hull_inspection()
+    sc.water_type = "harbour"
     sc.obstacles = list(sc.obstacles) + [route_post("Stern post", 8, 10.5, 6)]
     return _variant(sc, "hull_quarter", "船尾附著評級",
                     "從船尾開始，右舷、繞過舵後方到左舷，再看螺槳與舵。",
@@ -842,6 +844,7 @@ def hull_quarter() -> Scenario:
 def hull_sides() -> Scenario:
     """UT spots along the starboard side, around the stern in open water, then the port side. No path under the keel."""
     sc = hull_inspection()
+    sc.water_type = "harbour"
     sc.obstacles = list(sc.obstacles) + [route_post("Stern quarter post", 16, 14, 5)]
     sc.weather = story_weather("day", 0.6, 1)
     return _variant(sc, "hull_sides", "舷側測厚",
@@ -948,6 +951,8 @@ LIBRARY = {
     "aquaculture_pen_net": aquaculture_pen_net,
     "aquaculture_pen_mooring": aquaculture_pen_mooring,
     "cold_open_jacket": cold_open_jacket,
+    "cable_survey": crossing,
+    "cable_recheck": repaired_crossing,
 }
 
 

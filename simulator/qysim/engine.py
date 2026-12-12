@@ -83,6 +83,35 @@ def _body_to_world(q: np.ndarray) -> np.ndarray:
                      [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
 
+def bundle_vehicle_flows(world, vehicles) -> None:
+    """One flow sample for every tether, hull, loose object and school this tick.
+
+    The tether sample uses the nodes as they stand. If ``Tether.step`` then seats a jumped
+    gland, it drops this block and samples the moved nodes itself.
+    """
+    bundle = getattr(world, "bundle_currents", None)
+    if bundle is None:
+        return
+    arrays = []
+    for sim in vehicles:
+        tether = getattr(sim, "tether", None)
+        query = getattr(sim, "flow_query_points", None)
+        if tether is None or not callable(query):
+            continue
+        arrays.append(tether.x)
+        if getattr(tether, "tail", None) is not None:
+            arrays.append(tether.tail.x)
+        arrays.append(query())
+    for ob in getattr(world, "work_objects", {}).values():
+        if ob["held_by"] is not None or ob.get("anchored"):
+            continue
+        arrays.append(ob["pos"])
+    for school in getattr(world, "fish_schools", []):
+        arrays.append(school["pos"])
+    if arrays:
+        bundle(arrays)
+
+
 def vehicle_world_source(sim) -> dict:
     """A vehicle as seen by ``World.step``: pose, mean thrust and per-thruster jets for the silt model."""
     v, s = sim.vehicle, sim.vehicle.s
@@ -105,6 +134,8 @@ def vehicle_world_source(sim) -> dict:
     tether = getattr(sim, "tether", None)
     if tether is not None:
         source["tether"] = (tether.x, tether.v, tether.p.node_radius)
+        if getattr(tether, "tail", None) is not None:
+            source["tail"] = (tether.tail.x, tether.tail.v, tether.p.node_radius)
     return source
 
 
@@ -400,6 +431,7 @@ class Simulator:
         self.last_pilot = pilot                    # final command (pilot or autopilot), for recordings
         if update_world:
             self.world.current.step_gust(dt, self.current_rng)
+            bundle_vehicle_flows(self.world, (self,))
         v.current_ned = self._sample_flow(s)
         v.current_accel_ned = self._flow_accel.update(v.current_ned, dt)
         operation_wrench = self.operations.step(dt)

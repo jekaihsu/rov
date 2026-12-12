@@ -17,6 +17,7 @@ import {interpolateScalar, interpolateVector} from '../../trailer/camera_path.js
 import {seabedMaterial, siteProfile} from '../../seabed.js';
 import {crewById} from '../../crew/roster.js';
 import {actionPose} from '../../crew/actions.js';
+import {deckWatch} from '../../crew/deck_watch.js';
 import {createCrewRadio} from '../../crew/props.js';
 import {spawnCrew} from '../../crew/stage.js';
 import {deckHeight} from './cable_ship_hull.js';
@@ -59,7 +60,7 @@ function bob(object, spec, t) {
 }
 
 function cableShipActor(spec, assets) {
-  const ship = buildCableShip({lights: spec.lights || 0});
+  const ship = buildCableShip({lights: spec.lights || 0, working: spec.recoveryAt != null});
   const before = new THREE.Vector3();
   const updateCrew = deckCrew(ship.group, spec, assets, z => deckHeight(z) + .02, 0);
   return {
@@ -71,7 +72,9 @@ function cableShipActor(spec, assets) {
       placeActor(ship.group, spec, t);
       ship.setSpeed(spec.path ? before.distanceTo(ship.group.position) / 0.5 : 0);
       bob(ship.group, {...spec, swell: (spec.swell ?? 1) * 0.5}, t);
-      updateCrew(t);
+      const seconds = t - (spec.recoveryAt ?? 0);
+      ship.rig?.update(seconds, spec);
+      updateCrew(seconds);
     },
   };
 }
@@ -107,7 +110,16 @@ function castMember(member, assets, deck, stern) {
     const colours = member.vest === 'yellow' ? {shirt: 0x5b6770, pants: 0x30343a, vest: 0xffc21a}
       : {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13};
     const figure = crewMember(worker, colours, member, deck, stern);
-    return {human: figure, update(dt) { figure.update(dt, figure.pose); }};
+    const radio = member.watch === 'caller' ? createCrewRadio(figure) : null;
+    return {
+      human: figure,
+      update(dt, t) {
+        const rotation = figure.root.parent.rotation;
+        const pose = member.watch ? deckWatch(member.watch, t, figure.height, rotation.z, rotation.x) : figure.pose;
+        figure.update(dt, pose);
+        radio?.update();
+      },
+    };
   }
   const human = spawnCrew(lib, person);
   human.root.position.set(member.x, deck, stern + member.z);
@@ -215,16 +227,21 @@ const ACTORS = {
 };
 const ON_SEABED = new Set(['seabedCable', 'scar']);
 
-// A set may carry U5 scenario weather (qysim/weather.py fields); the daylight rig reads world.scenario.weather.
-function withWeather(world, weather) {
-  if (!world || !weather) return world;
-  return {...world, scenario: {...world.scenario, weather}};
+// The strait borrows open water's 25 m seabed. Its training mooring would come through the recovery
+// ship's hull. Keep the habitat and the board's own cable and vessel, without changing the source site.
+export function filmWorld(world, {location, weather}) {
+  if (!world) return world;
+  const scenario = {...world.scenario};
+  if (weather) scenario.weather = weather;
+  if (location !== 'strait') return {...world, scenario};
+  const obstacles = world.obstacles.filter(ob => ob.kind === 'habitat');
+  return {...world, obstacles, scenario: {...scenario, key: 'cinematic_strait'}};
 }
 
 export async function buildSet(spec, {worlds, detail = 'medium', assets = {}, lod = 1}) {
   const root = new THREE.Group();
   root.name = 'film-set';
-  const world = withWeather(worlds[spec.world], spec.weather);
+  const world = filmWorld(worlds[spec.world], spec);
   if (!world) throw new Error('Unknown film world: ' + spec.world);
   const env = new Environment(root, world, {detail});
   const structures = buildStructures(world, {detail});

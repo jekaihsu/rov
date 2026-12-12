@@ -24,5 +24,6 @@
     "deliverables": "交付項目",
     "time": "作業時間"
   },
-  "report": "回報：{label}"
+  "report": "回報：{label}",
+  "practice": "考核練習，本次不發照。{reason}"
 }

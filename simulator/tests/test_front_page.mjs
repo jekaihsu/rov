@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import { careerDataFrom } from '../viewer/career/data.js';
-import { recommendedContract } from '../viewer/career/rules.js';
+import { contractStatus, recommendedContract } from '../viewer/career/rules.js';
 import { defaultSave } from '../viewer/career/save.js';
-import { backdropChapter, backdropLocation, backdropScene } from '../viewer/menu/journal_backdrop.js';
+import { backdropChapter, backdropLocation, backdropScene, journalCard } from '../viewer/menu/journal_backdrop.js';
 
 const CAREER = new URL('../viewer/career/', import.meta.url);
 const LOCATIONS = {
@@ -71,4 +71,51 @@ test('a harbour work order frames the harbour piles', async () => {
   const ctx = wrap(data, save, await sceneKeys());
   assert.equal(backdropScene(ctx, next), 'harbor_inspection');
   assert.match(backdropLocation(LOCATIONS, ctx, next), /港口/);
+});
+
+test('wind and both cable visits show their actual sites in every journal locale', async () => {
+  const data = await careerData();
+  const ctx = wrap(data, defaultSave(), await sceneKeys());
+  const checks = [
+    ['c3_window', 'ch3', 'wind_set', 'ch3'],
+    ['c3_handoff', 'ch3', 'wind_shadow', 'ch3'],
+    ['c4_negative', 'ch4', 'cable_survey', 'cable_survey'],
+    ['c5_suspend', 'ch5', 'cable_survey', 'cable_survey'],
+    ['c5_callback', 'ch5', 'cable_recheck', 'cable_recheck'],
+  ];
+  for (const lang of ['zh-Hant', 'zh-Hans', 'en', 'ja']) {
+    const url = new URL(`../viewer/i18n/locales/${lang}/menu.front_page.json`, import.meta.url);
+    const { locations } = JSON.parse(await readFile(url, 'utf8'));
+    for (const [id, chapter, scene, label] of checks) {
+      const next = data.contracts.find(entry => entry.id === id);
+      assert.equal(backdropChapter(ctx, next), chapter);
+      assert.equal(backdropScene(ctx, next), scene);
+      assert.ok(locations[label]);
+      assert.equal(backdropLocation(locations, ctx, next), locations[label]);
+      const card = journalCard(next, {available: true, reasons: []}, 'medal');
+      assert.equal(card.sub, 'medal');
+      assert.equal(card.symbol, chapter === 'ch3' ? 'offshore' : 'incident');
+      if (scene.startsWith('cable_')) assert.ok(card.image.endsWith('/previews/' + scene + '.jpg'));
+    }
+  }
+  ctx.save.contracts.c5_callback = {completed: 1};
+  assert.equal(backdropScene(ctx, null), 'cable_recheck');
+});
+
+test('locked journal cards print the actual outstanding condition including real hours', async () => {
+  const data = await careerData();
+  const save = defaultSave();
+  const contract = data.contracts.find(entry => entry.id === 'c3_handoff');
+  save.licence = 'grade1';
+  save.hours.real_s = 3 * 3600;
+  save.owned = [...(contract.equipment || [])];
+  save.contracts.c3_window = {completed: 1};
+  const status = contractStatus(contract, save, data);
+  assert.deepEqual(status.reasons.map(reason => reason.kind), ['hours']);
+  const card = journalCard(contract, status, 'medal', 'fallback');
+  assert.equal(card.sub, status.reasons[0].text);
+  assert.match(card.sub, /10/);
+  assert.match(card.sub, /3/);
+  assert.equal(card.image, '');
+  assert.equal(card.scenario, '');
 });

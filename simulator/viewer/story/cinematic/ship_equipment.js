@@ -1,5 +1,8 @@
 // Outfitting in local metres, +z forward, +x to port. Keep clear side lanes from the workshop to the stern.
 import * as THREE from 'three';
+import {
+  cableRadius, gripRadius, gripStations, pitchRadius, purchaseX, rigRecovery, rollerRadius, wheelY,
+} from './ship_hydraulics.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {HULL, deckHeight, halfBreadth} from './cable_ship_hull.js';
 
@@ -63,9 +66,9 @@ function weather(mesh, paint) {
 }
 
 // Bake the rigid fittings once by finish. Keep hull, wake, navigation and switchable lamps separate.
-export function batchFittings(group, materials) {
+export function batchFittings(group, materials, shipSpace = true) {
   const batches = new Map();
-  const paint = coating();
+  const paint = shipSpace && (materials.frame.map || coating());
   const names = new Map(Object.entries(materials).map(([name, mat]) => [mat, name]));
   for (const mesh of [...group.children]) {
     if (!mesh.isMesh || !names.has(mesh.material) || mesh.material === materials.lamp) continue;
@@ -80,7 +83,9 @@ export function batchFittings(group, materials) {
   for (const [material, parts] of batches) {
     const mesh = new THREE.Mesh(mergeGeometries(parts), material);
     mesh.name = 'outfit-' + names.get(material);
-    if (['white', 'frame', 'red', 'steel', 'dark', 'rubber'].includes(names.get(material))) weather(mesh, paint);
+    if (paint && ['white', 'frame', 'red', 'steel', 'dark', 'rubber'].includes(names.get(material))) {
+      weather(mesh, paint);
+    }
     group.add(mesh);
     for (const part of parts) part.dispose();
   }
@@ -117,9 +122,9 @@ function workshop(group, materials) {
     mesh.rotation.y = Math.PI / 2;
     return mesh;
   }
-  function line(finish, points, radius, count) {
+  function line(finish, points, radius, count, sides = 6) {
     const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
-    put(finish, new THREE.TubeGeometry(curve, count, radius, 6), 0, 0, 0);
+    put(finish, new THREE.TubeGeometry(curve, count, radius, sides), 0, 0, 0);
   }
   return {block, strut, drum, post, roll, line, put};
 }
@@ -155,7 +160,7 @@ function recoveryWinch(kit, side) {
 
 // A continuous laid-up line from the last turn in the aft tank, through the centre tensioner and
 // over the stern roller. Stop at the secured end on the chute, above water while under way.
-export function cableRun() {
+export function cableRun(working = false) {
   const points = [];
   for (let i = 0; i <= 12; i++) {
     const a = i * Math.PI / 24;
@@ -164,21 +169,33 @@ export function cableRun() {
   points.push([-.7, D + 1.8, -19.08], [-.84, D + 1.82, -19.65], [-.55, D + 1.8, -20.42],
     [0, D + 1.8, -22.18], [0, D + 1.8, -22.56],
     [0, D + 1.8, -25], [0, D + 1.8, -28], [0, D + 1.8, -30],
-    [0, D + 1.84, -31.3], [0, D + 2.29, -33.3], [0, D + 3, -35.5], [0, D + 3.55, -38.04]);
-  for (let i = -2; i <= 16; i++) {
+    [0, D + 1.8, -30.4], [0, D + 1.84, -31.3], [0, D + 2.29, -33.3], [0, D + 3.04, -35.5],
+    [0, D + 3.81, -38.04]);
+  for (let i = -3; i <= 16; i++) {
     const a = Math.PI * i / 32;
-    points.push([0, D + 1.93 + 1.73 * Math.cos(a), AFT - 1.73 * Math.sin(a)]);
+    points.push([0, wheelY + pitchRadius * Math.cos(a), AFT - pitchRadius * Math.sin(a)]);
+  }
+  if (working) {
+    // At the tangent the line hangs straight. Farther down the current carries it aft and to port.
+    for (let m = .5; m < 16; m += .5) {
+      points.push([.002 * m * m, wheelY - m, AFT - pitchRadius - .009 * m * m]);
+    }
   }
   return points;
 }
 
-function payout(kit) {
-  const {block, strut, drum, roll, post} = kit;
-  kit.line('cable', cableRun(), .084, 220);
+function payout(kit, rig) {
+  const {block, strut, drum, post} = kit;
+  const run = cableRun(!!rig);
+  const wheel = rig?.wheel.kit || kit;
+  kit.line('cable', run, cableRadius, rig ? 430 : 220, rig ? 12 : 6);
   // Horizontal guide rollers, paired vertical cheeks and yellow crash bars.
-  for (const z of [-22.2, -25, -27.2, -30, -31.3, -33.3, -35.5]) {
-    const y = D + (z === -35.5 ? 3 : z === -33.3 ? 2.29 : z === -31.3 ? 1.84 : 1.8);
-    drum('steel', 0, y - .305, z, .22, 1.18);
+  for (const [z, height, slope] of [[-22.2, 1.8, 0], [-25, 1.8, 0], [-31.3, 1.84, .1],
+    [-33.3, 2.29, .28], [-35.5, 3.04, .32]]) {
+    const y = D + height;
+    const axle = y - (rollerRadius + cableRadius) * Math.hypot(1, slope);
+    if (rig) rig.addRoller(axle, z);
+    else drum('steel', 0, axle, z, rollerRadius, 1.18);
     for (const side of SIDES) {
       const x = side * .59;
       block('frame', x, (y + deckHeight(z)) / 2, z, .19, y - deckHeight(z), .28);
@@ -191,62 +208,97 @@ function payout(kit) {
     const x = side * .84;
     block('dark', x, D + .12, -28.6, .98, .23, 4.62);
     block('frame', x, D + .84, -28.6, .62, 1.56, 4.32);
-    block('red', x, D + 1.74, -28.6, .7, .24, 4.4);
-    for (let i = 0; i < 9; i++) {
-      const z = -26.92 - i * .42;
-      post('rubber', side * .325, D + 1.8, z, .222, .39);
-      post('steel', side * .325, D + 2.01, z, .115, .06);
+    block('red', x, D + 1.74, -28.6, .64, .24, 4.4);
+    // Clear of the side guides. The shafts are fixed in a projecting lower bearing shelf.
+    block('dark', side * .44, D + 1.49, -28.6, .54, .17, 3.93);
+    const jaw = side * (gripRadius + cableRadius);
+    for (const z of gripStations) {
+      if (!rig) post('rubber', jaw, D + 1.8, z, gripRadius, .39);
+      post('steel', jaw, D + 1.79, z, .115, .5);
     }
     strut('frame', [x, D + 1.46, -31.3], [x, D + 3.15, -36.5], .15, .28);
-    const sx = side * 1.3;
+    const sx = side * 1.46;
     block('frame', sx, D + .52, -37.8, .48, .42, 4.3);
-    strut('frame', [sx, D + .62, -35.9], [sx, D + 2, AFT], .34, .44);
-    block('frame', sx, D + 1.4, AFT, .38, 1.65, .9);
-    drum('frame', side * 1.05, D + 1.93, AFT, 1.84, .16, 40);
-    drum('steel', sx, D + 1.93, AFT, .45, .74);
-    drum('dark', side * 1.68, D + 1.93, AFT, .29, .11);
-    roll('steel', side * .9, D + 1.93, AFT, 1.61, .065, 40);
+    strut('frame', [sx, D + .62, -35.9], [sx, wheelY, AFT], .34, .44);
+    strut('frame', [sx, D + .62, -36.5], [x, D + 3.15, -36.5], .15, .22);
+    block('frame', sx, D + 1.47, AFT, .38, 1.93, .9);
+    wheel.drum('frame', side * 1.05, wheelY, AFT, 1.84, .16, 40);
+    if (rig) {
+      for (let i = 0; i < 12; i++) {
+        const a = Math.PI * i / 6;
+        const height = wheelY + Math.cos(a) * 1.47;
+        const zBolt = AFT + Math.sin(a) * 1.47;
+        wheel.drum('dark', side * 1.14, height, zBolt, .09, .036, 8);
+        wheel.drum('steel', side * 1.165, height, zBolt, .062, .05, 6);
+      }
+      wheel.block('white', side * 1.135, wheelY + 1.44, AFT + .27, .018, .69, .13);
+    }
+    drum('steel', sx, wheelY, AFT, .45, .74);
+    drum('dark', side * 1.84, wheelY, AFT, .29, .11);
+    wheel.roll('steel', side * .9, wheelY, AFT, 1.61, .065, 40);
   }
-  drum('rubber', 0, D + 1.93, AFT, 1.64, 1.96, 40);
-  drum('steel', 0, D + 1.93, AFT - 1.73, .105, 2.3);
+  wheel.drum('rubber', 0, wheelY, AFT, pitchRadius - cableRadius, 1.96, rig ? 80 : 40);
+  if (!rig) drum('steel', 0, wheelY, AFT - pitchRadius, .105, 2.3);
   for (const s of SIDES) {
-    for (let i = 1; i <= 6; i++) roll('dark', s * i * .13, D + 1.93, AFT, 1.63, .035, 32);
+    for (let i = 1; i <= 6; i++) wheel.roll('dark', s * i * .13, wheelY, AFT, 1.63, .035, 32);
   }
 }
 
 // Hinged stern frame with twin hydraulic stays, a reeved purchase and a parked lifting block.
-function sternFrame(kit) {
+function sternFrame(kit, rig) {
+  const boom = rig?.boom.kit || kit;
   const {block, strut, drum, roll} = kit;
   const top = D + 9.5;
+  const hoistX = rig ? purchaseX : 0;
   const z = AFT + .5;
-  block('frame', 0, top, z, 8.85, 1.03, .96);
+  boom.block('frame', 0, top, z, 8.85, 1.03, .96);
   for (const s of SIDES) {
     const x = s * 4.85;
     const y = deckHeight(-36.5);
     block('dark', x, y + .15, -36.5, 1.28, .3, 3.4);
     block('frame', x, y + .79, -36.5, .98, 1.22, 1.6);
-    strut('frame', [x, y + 1, -36.5], [s * 3.95, top, z], .84, .9);
-    strut('frame', [s * 4.15, top - 2.1, z + .42], [s * 2.38, top, z], .4, .6);
+    boom.strut('frame', [x, y + 1, -36.5], [s * 3.95, top, z], .84, .9);
+    boom.strut('frame', [s * 4.15, top - 2.1, z + .42], [s * 2.38, top, z], .4, .6);
     drum('steel', x, y + 1.05, -36.5, .45, 1.28);
     drum('dark', x, y + 1.05, -36.5, .27, 1.38);
-    block('frame', x, y + .36, -32.15, .86, .68, .96);
-    strut('red', [x, y + .42, -32.15], [s * 4.59, D + 3.8, -34.57], .4);
-    strut('steel', [s * 4.59, D + 3.8, -34.57], [s * 4.3, D + 6.7, -37.22], .24);
-    drum('frame', s * 4.3, D + 6.7, -37.22, .4, 1);
-    for (const level of [.15, .66]) {
-      strut('rail', [s * 1.2, top + .59 + level, z], [s * 4, top + .59 + level, z], .055);
+    // Pack down to the local deck, which is lower here than under the A-frame hinge.
+    const floor = deckHeight(-32.15);
+    const sole = y + .09 - floor;
+    block('dark', x, floor + sole / 2 - .02, -32.15, 1.12, sole + .04, 1.35);
+    block('frame', x, y + .28, -32.15, .86, .44, .96);
+    if (rig) {
+      for (const side of SIDES) {
+        block('frame', x + side * .36, y + .51, -32.15, .14, .43, .59);
+        drum('frame', x + side * .36, y + .49, -32.15, .29, .14);
+      }
+      drum('steel', x, y + .49, -32.15, .214, 1.04);
+      drum('dark', s * 5.39, y + .49, -32.15, .161, .072);
+      drum('steel', s * 5.44, y + .49, -32.15, .097, .064, 6);
     }
-    for (const end of [1.2, 2.63, 4]) block('rail', s * end, top + .88, z, .06, .8, .06);
-    block('dark', s * 3.42, top - .22, z - .51, .9, .4, .16);
-    block('white', s * 3.42, top - .22, z - .61, .78, .31, .05);
-    block('frame', s * .59, top - .48, z, .22, 2.48, 1.42);
-    drum('steel', s * .64, top - .95, z, .3, .34);
+    if (!rig) strut('red', [x, y + .42, -32.15], [s * 4.59, D + 3.8, -34.57], .4);
+    if (!rig) strut('steel', [s * 4.59, D + 3.8, -34.57], [s * 4.3, D + 6.7, -37.22], .24);
+    boom.drum('frame', s * 4.3, D + 6.7, -37.22, .4, 1);
+    if (rig) {
+      boom.drum('dark', s * 4.82, D + 6.7, -37.22, .267, .08);
+      boom.drum('steel', s * 4.9, D + 6.7, -37.22, .19, .11);
+      boom.drum('dark', s * 4.96, D + 6.7, -37.22, .108, .05, 6);
+    }
+    for (const level of [.15, .66]) {
+      boom.strut('rail', [s * 1.2, top + .59 + level, z], [s * 4, top + .59 + level, z], .055);
+    }
+    for (const end of [1.2, 2.63, 4]) boom.block('rail', s * end, top + .88, z, .06, .8, .06);
+    boom.block('dark', s * 3.42, top - .22, z - .51, .9, .4, .16);
+    boom.block(rig ? 'lamp' : 'white', s * 3.42, top - .22, z - .61, .78, .31, .05);
+    boom.block('frame', hoistX + s * .59, top - .48, z, .22, 2.48, 1.42);
+    boom.drum('steel', hoistX + s * .64, top - .95, z, .3, .34);
+    if (rig) continue;
     for (const end of SIDES) {
       strut('cable', [s * .18, top - 1.05, z + end * .76], [s * .18, top - 2.87, z + end * .43], .061);
     }
     drum('red', s * .36, top - 2.9, z, .55, .18);
   }
-  drum('rubber', 0, top - .9, z, .77, 1);
+  boom.drum('rubber', hoistX, top - .9, z, .77, 1);
+  if (rig) return [];
   drum('dark', 0, top - 2.9, z, .46, .65);
   block('steel', 0, top - 3.48, z, .36, .52, .33);
   roll('steel', 0, top - 3.94, z, .28, .088);
@@ -374,7 +426,7 @@ export function outfitHouse(group, materials, bridgeY) {
 }
 
 // Hinged access covers on the tensioner and the hydraulic return lines behind them.
-function tensionerPanels(kit, s) {
+function tensionerPanels(kit, s, working) {
   const {block, line, drum} = kit;
   for (const z of [-27.12, -28.61, -30.06]) {
     block('dark', s * 1.17, D + .88, z, .052, 1.12, 1.34);
@@ -391,7 +443,7 @@ function tensionerPanels(kit, s) {
   }
   for (let i = 0; i < 8; i++) {
     const a = i * Math.PI / 4;
-    drum('steel', s * 1.17, D + 1.93 + 1.42 * Math.sin(a), AFT + 1.42 * Math.cos(a), .083, .15, 6);
+    if (!working) drum('steel', s * 1.17, wheelY + 1.42 * Math.sin(a), AFT + 1.42 * Math.cos(a), .083, .15, 6);
     drum('dark', s * 5.51, deckHeight(-36.5) + 1.05 + .365 * Math.sin(a), -36.5 + .365 * Math.cos(a), .047, .08, 6);
   }
 }
@@ -420,14 +472,32 @@ function transom(kit, s) {
   put('orange', new THREE.TorusGeometry(.4, .1, 5, 20), s * 6.08, D + .93, AFT + .17);
 }
 
-export function outfitStern(group, materials) {
+export function outfitStern(group, materials, working) {
   const kit = workshop(group, materials);
   for (const s of SIDES) {
     recoveryWinch(kit, s);
     recoveryStores(kit, s);
-    tensionerPanels(kit, s);
+    tensionerPanels(kit, s, working);
     transom(kit, s);
   }
-  payout(kit);
-  return sternFrame(kit);
+  // Moving subassemblies without baked vertex shading need their own solid paints.
+  const jointPaint = working ? Object.fromEntries(Object.entries(materials).map(
+    ([key, value]) => [key, value.clone()])) : null;
+  function batchJoint(parts) {
+    batchFittings(parts, jointPaint, false);
+  }
+  const rig = working ? rigRecovery(group, parts => workshop(parts, jointPaint), batchJoint) : null;
+  payout(kit, rig);
+  const lamps = sternFrame(kit, rig);
+  if (rig) {
+    for (const part of [rig.boom.parts, rig.wheel.parts]) {
+      for (const mesh of part.children) {
+        const name = Object.keys(jointPaint).find(key => jointPaint[key] === mesh.material);
+        mesh.material = materials[name];
+      }
+      batchFittings(part, materials);
+    }
+    rig.update(0);
+  }
+  return {lamps, rig};
 }

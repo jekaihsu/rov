@@ -71,10 +71,12 @@ export function settleDive(save, data, contract, dive, { sceneKeys = null, now =
   const licenceBefore = save.licence;
   const repeat = (save.contracts[contract.id]?.completed || 0) > 0;
   const pay = payout(contract, dive.snapshot, { repeat, submitted: !!dive.submitted });
+  // A URL can launch any training scenario. Check the same prerequisites as the board, before this
+  // dive can add real hours, a completion or reputation. A paid job remains distinct from a licence.
+  const exam = examResult(save, data, contract, pay, dive);
   updateRecord(save, contract, pay);
   save.money += pay.net;
   const reputation = updateReputation(save, data, contract, pay);
-  const exam = examResult(save, data, contract, pay, dive);
   const line = logDive(save, {
     id: dive.id,
     date: dive.startedAt || new Date(now).toISOString(),
@@ -83,6 +85,7 @@ export function settleDive(save, data, contract, dive, { sceneKeys = null, now =
     site: contract.scenario,
     vehicle: dive.vehicle,
     block: dive.block,
+    equipment: dive.equipment,
     duration_s: dive.duration_s,
     real_s: dive.real_s,
     assisted_s: dive.assisted_s,
@@ -138,9 +141,10 @@ export function settleDive(save, data, contract, dive, { sceneKeys = null, now =
 export function examResult(save, data, contract, pay, dive) {
   if (!contract.exam) return { taken: false, passed: false, reason: '', granted: '' };
   let reason = '';
-  if (!dive.examValid) reason = STRINGS.examAssisted;
+  if (!dive.examValid || dive.assisted_s > 0) reason = STRINGS.examAssisted;
   else if (pay.outcome !== 'complete') reason = STRINGS.examIncomplete;
   else if (pay.medal === 'none') reason = STRINGS.examScore;
+  else reason = contractStatus(contract, save, data).reasons[0]?.text || '';
   if (reason) return { taken: true, passed: false, reason, granted: '' };
   const granted = [];
   const grade = contract.exam.grants;

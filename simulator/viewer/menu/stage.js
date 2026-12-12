@@ -7,6 +7,7 @@ import { createVehicleModel } from '../vehicle_models.js';
 import { releaseLodQuality } from '../model_lod.js';
 import { placeSceneModelLow } from '../scene_models.js';
 import { applyVehicleSticker } from '../vehicle_stickers.js';
+import { applyVehicleTools } from '../career/tool_models.js';
 import { automaticSceneDetail, configureRenderQuality, updateRenderQuality } from '../render_quality.js';
 import { createFrameGate } from '../prefs/display.js';
 import { Humanoid } from '../humanoid.js';
@@ -22,6 +23,7 @@ const POSES = {
   sites: { eye: [-0.55, 0.42, 0.72], shift: 0, lift: -0.22, orbit: 0.02, site: true },
   preview: { eye: [-0.55, 0.42, 0.72], shift: 0, lift: 0, orbit: 0, site: true },
   training: { eye: [2.4, 0.8, 2.6], shift: 1.2, lift: 0.1, orbit: 0 },
+  fitting: { eye: [1.18, 0.47, 1.16], shift: 0.49, lift: 0, orbit: 0 },
   briefing: { eye: [-1.3, 0.5, -1.9], shift: 0.8, lift: 0.05, orbit: 0 },
   multiplayer: { eye: [-2.6, 1.2, 3.2], shift: 1.4, lift: 0.1, orbit: 0 },
   settings: { eye: [-3.0, 1.4, 3.8], shift: 1.7, lift: 0.1, orbit: 0 },
@@ -274,6 +276,8 @@ export function createStage(host, { quality = 'auto' } = {}) {
   let spin = 0.45;
   let spinVelocity = 0;
   let sticker = 'none';
+  let toolModel = '';
+  let tools = [];
   let showcase = false;
   let journal = '';
   let still = false;
@@ -322,8 +326,15 @@ export function createStage(host, { quality = 'auto' } = {}) {
     model.root.position.copy(anchor);
     model.updateArm({ joints: [0, -15, 30, -15], grip: 0.7 });
     applyVehicleSticker(model, sticker);
+    if (id === toolModel) applyVehicleTools(model, tools);
     state.modelReady = true;
     still = false;
+  }
+  function setTools(id, mounted) {
+    still = false;
+    toolModel = id;
+    tools = mounted;
+    if (model?.definition.id === id) applyVehicleTools(model, mounted);
   }
   function setSticker(preset) {
     still = false;
@@ -354,6 +365,16 @@ export function createStage(host, { quality = 'auto' } = {}) {
     for (const point of points) siteFocus.add(point);
     siteFocus.divideScalar(points.length);
     seabed = -world.seabed_depth;
+    const fittings = world.obstacles?.filter(ob => ['frayed_end', 'splice'].includes(ob.kind)) || [];
+    if (fittings.length) {
+      // Frame the gap or the joint at inspection scale. A full 26 m overview hides both in the silt.
+      const tips = fittings.flatMap(ob => ob.kind === 'splice' ? [ob.p0, ob.p1] : [ob.p1]);
+      siteFocus.set(0, 0, 0);
+      for (const point of tips) siteFocus.add(P(point));
+      siteFocus.divideScalar(tips.length);
+      siteExtent = 2.3;
+      return;
+    }
     // Lift the look point off the sand so a half-buried wreck's deck stays in frame.
     siteFocus.y = Math.max(seabed + 4, Math.min(-2, siteFocus.y + 3));
     let spread = 0;
@@ -575,7 +596,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
     const up = new THREE.Vector3(0, 1, 0);
     const offset = new THREE.Vector3(...pose.eye).applyAxisAngle(up, orbit);
     if (narrow) offset.multiplyScalar(1.3);
-    const fit = pose === POSES.hangar ? modelScale : 1;
+    const fit = pose === POSES.hangar || pose === POSES.fitting ? modelScale : 1;
     offset.multiplyScalar(fit);
     const forward = offset.clone().negate().normalize();
     const right = new THREE.Vector3().crossVectors(forward, up).normalize();
@@ -609,7 +630,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
       if (!reduced && Math.abs(spinVelocity) < 0.01 && pose === POSES.hangar) spin += dt * 0.12;
       spinVelocity *= Math.exp(-dt * 4);
       // The showcase vehicle faces the camera three-quarters on, lamps towards the viewer and the jacket.
-      const facing = showcase ? Math.PI * -0.1 : spin;
+      const facing = pose === POSES.fitting ? .25 : showcase ? Math.PI * -0.1 : spin;
       model.root.rotation.y = facing + (pose === POSES.hangar ? 0 : Math.sin(elapsed * 0.18) * 0.18);
     }
     poseTargets();
@@ -680,6 +701,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
     setModel,
     setScene,
     setSticker,
+    setTools,
     setPose,
     rotate,
     dispose,
@@ -709,6 +731,7 @@ export function staticStage() {
     },
     async setModel() {},
     setSticker() {},
+    setTools() {},
     setPose() {},
     rotate() {},
     configureQuality() {},

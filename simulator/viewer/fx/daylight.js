@@ -133,19 +133,8 @@ export function daylightMetering(preset) {
 // ACES pushes saturated yellows towards lemon and, under blue skylight, shaded yellow paint towards olive green;
 // field photos keep sunlit yellow golden and shaded yellow ochre. The grade turns hues between about 45 and 80
 // degrees back by up to 14 degrees and lifts their saturation slightly; sky, sea, greens, oranges and greys are
-// left alone. Applied by fx/pipeline.js; the low tier has no screen passes and keeps the plain ACES look.
-export const DAYLIGHT_GRADE = Object.freeze({
-  uniforms: {tDiffuse: {value: null}, uStrength: {value: 1}},
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uStrength;
-    varying vec2 vUv;
+// left alone. Applied by fx/camera_output.js; the low tier has no screen passes and keeps the plain ACES look.
+export const DAYLIGHT_GRADE = /* glsl */ `
     vec3 toHsv(vec3 c) {
       vec4 k = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
       vec4 p = mix(vec4(c.bg, k.wz), vec4(c.gb, k.xy), step(c.b, c.g));
@@ -157,17 +146,15 @@ export const DAYLIGHT_GRADE = Object.freeze({
       vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
       return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
     }
-    void main() {
-      vec4 colour = texture2D(tDiffuse, vUv);
+    vec4 daylightGrade(vec4 colour) {
       vec3 hsv = toHsv(clamp(colour.rgb, 0.0, 1.0));
       float degrees = hsv.x * 360.0;
       float band = smoothstep(42.0, 54.0, degrees) * (1.0 - smoothstep(74.0, 88.0, degrees));
-      float weight = band * clamp(hsv.y * 1.6, 0.0, 1.0) * uStrength;
+      float weight = band * clamp(hsv.y * 1.6, 0.0, 1.0);
       hsv.x -= weight * 14.0 / 360.0;
       hsv.y = clamp(hsv.y * (1.0 + 0.14 * weight), 0.0, 1.0);
-      gl_FragColor = vec4(toRgb(hsv), colour.a);
-    }`
-});
+      return vec4(toRgb(hsv), colour.a);
+    }`;
 
 const SKY_GLSL = /* glsl */ `
   uniform vec3 uSunDir;

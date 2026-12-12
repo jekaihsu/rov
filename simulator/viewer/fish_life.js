@@ -296,23 +296,14 @@ function pushEyes(out, species) {
 export function fishGeometry(name, detailName = 'medium') {
   const species = SPECIES[name];
   if (!species) throw new Error(`unknown fish species ${name}`);
-  const detail = DETAIL[detailName] || DETAIL.medium;
+  return profileGeometry(name, species, DETAIL[detailName] || DETAIL.medium);
+}
+
+export function profileGeometry(name, species, detail) {
   const out = {positions: [], colours: [], sheen: [], indices: [], normals: new Map()};
   pushBody(out, species, detail);
-  const finColour = (key) => species.finColours?.[key] || species.colours.fin;
-  pushFin(out, species, species.caudal, 0, finColour('caudal'));
-  if (detail.fins) {
-    for (const key of ['dorsal', 'dorsal2', 'adipose', 'anal']) {
-      if (species[key]) pushFin(out, species, species[key], 0, finColour(key === 'dorsal2' ? 'dorsal' : key));
-    }
-    for (const key of ['pelvic', 'pectoral']) {
-      if (!species[key]) continue;
-      pushFin(out, species, species[key], 1, finColour(key));
-      pushFin(out, species, species[key], -1, finColour(key));
-    }
-  } else if (species.dorsal) {
-    pushFin(out, species, species.dorsal, 0, finColour('dorsal'));
-  }
+  if (detail.appendFins) detail.appendFins(out, species);
+  else appendSolidFins(out, species, detail);
   if (detail.eyes) pushEyes(out, species);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(out.positions, 3));
@@ -329,9 +320,35 @@ export function fishGeometry(name, detailName = 'medium') {
   return geometry;
 }
 
+function appendSolidFins(out, species, detail) {
+  const finColour = (key) => species.finColours?.[key] || species.colours.fin;
+  pushFin(out, species, species.caudal, 0, finColour('caudal'));
+  if (detail.fins) {
+    for (const key of ['dorsal', 'dorsal2', 'adipose', 'anal']) {
+      if (species[key]) pushFin(out, species, species[key], 0, finColour(key === 'dorsal2' ? 'dorsal' : key));
+    }
+    for (const key of ['pelvic', 'pectoral']) {
+      if (!species[key]) continue;
+      pushFin(out, species, species[key], 1, finColour(key));
+      pushFin(out, species, species[key], -1, finColour(key));
+    }
+  } else if (species.dorsal) {
+    pushFin(out, species, species.dorsal, 0, finColour('dorsal'));
+  }
+}
+
 const SWIM_VERTEX_PARS = /* glsl */ `
   attribute vec3 aSwim;
-  attribute float aSheen;
+  #ifdef FISH_PECTORAL
+    attribute vec2 aSheen;
+    uniform vec3 uPectoralRoot;
+    uniform vec3 uPectoralAxis;
+    vec3 rotateFin(vec3 v, vec3 axis, vec2 sc) {
+      return v * sc.y + cross(axis, v) * sc.x + axis * dot(axis, v) * (1.0 - sc.y);
+    }
+  #else
+    attribute float aSheen;
+  #endif
   #ifdef FISH_CARD
     attribute float aCard;
   #endif
@@ -355,7 +372,26 @@ const SWIM_VERTEX_PARS = /* glsl */ `
 `;
 const SWIM_NORMAL = /* glsl */ `
   #include <beginnormal_vertex>
-  vec2 fishWave = fishSwim(position);
+  vec3 fishPoint = position;
+  #ifdef FISH_PECTORAL
+    if (aSheen.y > 0.5) {
+      // Half a stroke cycle per tail beat. The individual phase and speed already travel in aSwim.
+      // Brake with the inside fin in a turn. Fold both towards the flanks during a startle sprint.
+      float side = sign(position.x);
+      vec3 mirror = vec3(side, 1.0, 1.0);
+      float turn = -side * aSwim.z;
+      float spread = 0.5 + 0.5 * sin(aSwim.x * 0.5 + turn * 0.65);
+      float sprint = clamp((aSwim.y - 1.0) * 2.0, 0.0, 1.0);
+      float stroke = mix(-0.07 + spread * 0.54 + turn * 0.2, -0.09, sprint);
+      float angle = side * clamp(stroke, -0.1, 0.6);
+      vec2 sc = vec2(sin(angle), cos(angle));
+      vec3 axis = uPectoralAxis * mirror;
+      vec3 root = uPectoralRoot * mirror;
+      fishPoint = root + rotateFin(position - root, axis, sc);
+      objectNormal = rotateFin(objectNormal, axis, sc);
+    }
+  #endif
+  vec2 fishWave = fishSwim(fishPoint);
   objectNormal = normalize(vec3(objectNormal.x, objectNormal.y, objectNormal.z - fishWave.y * objectNormal.x));
 `;
 // Far cards (fish_kit.js cardGeometry): a side card in the mid plane and a top card in the horizontal plane. Each
@@ -373,8 +409,13 @@ const CARD_FOLD = /* glsl */ `
 const SWIM_POSITION = /* glsl */ `
   #include <begin_vertex>
   ${CARD_FOLD}
-  transformed.x += fishSwim(position).x;
-  vFishSheen = aSheen;
+  #ifdef FISH_PECTORAL
+    transformed = fishPoint;
+    vFishSheen = aSheen.x;
+  #else
+    vFishSheen = aSheen;
+  #endif
+  transformed.x += fishWave.x;
 `;
 // Photo-textured fish (fish_kit.js): the texture is a photograph of a fish, so silver scales are near white in
 // it. In water a silver flank is a dark diffuse surface with a mirror on top (see the albedo notes above): grey,
@@ -404,6 +445,10 @@ function compileFish(shader) {
   shader.uniforms.uFishBody = this.userData.fishBody;
   shader.uniforms.uFishEnv = this.userData.fishEnv;
   shader.uniforms.uFishPhoto = this.userData.fishPhoto;
+  if (this.userData.pectoral) {
+    shader.uniforms.uPectoralRoot = {value: this.userData.pectoral.root};
+    shader.uniforms.uPectoralAxis = {value: this.userData.pectoral.axis};
+  }
   shader.vertexShader = SWIM_VERTEX_PARS + shader.vertexShader
     .replace('#include <beginnormal_vertex>', SWIM_NORMAL)
     .replace('#include <begin_vertex>', SWIM_POSITION);
@@ -423,7 +468,8 @@ function fishProgramKey() {
  * body lengths. With `map` the material draws a photo-textured body (alpha cut, both sides); `photo` is
  * [overall albedo, silver albedo] for it. `card` folds the crossed far cards (needs the `aCard` attribute).
  */
-export function swimMaterial({body, envelope, map = null, photo = [1, 1], tint = 0xffffff, card = false}) {
+export function swimMaterial({body, envelope, map = null, photo = [1, 1], tint = 0xffffff,
+  card = false, pectoral = null}) {
   const material = new THREE.MeshStandardMaterial({color: tint, vertexColors: !map,
     roughness: map ? PHOTO_ROUGHNESS : BODY_ROUGHNESS,
     metalness: 0.04, side: map ? THREE.DoubleSide : THREE.FrontSide, map, alphaTest: map ? 0.5 : 0});
@@ -432,6 +478,10 @@ export function swimMaterial({body, envelope, map = null, photo = [1, 1], tint =
   material.userData.fishPhoto = {value: new THREE.Vector2(...photo)};
   if (map) material.defines = {...material.defines, FISH_PHOTO: ''};
   if (card) material.defines = {...material.defines, FISH_CARD: ''};
+  if (pectoral) {
+    material.userData.pectoral = pectoral;
+    material.defines = {...material.defines, FISH_PECTORAL: ''};
+  }
   material.onBeforeCompile = compileFish;
   material.customProgramCacheKey = fishProgramKey;
   return material;
@@ -507,7 +557,8 @@ export function createSchoolMotion(fish, species, random = Math.random) {
         startle: 0,
         heading: null,
         pitch: 0,
-        tail: random() * Math.PI * 2,
+        // The pectorals cycle once in two tail beats. Seed the full stroke, including the return half.
+        tail: random() * Math.PI * (species.pectoralStroke ? 4 : 2),
         turn: 0,
         // Small individual tilt so a school is not a set of perfectly level copies.
         tilt: (random() - 0.5) * 0.12,
@@ -608,6 +659,7 @@ export function updateSchoolMotion(motion, target, dt, t, placeFish, base, vehic
   motion.fish.forEach(function moveFish(state, i) {
     const {item} = state;
     const length = motion.species.length * item.scale;
+    placedEuler.x = 0;
     placeFish(item, t, placed, placedEuler);
     const baseHeading = placedEuler.y;
     wanderOffset(state, t, length, local);
@@ -616,6 +668,7 @@ export function updateSchoolMotion(motion, target, dt, t, placeFish, base, vehic
     const first = state.heading === null;
     state.position.copy(placed);
     avoidVehicle(state, placed, vehicle, step);
+    motion.constrain?.(placed, length);
     state.position.copy(placed);
     // Swimming direction: the school's track plus the fish's own drift and avoid displacement.
     wanderVelocity(state, t, length, local);
@@ -629,7 +682,7 @@ export function updateSchoolMotion(motion, target, dt, t, placeFish, base, vehic
     state.heading += change;
     state.turn += ((step > 0 ? change / step : 0) - state.turn) * (1 - Math.exp(-6 * step));
     // Positive rotation about X turns the nose (+Z) down, so climbing fish get a negative pitch.
-    state.pitch = -Math.atan2(local.y, along) * 0.9 + state.tilt;
+    state.pitch = placedEuler.x - Math.atan2(local.y, along) * 0.9 + state.tilt;
     // Tail beat from swimming speed in body lengths per second (Bainbridge: f = (4 U / L + 4) / 3).
     const speed = Math.hypot(lateral, along) * (1 + 2.5 * state.startle);
     const frequency = Math.min(9, (4 * speed / length + 4) / 3);

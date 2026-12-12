@@ -18,7 +18,10 @@ from qysim.server import _json_default
 
 OUT = Path(os.environ.get('ROV_LOOKS_OUT') or Path(__file__).resolve().parents[2] / 'docs/design/site-maps')
 TAG = os.environ.get('ROV_LOOKS_TAG', 'after')
+LIT_SITES = ('wind_shadow', 'monopile_current', 'cable_survey', 'cable_recheck')
 VIEWS = {
+    'cable_survey': ((8.39, -.38, 24.19), (10.28, 0, 24.89)),
+    'cable_recheck': ((8.39, -.38, 24.19), (10.28, 0, 24.89)),
     'wind_shadow': ((14.7, -12.7, 30.9), (11.2, -11.3, 31.79)),
     'monopile_current': ((25.35, -2.94, 26.93), (24.55, -3.86, 27.76)),
     'tutorial_pool': ((0, -1.7, 5.6), (5, -3.1, 7.8)),
@@ -42,7 +45,7 @@ def photograph(browser, key, pose):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('console', lambda msg: errors.append(msg.text) if 'VALIDATE_STATUS' in msg.text else None)
     site = {'pool_gear': 'tutorial_pool', 'harbor_surface': 'harbor_shallows'}.get(key, key)
-    replay, meta = build_replay(key, (site, 42), *pose, int(key in ("wind_shadow", "monopile_current")))
+    replay, meta = build_replay(key, (site, 42), *pose, int(key in LIT_SITES))
     page.route('**/__site.json', lambda route: route.fulfill(body=json.dumps(replay), content_type='application/json'))
     page.goto(f'{http_base()}/?replay=__site.json&nointro&capture&{REAL}')
     page.wait_for_function('typeof window.__advance === "function" && window.__viewer?.S', timeout=timeout(90000))

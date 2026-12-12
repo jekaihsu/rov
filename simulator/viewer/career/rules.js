@@ -1,6 +1,7 @@
 // Career rules over the save (save.js) and the career data (data.js): which YX work orders are on the board and
 // why one is locked, licence grades and progress, and the recommended next contract. Pure functions, no DOM, so
 // node --test can load them. Licences only open job types; nothing here changes how a vehicle flies.
+import { withCableHandover } from './cable_handover.js';
 import { logDive, realHours } from './save.js';
 import { localize } from '../i18n/index.js';
 import {
@@ -50,8 +51,8 @@ export function contractById(data, id) {
 }
 
 /** Display view of a contract (translated copy; ids unchanged). */
-export function contractView(contract) {
-  return localizedContract(contract);
+export function contractView(contract, save = null) {
+  return withCableHandover(localizedContract(contract), save);
 }
 
 export function itemById(data, id) {
@@ -217,6 +218,7 @@ export function closeAbandonedDive(save) {
     site: active.site,
     vehicle: active.vehicle,
     block: active.block,
+    equipment: active.equipment,
     duration_s: active.duration_s,
     real_s: active.real_s,
     assisted_s: active.assisted_s,

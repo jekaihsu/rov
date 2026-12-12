@@ -24,5 +24,6 @@
     "deliverables": "成果物",
     "time": "作業時間"
   },
-  "report": "報告：{label}"
+  "report": "報告：{label}",
+  "practice": "練習のため今回は免許が交付されません。{reason}"
 }

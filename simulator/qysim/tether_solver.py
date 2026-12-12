@@ -58,10 +58,10 @@ def _thomas(lower, diag, upper, rhs, active, tension):
 
 def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, broken, h, ea, c_int,
             diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
-            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0):
+            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0, root_velocity=None):
     """Reference substep; same arguments and in-place updates as ``_cable_accel._advance``."""
     n = len(x) - 1
-    x[0], v[0] = spool, 0.0
+    x[0], v[0] = spool, 0.0 if root_velocity is None else root_velocity
     if not broken:
         x[n], v[n] = gland, gland_vel
     free = np.ones(n + 1, bool)
@@ -191,7 +191,7 @@ def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, b
     reel[REEL_SPEED] = speed
     reel[REEL_TENSION] = tension[0]
     if broken:
-        return np.zeros(3)
+        return np.zeros(3) if root_velocity is None else tension[0] * u[0]
     return -tension[n - 1] * u[n - 1] + (bend_right[-1] if n > 1 else 0.0)
 
 

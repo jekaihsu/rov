@@ -102,11 +102,13 @@ function drawTether(ctx, tether, point) {
   if (!tether?.nodes?.length) return;
   ctx.save();
   ctx.beginPath();
-  tether.nodes.forEach(function vertex(p, i) {
-    const [x, y] = point(p);
-    if (i) ctx.lineTo(x, y);
-    else ctx.moveTo(x, y);
-  });
+  for (const piece of [tether.nodes, tether.tail_nodes || []]) {
+    piece.forEach(function vertex(p, i) {
+      const [x, y] = point(p);
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    });
+  }
   if (tether.broken) ctx.setLineDash([4, 4]);
   ctx.strokeStyle = DARK;
   ctx.lineWidth = 3;

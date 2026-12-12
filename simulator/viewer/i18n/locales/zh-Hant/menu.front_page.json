@@ -5,7 +5,7 @@
   "settings": "設定",
   "exit": "離開",
   "internal": "內部工具",
-  "locked": "完成前一關",
+  "locked": "尚未開放",
   "locations": {
     "tutorial_pool": "清晨 · 室內水池",
     "open_water": "日間 · 港外",
@@ -13,6 +13,12 @@
     "aquaculture_pen": "陰天 · 養殖場外海",
     "prologue": "清晨 · 室內水池",
     "ch1": "日間 · 港口",
-    "ch2": "陰天 · 養殖場外海"
+    "ch2": "陰天 · 養殖場外海",
+    "harbor_shallows": "上午 · 港內淺灘",
+    "cable_survey": "礫環海峽 · 斷端勘查",
+    "cable_recheck": "礫環海峽 · 接續後複查",
+    "ch3": "上午 · 離岸風場",
+    "ch4": "礫環海峽 · 海纜勘查",
+    "ch5": "礫環海峽 · 海纜修復"
   }
 }

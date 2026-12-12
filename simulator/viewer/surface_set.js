@@ -2,10 +2,9 @@
 // (wind_farm.js), a low coastline far off where the site needs land, other vessels and navigation buoys.
 //
 // What appears is chosen per site from the scenario summary and the obstacles (surfacePlan): offshore wind
-// sites stand inside a farm (jacket sites on jackets, monopile sites on monopiles), other open-sea sites see a
-// farm several kilometres off, harbours, fish farms, reefs and fresh water get no farm, an indoor pool gets
-// nothing. Everything is placed from the seeded generator the environment passes in, so a site always looks
-// the same.
+// sites stand inside a farm, open_water sees one on the horizon, the strait has broken islands, and
+// harbour traffic stays on the water side of the quay. Related inspections share a physical site, even
+// when the launch point, weather, seabed dressing or level of detail changes.
 //
 // At offshore wind sites the inspected jacket or monopile also gets its above-water part and turbine
 // (site_topside.js).
@@ -16,13 +15,14 @@
 //   set.buoys      [{b, lamp, ph}]   bobbing and flashing (environment.js update)
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {seeded} from './pile_growth.js';
 import {buildSiteTopside} from './site_topside.js';
 import {buildWindFarm, horizonMaterial, horizonMesh, TURBINE_TYPES} from './wind_farm.js';
 
 const HARBOUR_KINDS = new Set(['quay', 'bollard', 'fender', 'toe_rock']);
 const JACKET_KINDS = new Set(['jacket_leg']);
 const MONOPILE_KINDS = new Set(['monopile', 'transition_piece']);
-const NO_FARM_BIOMES = new Set(['harbor', 'harbour', 'aquaculture', 'reef', 'seagrass']);
+const PORT_VISITS = new Set(['hull_inspection_berth', 'hull_quarter', 'hull_sides', 'sonar_search_echoes']);
 
 const P = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);          // NED -> three
 
@@ -53,35 +53,50 @@ function anchorOf(world, wanted, centre) {
 export function surfacePlan(world, centre = new THREE.Vector3()) {
   const scenario = world?.scenario || {};
   const key = String(scenario.key || '');
+  const biome = scenario.biome ?? world?.biome;
   const kinds = obstacleKinds(world);
-  if (key.includes('pool') || scenario.biome === 'pool') {
+  if (key.includes('pool') || biome === 'pool') {
     return {kind: 'indoor', farm: null, coast: null, vessels: [], buoys: false};
   }
   if (scenario.water_type === 'fresh_clear') {
     return {kind: 'lake', farm: null, coast: {arc: 300, distance: [900, 1600], height: [30, 120]}, vessels: [],
       buoys: false};
   }
-  if (NO_FARM_BIOMES.has(scenario.biome) || anyOf(kinds, HARBOUR_KINDS)) {
-    if (scenario.biome === 'aquaculture') {
-      return {kind: 'fish-farm', farm: null, coast: {arc: 120, distance: [3800, 5200], height: [60, 260]},
-        vessels: ['workboat', 'fishing', 'fishing'], buoys: true};
-    }
-    if (scenario.biome === 'reef' || scenario.biome === 'seagrass') {
-      return {kind: 'islands', farm: null, coast: {arc: 14, pieces: 2, distance: [3500, 5500], height: [40, 140]},
-        vessels: ['fishing', 'fishing'], buoys: true};
-    }
-    // Land behind the quay: the harbour's hills, washed out by the overcast haze.
-    const quay = anchorOf(world, HARBOUR_KINDS, centre);
+  if (biome === 'aquaculture' || kinds.has('pen_frame')) {
+    return {kind: 'fish-farm', farm: null, coast: {arc: 120, distance: [3800, 5200], height: [60, 260], toward: 1.4},
+      vessels: ['workboat', 'fishing', 'fishing'], buoys: true};
+  }
+  if (biome === 'reef' || biome === 'seagrass') {
+    return {kind: 'islands', farm: null,
+      coast: {arc: 14, pieces: 2, distance: [3500, 5500], height: [40, 140], toward: 0.8},
+      vessels: ['fishing', 'fishing'], buoys: true};
+  }
+  if (PORT_VISITS.has(key) || biome === 'harbor' || biome === 'harbour' || scenario.water_type === 'harbour'
+      || anyOf(kinds, HARBOUR_KINDS)) {
+    // A quay normal points out to sea. At the starboard berth the stern post is on the ship's +east side.
     const wall = world.obstacles?.find(ob => ob.type === 'wall');
-    const normal = wall?.normal_deg * Math.PI / 180;
-    const toward = Number.isFinite(normal) ? normal - Math.PI / 2
-      : quay.x || quay.z ? Math.atan2(quay.z, quay.x) : null;
+    const hull = world.obstacles?.find(ob => ob.type === 'ship_hull');
+    const toward = Number.isFinite(wall?.normal_deg) ? THREE.MathUtils.degToRad(wall.normal_deg) - Math.PI / 2
+      : hull ? THREE.MathUtils.degToRad(hull.yaw_deg ?? 0) + Math.PI : Math.PI / 2;
     return {kind: 'harbour', farm: null,
-      coast: {arc: 170, distance: [800, 1300], height: [30, 90], toward},
+      coast: {arc: 160, distance: [800, 1300], height: [30, 90], toward},
       vessels: ['coaster', 'workboat', 'fishing'], buoys: true};
   }
-  // Offshore wind farms stand roughly 10-60 km from shore: from inside one, or from open sea, no land is in
-  // sight at the distances this scene can show, so these sites get open sea only.
+  const straitFilm = key === 'cinematic_strait';
+  if (straitFilm || kinds.has('shore_cable') || key === 'cable_survey' || key === 'cable_recheck') {
+    // The island link is a different job from the export line on the wind site.
+    return {kind: 'strait', farm: null,
+      coast: {arc: 12, pieces: 3, distance: [1700, 3100], height: [38, 100], toward: Math.PI / 2},
+      vessels: straitFilm ? ['workboat'] : ['repair', 'workboat'], buoys: !straitFilm};
+  }
+  // Do not infer a lease from the absence of scenery. Unknown, dry and deep sites get open water.
+  // These bounds describe the fixed foundations in this catalogue, not an engineering limit.
+  const offshore = {kind: 'open-sea', farm: null, coast: null,
+    vessels: ['coaster', 'fishing', 'workboat'], buoys: false};
+  const depth = world?.seabed_depth;
+  if (depth < 15 || depth > 60 || world?.terrain?.depths?.some(row => row.some(d => d <= 0))) {
+    return offshore;
+  }
   const support = kinds.has('cable_protection') ? 'repair' : 'coaster';
   if (anyOf(kinds, JACKET_KINDS)) {
     return {kind: 'farm', farm: {type: 'jacket', mode: 'inside', anchor: anchorOf(world, JACKET_KINDS, centre)},
@@ -91,8 +106,13 @@ export function surfacePlan(world, centre = new THREE.Vector3()) {
     return {kind: 'farm', farm: {type: 'large', mode: 'inside', anchor: anchorOf(world, MONOPILE_KINDS, centre)},
       coast: null, vessels: ['ctv', support], buoys: true};
   }
-  return {kind: 'open-sea', farm: {type: 'mid', mode: 'distant'}, coast: null,
-    vessels: ['coaster', 'fishing', 'workboat'], buoys: true};
+  if (key === 'open_water') return {...offshore, farm: {type: 'mid', mode: 'distant'}, buoys: true};
+  return offshore;
+}
+
+// The launch and the station must agree even while deck assets are being loaded.
+export function launchesFromBoat(world) {
+  return Boolean(world?.spool) && surfacePlan(world).kind !== 'indoor';
 }
 
 // Coastline ------------------------------------------------------------------------------------------------
@@ -122,7 +142,7 @@ function ridgeGeometry(start, span, distance, height, seed, hex, steps) {
     const k = i / steps;
     const angle = start + span * k;
     const taper = Math.min(1, Math.sin(Math.PI * k) * 2.4) ** 0.7;
-    const h = Math.max(4, height * taper * (0.62 + 0.38 * ridgeNoise(k * 3 + seed, seed)));
+    const h = height * taper * (0.62 + 0.38 * ridgeNoise(k * 3 + seed, seed));
     const d = distance * (1 + 0.04 * ridgeNoise(k * 2 + 5, seed + 3));
     const x = Math.cos(angle) * d;
     const z = Math.sin(angle) * d;
@@ -161,9 +181,10 @@ function buildCoast(group, centre, plan, random, detail) {
     const distance = THREE.MathUtils.lerp(coast.distance[0], coast.distance[1], random());
     const height = THREE.MathUtils.lerp(coast.height[0], coast.height[1], random());
     parts.push(ridgeGeometry(middle - span / 2, span, distance, height, random() * 10, '#5c6a55', steps));
+    const ridgeSeed = random() * 10;
     if (detail !== 'low' && pieces === 1) {
       // A taller, paler range behind the coast; the haze makes it the faintest band.
-      parts.push(ridgeGeometry(middle - span * 0.42, span * 0.84, distance * 1.25, height * 1.7, random() * 10,
+      parts.push(ridgeGeometry(middle - span * 0.42, span * 0.84, distance * 1.25, height * 1.7, ridgeSeed,
         '#66735f', steps));
     }
   }
@@ -217,17 +238,23 @@ function hull(length, beam, y0, y1, bowShare, hex) {
   return coloured(g, hex);
 }
 
+// The bow fender projects ahead of both 13 m hull tips. Its back meets the full-width deck.
+const CTV_FENDER_FACE = 13.6;
+const CTV_FENDER_DEPTH = 0.9;
+
 // Each builder returns parts in the vessel frame: bow on +z, waterline at y = 0.
 const VESSEL_BUILDERS = {
   // Crew transfer vessel: a 26 m catamaran, dark hulls, flat working deck forward of a white wheelhouse.
   ctv() {
+    const stern = -12;
+    const fore = CTV_FENDER_FACE - CTV_FENDER_DEPTH;
     return [
       hull(26, 2.6, -1.2, 2.0, 0.25, '#2f3438').translate(-3.2, 0, 0),
       hull(26, 2.6, -1.2, 2.0, 0.25, '#2f3438').translate(3.2, 0, 0),
-      block(9.0, 1.0, 22, 0, 2.4, -1, '#e2a21a'),
+      block(9.0, 1.0, fore - stern, 0, 2.4, (fore + stern) / 2, '#e2a21a'),
       block(6.6, 2.6, 7.5, 0, 4.2, -1.5, '#e9ecec'),
       block(5.2, 0.9, 5.5, 0, 6.0, -2.0, '#2c3238'),
-      block(8.4, 0.9, 0.9, 0, 2.6, 11.4, '#1d1f22'),
+      block(8.4, 0.9, CTV_FENDER_DEPTH, 0, 2.6, CTV_FENDER_FACE - CTV_FENDER_DEPTH / 2, '#1d1f22'),
       post(0.08, 6.4, 10.0, 0, -3.0, '#d9dcdc')
     ];
   },
@@ -302,9 +329,8 @@ function vesselMesh(name) {
   return mesh;
 }
 
-// Where a vessel lies: a crew transfer vessel holds its bow against the nearest turbine's boat landing, others
-// steam or lie at plausible distances round the site.
-function placeVessel(name, centre, random, farm) {
+// A transfer vessel presses its bow against a monopile landing or waits off a jacket without one.
+function placeVessel(name, centre, random, farm, bearing, lane) {
   const v = vesselMesh(name);
   const group = new THREE.Group();
   group.add(v);
@@ -314,19 +340,25 @@ function placeVessel(name, centre, random, farm) {
       const d = Math.hypot(t.x - centre.x, t.z - centre.z);
       return d < best.d ? {t, d} : best;
     }, {t: null, d: Infinity}).t;
-    const away = random() * Math.PI * 2;
+    // The landing is on local +z, rotated with the tower (wind_farm.js).
     const type = TURBINE_TYPES[farm.type];
-    const reach = (type.jacketHalf || type.tpDiameter / 2) + 16;
-    group.position.set(nearest.x + Math.cos(away) * reach, 0, nearest.z + Math.sin(away) * reach);
+    const reach = type.fender
+      ? type.tpDiameter / 2 + type.fender.offset + type.fender.radius + CTV_FENDER_FACE
+      : type.jacketHalf + 16;
+    group.position.set(nearest.x + Math.sin(nearest.yaw) * reach, 0, nearest.z + Math.cos(nearest.yaw) * reach);
     group.rotation.y = Math.atan2(nearest.x - group.position.x, nearest.z - group.position.z);
     return {v: group, ph: random() * 6.28, speed};
   }
   const range = {repair: [275, 380], coaster: [3200, 5200], fishing: [700, 1900],
     workboat: [450, 1200], ctv: [500, 1200]}[name];
-  const a = random() * Math.PI * 2;
+  // Outbound tracks cannot cross the shoreline or each other. In the farm the first outbound row is
+  // staggered by half a column. Keep the narrow outbound lanes in the gap on either side of the centre.
+  const a = farm ? bearing : bearing + lane * 0.7 + (random() - 0.5) * 0.18;
+  const lateral = farm ? lane * 160 : 0;
   const d = THREE.MathUtils.lerp(range[0], range[1], random());
-  group.position.set(centre.x + Math.cos(a) * d, 0, centre.z + Math.sin(a) * d);
-  group.rotation.y = random() * Math.PI * 2;
+  group.position.set(centre.x + Math.cos(a) * d - Math.sin(a) * lateral, 0,
+    centre.z + Math.sin(a) * d + Math.cos(a) * lateral);
+  group.rotation.y = Math.PI / 2 - a;
   speed = {repair: 0, coaster: 4.5, fishing: 1.2, workboat: 0, ctv: 0}[name] * (random() < 0.6 ? 1 : 0);
   return {v: group, ph: random() * 6.28, speed};
 }
@@ -335,13 +367,13 @@ function placeVessel(name, centre, random, farm) {
 
 function buildBuoys(group, centre, random, positions) {
   const buoys = [];
-  const cols = [0xf2c200, 0xc62828, 0x2e7d32, 0xf2c200];
+  const cols = positions?.length === 4 ? [0xc62828, 0x2e7d32] : [0xf2c200, 0xc62828, 0x2e7d32, 0xf2c200];
   const material = (color) => new THREE.MeshStandardMaterial({color, roughness: 0.5, metalness: 0.05});
   for (let i = 0; i < (positions?.length ?? 5); i++) {
     const a = i * 1.26 + random() * 0.4;
     const d = 70 + random() * 90;
     const b = new THREE.Group();
-    const m = material(cols[i % 4]);
+    const m = material(cols[i % cols.length]);
     b.add(new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.6, 16), m));
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.6, 8), m);
     mast.position.y = 2;
@@ -362,12 +394,30 @@ function buildBuoys(group, centre, random, positions) {
 
 // Assembly -------------------------------------------------------------------------------------------------
 
+// Harbour marks form a pair at each end of the approach. Rotate them with the wall, even on random sites.
+function channelMarks(world, coast) {
+  const wall = world.obstacles?.find(ob => ob.type === 'wall');
+  const hull = world.obstacles?.find(ob => ob.type === 'ship_hull');
+  const origin = P(wall?.point ?? hull?.center ?? [0, 0, 0]);
+  const x = Math.cos(coast.toward);
+  const z = Math.sin(coast.toward);
+  // Keep both gates outside the cable ship's berth in the harbour sequence.
+  return [[110, -54], [110, 54], [240, -54], [240, 54]].map(function project([off, side]) {
+    return [origin.x - off * x - side * z, origin.z - off * z + side * x];
+  });
+}
+
 /** Builds the whole above-water set. time: {value} uniform with the scene time (turns the rotors). */
 export function buildSurfaceSet(world, centre, random, {detail = 'medium', time = {value: 0}} = {}) {
   const group = new THREE.Group();
   group.name = 'surface-set';
   const plan = surfacePlan(world, centre);
   group.userData.plan = plan;
+  // A separate stream prevents unrelated changes to the underwater random draws from moving a whole bay.
+  const seed = world.world_seed ?? world.scenario?.seed;
+  if (seed != null) random = seeded(`surface:${plan.kind}:${plan.farm?.type ?? ''}:${seed}`);
+  const origin = plan.coast ? new THREE.Vector3() : centre.clone();
+  let bearing;
   let farm = null;
   if (plan.farm) {
     const windAngle = random() * Math.PI * 2;
@@ -376,6 +426,11 @@ export function buildSurfaceSet(world, centre, random, {detail = 'medium', time 
       // Up- or downwind of the site, so the rows recede from it rather than run past it.
       farmPlan.bearing = windAngle + (random() < 0.5 ? 0 : Math.PI) + (random() - 0.5) * 0.6;
       farmPlan.offset = 2600 + random() * 900;
+      bearing = farmPlan.bearing + Math.PI;
+    } else {
+      bearing = windAngle + Math.PI;
+      origin.x += plan.farm.anchor.x;
+      origin.z += plan.farm.anchor.z;
     }
     farm = buildWindFarm(group, centre, farmPlan, random, {detail, time});
     farm.type = plan.farm.type;
@@ -384,8 +439,14 @@ export function buildSurfaceSet(world, centre, random, {detail = 'medium', time 
     // Inside a farm the inspected foundation is one of its turbines: draw what stands above the water.
     if (farmPlan.mode === 'inside') farm.site = buildSiteTopside(group, world, plan.farm, farm, time, detail);
   }
-  if (plan.coast) buildCoast(group, centre, plan, random, detail);
-  const vessels = plan.vessels.map((name) => placeVessel(name, centre, random, farm));
+  if (plan.coast) {
+    buildCoast(group, origin, plan, random, detail);
+    bearing = (plan.coast.toward ?? 0) + Math.PI;
+  }
+  bearing ??= random() * Math.PI * 2;
+  const vessels = plan.vessels.map(function traffic(name, index) {
+    return placeVessel(name, origin, random, farm, bearing, index - (plan.vessels.length - 1) / 2);
+  });
   for (const vessel of vessels) group.add(vessel.v);
   // In the shallows the breakwater runs from x=-135 to x=15 at z=-72 (harbor_shallows_scene.js).
   // Keep traffic offshore and place the channel marks west of the head, clear of the pontoon and yard.
@@ -398,7 +459,8 @@ export function buildSurfaceSet(world, centre, random, {detail = 'medium', time 
       vessels[index].speed = 0;
     });
   }
-  const marks = shallows ? [[38, -37], [65, -89], [28, -106]] : null;
-  const buoys = plan.buoys ? buildBuoys(group, centre, random, marks) : [];
+  const marks = shallows ? [[38, -37], [65, -89], [28, -106]]
+    : plan.kind === 'harbour' ? channelMarks(world, plan.coast) : null;
+  const buoys = plan.buoys ? buildBuoys(group, origin, random, marks) : [];
   return {group, vessels, buoys, plan, farm};
 }

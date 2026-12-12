@@ -24,5 +24,6 @@
     "deliverables": "Deliverables",
     "time": "Dive time"
   },
-  "report": "Report: {label}"
+  "report": "Report: {label}",
+  "practice": "Practice only. No licence will be issued. {reason}"
 }

@@ -254,7 +254,7 @@ function cableTank(group, z, materials) {
 }
 
 // After working deck: two cable tanks, the cable engine and trough, a knuckle crane, aft rails and the A-frame.
-function afterDeck(group, materials) {
+function afterDeck(group, materials, working) {
   cableTank(group, -4.2, materials);
   cableTank(group, -14.8, materials);
   // A parked knuckle crane between the tanks. Keep its load block clear of the workshop.
@@ -285,7 +285,7 @@ function afterDeck(group, materials) {
     }
     railRun(group, points, materials.rail);
   }
-  return outfitStern(group, materials);
+  return outfitStern(group, materials, working);
 }
 
 // Working floodlights; their glow fades with setLights.
@@ -299,7 +299,7 @@ function floodlights(group, materials, extra) {
   });
 }
 
-export function buildCableShip({lights = 0} = {}) {
+export function buildCableShip({lights = 0, working = false} = {}) {
   const group = new THREE.Group();
   group.name = 'cable-ship';
   const lamp = new THREE.MeshStandardMaterial({color: 0x2a2a26, emissive: COLOURS.lamp, emissiveIntensity: 0});
@@ -325,7 +325,7 @@ export function buildCableShip({lights = 0} = {}) {
   const bridgeY = accommodation(group, materials);
   const navigation = mast(group, bridgeY, materials);
   bowGear(group, materials);
-  const frameLamps = afterDeck(group, materials);
+  const {lamps: frameLamps, rig} = afterDeck(group, materials, working);
   batchFittings(group, materials);
   const bulbs = floodlights(group, materials, frameLamps);
   group.traverse(function shadows(object) {
@@ -338,5 +338,5 @@ export function buildCableShip({lights = 0} = {}) {
     for (const bulb of bulbs) bulb.visible = level > 0.02;
   }
   setLights(lights);
-  return {group, setLights, setSpeed: hull.setSpeed, navigation, length: HULL.length, beam: HULL.beam};
+  return {group, rig, setLights, setSpeed: hull.setSpeed, navigation, length: HULL.length, beam: HULL.beam};
 }

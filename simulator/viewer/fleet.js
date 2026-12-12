@@ -3,13 +3,21 @@ import {workProp} from './work_props.js';
 import {dressMort} from './pen_life.js';
 import {createVehicleModel} from './vehicle_models.js';
 import {Cable} from './cable.js';
+import {createFracture} from './tether/fracture.js';
 import {applyVehicleSticker} from './vehicle_stickers.js';
 const P=(p)=>new THREE.Vector3(-p[1],-p[2],p[0]);
 const Q=q=>new THREE.Quaternion(-q[2],-q[3],q[1],q[0]);
 export class Fleet {
   constructor(scene){this.scene=scene;this.peers=new Map();this.objects=new Map();this.world=null;this.rotorRotation=new THREE.Quaternion();}
   reset(world){this.world=world;for(const peer of this.peers.values())this.disposePeer(peer);this.peers.clear();for(const mesh of this.objects.values()){this.scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();}this.objects.clear();}
-  disposePeer(p){p.dead=true;p.model?.dispose();this.scene.remove(p.root,p.cable.mesh);p.cable.geometry.dispose();p.cable.mesh.material.dispose();}
+  disposePeer(p) {
+    p.dead = true;
+    p.model?.dispose();
+    p.fracture?.dispose();
+    this.scene.remove(p.root, p.cable.mesh);
+    p.cable.geometry.dispose();
+    p.cable.mesh.material.dispose();
+  }
   ingest(s){
     const seen=new Set();
     for(const v of s.vehicles||[]){
@@ -56,7 +64,13 @@ export class Fleet {
       const led=p.state.rc?.right_switch||0;p.lights.forEach(l=>l.intensity=led===2?38:led===1?14:0);
       // Network nodes stay unchanged between packets; avoid rebuilding the same
       // tube geometry on every display frame while hull interpolation continues.
-      if(p.cableDirty){p.cable.update((p.state.tether?.nodes||[]).map(P));p.cableDirty=false;}
+      if (p.cableDirty) {
+        const nodes = (p.state.tether?.nodes || []).map(P);
+        p.cable.update(nodes);
+        if (p.state.tether?.broken) p.fracture ??= createFracture(this.scene, p.cable);
+        p.fracture?.update(nodes, p.state.tether);
+        p.cableDirty = false;
+      }
     }
   }
 }

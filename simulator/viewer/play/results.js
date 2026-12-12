@@ -303,6 +303,12 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     }));
     if (!outcome.rewards.length && !career.length) rewards.append(element('li', 'menu-help', STRINGS.noRewards));
   }
+  // Set the initial selection before announcing the outcome. A key or the first pad sample
+  // can arrive before the next paint. A deferred focus would swallow it or undo a move.
+  function focusActions() {
+    if (navigator) navigator.focusFirst(actions);
+    else actions.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+  }
   function show(next) {
     for (const node of [medal, reason, scoreRow, best, progress, unlocks]) node.hidden = false;
     outcome = next;
@@ -363,10 +369,7 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     if (outcome.career?.exam?.passed) {
       awardLicenceFromSummary(outcome.career, loadCareer());
     }
-    requestAnimationFrame(function focusActions() {
-      if (navigator) navigator.focusFirst(actions);
-      else actions.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
-    });
+    focusActions();
     document.dispatchEvent(new CustomEvent('rov-run-result', { detail: outcome }));
   }
   function finishDive() {
@@ -386,7 +389,7 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     onVisible?.(true);
     navigator?.setActive(true);
     navigator?.start();
-    requestAnimationFrame(() => actions.firstElementChild?.focus());
+    focusActions();
     prompts();
   }
   function update(state) {

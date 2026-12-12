@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import {chainSegment, harborStructures} from './harbor.js';
 import {sceneDensity} from './scene_density.js';
+import {shoreCable} from './shore_cable.js';
 import {harborShallows} from './harbor_shallows_scene.js';
 import {seeded} from './pile_growth.js';
 import {addInspectionFittings, bladeGeometry, sectionBlade} from './hull_details.js';
@@ -25,7 +26,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {aftEnd, halfBreadth, obstacleDistance, shipHullParams, snagCapsule} from './structure_sdf.js';
 import {structureMaterial} from './structure_materials.js';
 import {automaticSceneDetail} from './render_quality.js';
-import {siteRockColor} from './seabed.js';
+import {seabedMaterial, siteProfile, siteRockColor} from './seabed.js';
 import {upgradeArmourRocks} from './scan_materials.js';
 
 export const SCENE_TOLERANCE = 0.1;           // m a visual surface may stand proud of its collision shape
@@ -61,7 +62,7 @@ export function structureDetail(renderer = null) {
 }
 
 // ── geometry helpers (all return geometry already placed in three world space) ──────────────────────────
-function prepared(geometry) {
+function prepared(geometry, colours) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry;
   if (g !== geometry) geometry.dispose();
   if (!g.attributes.uv) {
@@ -69,13 +70,14 @@ function prepared(geometry) {
   }
   if (!g.attributes.normal) g.computeVertexNormals();
   for (const name of Object.keys(g.attributes)) {
+    if (colours && name === 'color') continue;
     if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
   }
   return g;
 }
 
-function merged(list) {
-  const parts = list.filter(Boolean).map(prepared);
+function merged(list, colours = false) {
+  const parts = list.filter(Boolean).map(g => prepared(g, colours));
   const out = mergeGeometries(parts, false);
   for (const g of parts) g.dispose();
   return out;
@@ -965,7 +967,9 @@ function buildOne(set, ob, consumed) {
   }
   if (ob.type !== 'cylinder') return;
   const kind = ob.kind;
-  if (kind === 'mooring_chain') {
+  if (['frayed_end', 'shore_cable', 'splice', 'sand_ridge', 'survey_outcrop'].includes(kind)) {
+    shoreCable(set, ob, tube, merged);
+  } else if (kind === 'mooring_chain') {
     chainSegment(set, ob);
   } else if (kind === 'hawser') {
     simpleTube(set, ob, 'rubber', 0);
@@ -1008,6 +1012,11 @@ export function buildStructures(world, {detail = 'medium', makeMaterial, harborL
   const rockHex = siteRockColor(world);
   const baseMaterial = makeMaterial || ((kind) => structureMaterial(kind, detail));
   const paint = (kind) => {
+    if (kind === 'spoil' && !makeMaterial) {
+      const sand = seabedMaterial(siteProfile(world), detail);
+      sand.userData.structureKind = kind;
+      return sand;
+    }
     const material = kind.startsWith('pen_') ? penMaterial(kind) : baseMaterial(kind);
     // Rock armour and snag rocks share the site's seabed sand/mud tint.
     if (kind === 'rock' && material.color?.setHex) material.color.setHex(rockHex);
@@ -1047,7 +1056,7 @@ function mergeByMaterial(set) {
   }
   for (const meshes of groups.values()) {
     if (meshes.length < 2) continue;
-    const geometry = merged(meshes.map((m) => m.geometry));
+    const geometry = merged(meshes.map((m) => m.geometry), meshes[0].material.vertexColors);
     const mesh = new THREE.Mesh(geometry, meshes[0].material);
     mesh.userData = {...meshes[0].userData, colliders: meshes.flatMap((m) => m.userData.colliders || [])};
     set.group.add(mesh);

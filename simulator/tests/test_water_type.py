@@ -12,6 +12,12 @@ class WaterTypeTests(unittest.TestCase):
         for key, water_type in expected.items():
             self.assertEqual(scenarios.build(key).summary()["water_type"], water_type, key)
 
+    def test_berth_variants_share_the_harbour_optics(self):
+        for key in ("hull_sides", "hull_quarter", "hull_inspection_berth", "sonar_search_echoes"):
+            self.assertEqual(scenarios.build(key).summary()["water_type"], "harbour", key)
+        self.assertEqual(scenarios.build("hull_inspection").summary()["water_type"], "shelf")
+        self.assertEqual(scenarios.build("sonar_search_echoes").visibility_m, .8)
+
     def test_explicit_type_wins_and_unknown_falls_back(self):
         self.assertEqual(scenarios.water_type_for("reef", "harbour"), "harbour")
         self.assertEqual(scenarios.water_type_for("reef", "murky"), "oceanic")
