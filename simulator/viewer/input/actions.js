@@ -49,6 +49,17 @@ export function shapeStick(x, y, {inner, outer, expo, invert}) {
   return [curve(horizontal, {expo}), curve(vertical, {expo, invert})];
 }
 
+// Auto-resume must not release a flight command. Check unmasked stick travel on unknown
+// devices, then include analogue triggers and any additional axes rebound to flight.
+export function centeredForResume(snapshot, rows, leftInner, rightInner) {
+  if (!snapshot || !snapshot.buttons.every(value => value < 0.1)) return false;
+  const axes = snapshot.rawAxes || snapshot.axes;
+  const [lx = 0, ly = 0, rx = 0, ry = 0] = axes;
+  if (!(Math.hypot(lx, ly) <= leftInner && Math.hypot(rx, ry) <= rightInner)) return false;
+  const centered = {axes: axes.map((value, index) => index < 4 ? 0 : value), buttons: snapshot.buttons};
+  return rows.every(row => !row.axis || bindingValue(row.pad, centered) === 0);
+}
+
 // Capability is advertised by telemetry, never inferred from the client defaults.
 export function assistFields(state, controls) {
   const assist = state?.assist;

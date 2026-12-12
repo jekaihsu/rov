@@ -66,6 +66,10 @@ export function normalize(pad, database, custom = {}) {
     }),
   };
 }
+// Browser slots can be reused by another controller after hot unplug.
+export function padSelection(pad) {
+  return `${pad.index}:${pad.id}`;
+}
 export function createDevices(database, custom) {
   let active = null;
   const previous = new Map();
@@ -82,12 +86,10 @@ export function createDevices(database, custom) {
     for (const index of previous.keys()) {
       if (!devices.some((p) => p.index === index)) previous.delete(index);
     }
-    const pad =
-      preferred === "keyboard"
-        ? null
-        : devices.find((p) => String(p.index) === preferred) ||
-          devices.find((p) => p.index === active) ||
-          (preferred === "auto" ? devices[0] : null);
+    // Only automatic selection may follow activity. Keep numeric ?pad= slots working.
+    const pad = preferred === "auto"
+      ? devices.find((p) => p.index === active) || devices[0]
+      : devices.find((p) => String(p.index) === preferred || padSelection(p) === preferred);
     for (const index of offRest.keys()) {
       if (!devices.some((p) => p.index === index)) offRest.delete(index);
     }
