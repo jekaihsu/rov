@@ -5,7 +5,7 @@
 
 [逐項檢討與優先順序](audit.md) · [40 個場景與位置檢查](geography.md) · [工單與章節](../../story/mission-map.md) · [ROV 換裝](gear/README.md) · [海域魚種](fish/README.md)
 
-[海纜拖行與船尾作業的八個鏡頭](contact-sheet.jpg) · [物理基準與測試限制](physics.md)
+[船模、油缸與 ROV 的 Blender 分件和前後對照](blender/README.md) · [海纜拖行與船尾作業的八個鏡頭](contact-sheet.jpg) · [物理基準與測試限制](physics.md)
 
 ## 回到同一個位置
 

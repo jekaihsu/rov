@@ -27,3 +27,26 @@
 node --test tests/test_coastal_fish.mjs tests/test_fish_kit.mjs tests/test_fish_life.mjs
 python tools/browser_coastal_fish.py --before f3f8eb62
 ```
+
+## 可編輯的近景模型
+
+[沿岸魚群編輯檔](../../../../cad/coastal_fish.blend) 收錄遊戲近景的實際網格與三張內嵌的 256×256 原圖。在 Blender 4.3.2 可直接開啟，不需要啟動遊戲。每尾魚各有一個集合，移動集合內的空物件即可移動整尾魚。魚頭朝 +X，背部朝 +Z，1 單位為 1 m。
+
+| 集合 | 全長 | 頂點 | 三角面 | 可選網格 |
+| --- | ---: | ---: | ---: | ---: |
+| 鯔魚 `mullet` | 340 mm | 1,016 | 1,966 | 9 |
+| 馬夫魚 `bannerfish` | 185 mm | 1,011 | 1,961 | 9 |
+| 金梭魚 `barracuda` | 510 mm | 1,012 | 1,962 | 9 |
+
+每尾魚分為身軀、尾鰭、兩片背鰭、臀鰭、左右胸鰭和左右腹鰭。選取魚鰭後按 `R Z Z` 沿局部 Z 軸旋轉。`Hinge` 頂點群組標示固定邊兩端，物件屬性保留原始根點與軸向。`viewer_index` 可回查原網格，`fish_sheen` 與 `pectoral_mask` 保留反光及胸鰭遮罩。
+
+[重建腳本](../../../../cad/build_coastal_fish.py) 使用專案既有的瀏覽器工具離線執行遊戲繪圖模組。從專案根目錄執行，第一行重建並覆寫編輯檔，第二行只驗證現有編輯檔。兩者皆需系統 Python 可使用 Playwright。
+
+```sh
+blender -b -t 2 --factory-startup --python-exit-code 1 -P cad/build_coastal_fish.py -- --render
+blender -b -t 2 --factory-startup --python-exit-code 1 -P cad/build_coastal_fish.py -- --verify
+```
+
+重開檔案後，比對了全部三角面、頂點、法線、UV、遮罩及內嵌圖片校驗值。頂點最大位置差為 3.91×10⁻⁸ m。將 24 片魚鰭各沿固定邊旋轉 0.6 弧度後，根點最大偏移為 6.90×10⁻⁹ m。這兩項是數位轉換誤差，實際魚體尺寸仍為設計假設。
+
+棚拍預覽與中間檔保存在 `simulator/output/blender/coastal_fish/`。棚拍用於核對比例與材質，未重現水下成像、身體波動和自動收鰭。編輯檔採單向同步，手改內容需另存，遊戲繼續使用原本的程序模型和著色器。

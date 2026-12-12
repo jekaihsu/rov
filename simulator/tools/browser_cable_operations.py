@@ -14,15 +14,15 @@ SHOTS = {'survey': 35, 'drag': 40.6, 'parted': 42.8, 'call': 46.3, 'ram': 50.7, 
          'haul': 54.8, 'stop': 57.7}
 
 
-def hinge(page, path):
+def hinge(page, path, side=-1):
     # Aim beneath the gland from the outer walkway. Use the production film stage, light and sea state.
-    image = page.evaluate("""() => {
-      const position = [-6.44, 6.76, -30.14];
-      const target = [-4.85, 5.95, -32.15];
+    image = page.evaluate("""side => {
+      const position = side < 0 ? [-6.44, 6.76, -30.14] : [7.58, 6.73, -31.48];
+      const target = [side * 4.85, 5.95, -32.15];
       const shot = {set: 'recovery', camera: {fov: 24, path: [{t: 0, position, target}]}};
       const source = window.stage.render(shot, 0, 50.7);
       return source.toDataURL('image/jpeg', .95).split(',')[1];
-    }""")
+    }""", side)
     path.write_bytes(base64.b64decode(image))
     assert 15000 < path.stat().st_size < 2000000
 
@@ -50,6 +50,8 @@ def main():
             print(key, t, path.stat().st_size, flush=True)
         if only == [''] or 'hinge' in only:
             hinge(page, OUT / 'hinge.jpg')
+        if only == [''] or 'clevis' in only:
+            hinge(page, OUT / 'clevis.jpg', 1)
         page.evaluate('window.stage.dispose()')
         browser.close()
         assert not errors, errors

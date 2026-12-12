@@ -157,6 +157,22 @@ def paint(name, colour, metallic):
     shader.inputs['Base Color'].default_value = (*colour, 1)
     shader.inputs['Metallic'].default_value = metallic
     shader.inputs['Roughness'].default_value = mat.roughness
+    if name == 'enamel':
+        tree = mat.node_tree
+        grain = tree.nodes.new('ShaderNodeTexNoise')
+        grain.location = (-505, -100)
+        grain.inputs['Scale'].default_value = 245
+        grain.inputs['Detail'].default_value = 3
+        coord = tree.nodes.new('ShaderNodeTexCoord')
+        coord.location = (-735, -100)
+        tree.links.new(coord.outputs['Object'], grain.inputs['Vector'])
+        relief = tree.nodes.new('ShaderNodeBump')
+        relief.location = (-215, -100)
+        relief.inputs['Strength'].default_value = .26
+        relief.inputs['Distance'].default_value = .00027
+        tree.links.new(grain.outputs['Fac'], relief.inputs['Height'])
+        tree.links.new(relief.outputs['Normal'], shader.inputs['Normal'])
+        tree.links.new(grain.outputs['Fac'], shader.inputs['Roughness'])
     return mat
 
 
@@ -341,18 +357,23 @@ def workshop():
             obj.hide_render = True
             continue
         obj.matrix_world = rotation @ Matrix.Translation((-.72, 0, 0)) @ obj.matrix_world
+        # Leave the planar faces and the two bevels sharp. Smooth only the outside of each round end.
+        if obj.name.split('.')[-1].startswith('yoke-'):
+            for face in obj.data.polygons:
+                if abs(face.normal.x) < .015 and face.center.z < 0:
+                    face.use_smooth = True
     scene.render.engine = 'CYCLES'
     scene.cycles.use_denoising = False
-    scene.cycles.samples = 18
+    scene.cycles.samples = 22
     scene.cycles.max_bounces = 4
     scene.render.resolution_x = 1600
     scene.render.resolution_y = 900
     scene.render.resolution_percentage = 100
     scene.world = bpy.data.worlds.new('Workshop daylight')
-    scene.world.color = (.43, .5, .6)
+    scene.world.color = (.36, .425, .53)
     deck = paint('Shop floor', (.102, .129, .15), .02)
     timber = paint('Packing', (.225, .135, .075), .02)
-    for y in (.665, 3.65):
+    for y in (1.33, 3.65):
         bpy.ops.mesh.primitive_cube_add(size=1, location=(0, y, -.22))
         block = bpy.context.object
         block.dimensions = (.77, .19, .132)
@@ -370,7 +391,7 @@ def workshop():
     bpy.ops.object.camera_add(location=(-.645, -.88, .49))
     cam = bpy.context.object
     scene.camera = cam
-    cam.data.lens = 53
+    cam.data.lens = 42
     cam.rotation_euler = (Vector((0, .247, 0)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
     scene.render.image_settings.file_format = 'JPEG'
     scene.render.image_settings.quality = 94
