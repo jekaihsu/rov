@@ -16,7 +16,6 @@ const runtimeFiles = new Set([
   '/preload.cjs',
   '/collection_store.cjs',
   '/dive_store.cjs',
-  '/save_files.cjs',
   '/backend_lifecycle.cjs',
   '/gpu_preference.cjs',
   '/steam_service.cjs',
@@ -34,9 +33,7 @@ function ignore(file) {
   // Three.js is vendored into the backend viewer; only Steamworks is a Node runtime dependency.
   if (file === '' || file === '/node_modules') return false;
   if (file.startsWith('/node_modules/')) return !/^\/node_modules\/steamworks\.js(\/|$)/.test(file);
-  if (file === '/steam' || file.startsWith('/steam/')) {
-    return /RELEASE\.md|vdf\.example|TEMPLATE|generate_vdf|\.md$/.test(file);
-  }
+  // The controller template and deployment tools in steam/ are for release setup only.
   return !runtimeFiles.has(file);
 }
 
