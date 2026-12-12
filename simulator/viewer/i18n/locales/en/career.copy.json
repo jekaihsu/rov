@@ -554,7 +554,7 @@
       "title": "Early shift · Depth hold check",
       "clientName": "YX Marine Services · Workshop",
       "summary": "About 2 min. Test the vehicle for the workshop. Ease off and hover for five seconds.",
-      "brief": "We adjusted the ballast last night. Arm underwater. Go about 4 m straight ahead and hover for five seconds at 4.4 m depth. Back up to the pool centre and rise slowly.",
+      "brief": "We adjusted the ballast last night. Arm underwater. Keep this heading and watch the distance on the work order as you descend to 4.4 m. Hold at the test point for five seconds. Back up to the pool centre and rise slowly.",
       "radio": {
         "speaker": "Ma Li",
         "start": "Breakfast is still hot. Get her wet, then arm.",
@@ -562,7 +562,7 @@
         "lines": {
           "unlock": {
             "speaker": "Ma Li",
-            "text": "Four metres ahead. Ease off early. She’ll coast."
+            "text": "Watch the range. Ease off before you reach the mark. Leave room to stop."
           },
           "trim": {
             "speaker": "Zhou Kai",
@@ -572,8 +572,8 @@
       },
       "deliverables": {
         "unlock": "Arm the thrusters underwater",
-        "trim": "Go 4 m ahead. Hover at 4.4 m depth for 5 s",
-        "recover": "Return to launch and ascend to 1.6 m or shallower"
+        "trim": "Reach the test point and hold at 4.4 m for 5 s",
+        "recover": "Back up to the pool centre and rise to 1.6 m or shallower"
       }
     },
     "shift_pile_plate": {

@@ -93,7 +93,7 @@ const STRINGS = localize('career.copy', {
       "title": "早班 · 定深複檢",
       "clientName": "YX 海事服務 · 維修班",
       "summary": "約 2 分鐘。替維修班試車，練習收推力、穩住五秒。",
-      "brief": "昨晚剛調過配重。入水後解鎖，照現在的航向往前約 4 m，在水深 4.4 m 處穩住五秒。倒回池心，再慢慢上浮。",
+      "brief": "昨晚剛調過配重。入水後解鎖，沿目前航向前進，邊看工單距離邊下潛到 4.4 m。在測點穩住五秒，倒回池心，再慢慢上浮。",
       "radio": {
         "speaker": "馬力",
         "start": "早餐還熱。先下水，解鎖。",
@@ -101,7 +101,7 @@ const STRINGS = localize('career.copy', {
         "lines": {
           "unlock": {
             "speaker": "馬力",
-            "text": "往前四米。快到就收手，還會滑一點。"
+            "text": "看距離，快到測點就收推力。留點空間煞停。"
           },
           "trim": {
             "speaker": "周楷",
@@ -111,8 +111,8 @@ const STRINGS = localize('career.copy', {
       },
       "deliverables": {
         "unlock": "入水後解鎖推進器",
-        "trim": "前進約 4 m，在水深 4.4 m 穩住五秒",
-        "recover": "回投放點，上浮至 1.6 m 以內"
+        "trim": "前進至測點，在水深 4.4 m 穩住五秒",
+        "recover": "退回池心，上浮至 1.6 m 以內"
       }
     },
     "shift_pile_plate": {
