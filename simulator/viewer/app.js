@@ -41,6 +41,7 @@ import {launchesFromBoat} from './surface_set.js';
 import { placeSceneModel } from './scene_models.js';
 import { Cable } from './cable.js';
 import {createFracture} from './tether/fracture.js';
+import {createTetherOutlet} from './tether/outlet.js';
 import { buildDiveEnvironment, createFallbackSeabed } from './environment.js';
 import {updatePenNet} from './aquaculture.js';
 import { buildStructures, structureDetail } from './structures.js';
@@ -1083,21 +1084,19 @@ function resize() {
   camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix();
 }
 
-// Smooth the cable like the ROV pose (states arrive at 30 Hz), pin its end to the rendered gland
-// so it never detaches from the vehicle, and draw it as a real-thickness (9.5 mm) cable.
-const _gl = new THREE.Vector3();
+// Keep the line, tube and any vehicle-side remnant on the same rendered connection.
+const pinTether = createTetherOutlet();
 function renderTether(dt) {
   const t = tetherInfo, n = tetherDisp.length;
   if (!t || n < 2) { cable.hide(); return; }
   for (let i = 0; i < n; i++) tetherDisp[i].copy(tetherTarget[i]);
-  if (!t.broken && target.init) { rovG.updateMatrixWorld(); tetherDisp[n - 1].copy(rovG.localToWorld(_gl.copy(GLAND_LOCAL))); }
+  const outlet = target.init ? pinTether(activeModel, tetherDisp, t, rovG, GLAND_LOCAL) : null;
   const lp = tetherLine.geometry.attributes.position.array;
   for (let i = 0; i < n; i++) { lp[i * 3] = tetherDisp[i].x; lp[i * 3 + 1] = tetherDisp[i].y; lp[i * 3 + 2] = tetherDisp[i].z; }
   tetherLine.geometry.attributes.position.needsUpdate = true;
   if (t.broken) {
     fracture ??= createFracture(scene, cable);
-    if (target.init) rovG.updateMatrixWorld();
-    fracture.update(tetherDisp, t, target.init ? rovG.localToWorld(_gl.copy(GLAND_LOCAL)) : null);
+    fracture.update(tetherDisp, t, outlet);
   }
   // Thick tube rebuild is the expensive part; the thin polyline above stays every frame for snag readability.
   if (!cableTube.shouldRebuild(performance.now()) && cable.mesh.visible) return;

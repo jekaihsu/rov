@@ -192,6 +192,7 @@ async function vehicleActor(spec, options) {
   const material = new THREE.MeshStandardMaterial({color: 0xe9c534, roughness: 0.5});
   const tether = new THREE.Mesh(new THREE.BufferGeometry(), material);
   const surface = spec.tetherTo ? new THREE.Vector3().fromArray(spec.tetherTo) : null;
+  const socket = model.model.getObjectByName('anchor_tether');
   const anchor = new THREE.Vector3();
   const middle = new THREE.Vector3();
   return {
@@ -202,8 +203,8 @@ async function vehicleActor(spec, options) {
       holder.position.y += Math.sin(t * 0.8) * 0.03;
       holder.rotation.z = Math.sin(t * 0.6) * 0.02;
       if (!surface) return;
-      holder.updateMatrixWorld(true);
-      anchor.set(0, 0.12, -0.32).applyMatrix4(holder.matrixWorld);
+      if (socket) socket.getWorldPosition(anchor);
+      else holder.localToWorld(anchor.set(0, 0.12, -0.32));
       const back = anchor.clone().add(new THREE.Vector3(0, 0.35, -1.2).applyQuaternion(holder.quaternion));
       middle.copy(back).lerp(surface, 0.45);
       middle.y -= 0.8;

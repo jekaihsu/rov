@@ -1,5 +1,7 @@
 // Outfitting in local metres, +z forward, +x to port. Keep clear side lanes from the workshop to the stern.
 import * as THREE from 'three';
+import {socketRise, socketFore, socketOffset} from './ship_hoses.js';
+import {installRecoveryDetails} from './recovery_details.js';
 import {
   cableRadius, gripRadius, gripStations, pitchRadius, purchaseX, rigRecovery, rollerRadius, wheelY,
 } from './ship_hydraulics.js';
@@ -45,7 +47,7 @@ function coating() {
   return map;
 }
 
-function weather(mesh, paint) {
+function weather(mesh, paint, onDeck = true) {
   const {position, normal, uv} = mesh.geometry.attributes;
   const tint = new Float32Array(3 * position.count);
   for (let i = 0; i < position.count; i++) {
@@ -56,7 +58,7 @@ function weather(mesh, paint) {
     const flat = Math.abs(normal.getY(i)) > .65;
     uv.setXY(i, (side ? z : x) * .43, (flat ? z : y) * .43);
     const clearance = Math.max(0, y - deckHeight(z));
-    const ambient = 1 - .68 * Math.exp(-clearance * 1.35);
+    const ambient = onDeck ? 1 - .68 * Math.exp(-clearance * 1.35) : 1 - .33 * Math.exp(-Math.abs(y - .26) * 12);
     const shade = ambient * (.92 + .08 * normal.getY(i));
     tint.set([shade, shade, shade], 3 * i);
   }
@@ -67,8 +69,9 @@ function weather(mesh, paint) {
 
 // Bake the rigid fittings once by finish. Keep hull, wake, navigation and switchable lamps separate.
 export function batchFittings(group, materials, shipSpace = true) {
+  if (materials.frame.userData.separateParts) return;
   const batches = new Map();
-  const paint = shipSpace && (materials.frame.map || coating());
+  const paint = shipSpace ? materials.frame.map || coating() : materials.enamel.map || coating();
   const names = new Map(Object.entries(materials).map(([name, mat]) => [mat, name]));
   for (const mesh of [...group.children]) {
     if (!mesh.isMesh || !names.has(mesh.material) || mesh.material === materials.lamp) continue;
@@ -83,8 +86,9 @@ export function batchFittings(group, materials, shipSpace = true) {
   for (const [material, parts] of batches) {
     const mesh = new THREE.Mesh(mergeGeometries(parts), material);
     mesh.name = 'outfit-' + names.get(material);
-    if (paint && ['white', 'frame', 'red', 'steel', 'dark', 'rubber'].includes(names.get(material))) {
-      weather(mesh, paint);
+    const name = names.get(material);
+    if (name === 'enamel' || (shipSpace && ['white', 'frame', 'red', 'steel', 'dark', 'rubber'].includes(name))) {
+      weather(mesh, paint, shipSpace);
     }
     group.add(mesh);
     for (const part of parts) part.dispose();
@@ -137,7 +141,14 @@ function recoveryWinch(kit, side) {
   const z = -23.5;
   block('dark', x, D + .12, z, 3.65, .22, 4.65);
   drum('cable', x, y, z, 1.62, 2.48, 32);
-  for (let i = -9; i <= 9; i++) roll('rubber', x + i * .13, y, z, 1.62, .069, 24);
+  // The underside of every turn is buried in the steel drum. Align its shoulders with the 32-sided rim.
+  for (let i = -9; i <= 9; i++) {
+    const winding = roll('rubber', x + i * .13, y, z, 1.62, .069, 32);
+    const faces = winding.geometry.index.array;
+    const band = faces.length / 4;
+    winding.geometry.setIndex(new THREE.BufferAttribute(
+      new Uint16Array([...faces.slice(0, band), ...faces.slice(-band)]), 1));
+  }
   for (const face of SIDES) {
     const fx = x + face * 1.49;
     drum('red', x + face * 1.28, y, z, 1.96, .12, 32);
@@ -184,11 +195,75 @@ export function cableRun(working = false) {
   return points;
 }
 
+// Keep the original spline and its tangent field. Lengthen each chord until a sampled point
+// would miss the jacket centreline by more than the tolerance for that part of the run.
+function cableStations(curve, working) {
+  const divisions = 24 * (curve.points.length - 1);
+  const samples = curve.getPoints(divisions);
+  const limit = samples.map(({y, z}) => {
+    if (z <= AFT + 1 && y >= wheelY - .25) return .0009 ** 2;
+    if (z < -22 && z > AFT + 1) return .0006 ** 2;
+    return .0022 ** 2;
+  });
+  const chord = new THREE.Line3();
+  const nearest = new THREE.Vector3();
+  const indices = [0];
+  for (let end = 2; end <= divisions; end++) {
+    const start = indices.at(-1);
+    chord.set(samples[start], samples[end]);
+    for (let i = start + 1; i < end; i++) {
+      const distance2 = samples[i].distanceToSquared(chord.closestPointToPoint(samples[i], true, nearest));
+      if (distance2 <= limit[i]) continue;
+      indices.push(end - 1);
+      break;
+    }
+  }
+  indices.push(divisions);
+  // The static hexagon must turn between the last horizontal guide and the vertical jaws.
+  if (!working) {
+    for (const z of [-25, -25.8, -26.6, -30.4]) indices.push(samples.findIndex(point => point.z <= z));
+    indices.sort((a, b) => a - b);
+  }
+  return [...new Set(indices)].map(i => i / divisions);
+}
+
+// TubeGeometry samples both position and transported frame through this parameter mapping.
+class CableRoute extends THREE.CatmullRomCurve3 {
+  constructor(run, working) {
+    super(run.map(p => new THREE.Vector3(...p)));
+    this.working = working;
+    this.stations = cableStations(this, working);
+  }
+
+  getUtoTmapping(u) {
+    const i = u * (this.stations.length - 1);
+    return THREE.MathUtils.lerp(this.stations[Math.floor(i)], this.stations[Math.ceil(i)], i % 1);
+  }
+
+  computeFrenetFrames(segments, closed) {
+    const frames = super.computeFrenetFrames(segments, closed);
+    const {tangents, normals, binormals} = frames;
+    // Put a vertex on each jaw instead of leaving a gap behind a polygon flat.
+    const z = this.stations.map(t => this.getPoint(t).z);
+    const jaw = z.findIndex(value => value <= -26.6);
+    const phase = Math.atan2(binormals[jaw].x, normals[jaw].x);
+    for (let i = 0; i <= segments; i++) {
+      const twist = this.working ? 0 : THREE.MathUtils.smoothstep(z[i], -26.6, -25)
+        + THREE.MathUtils.smoothstep(-z[i], 30.4, 31.3);
+      normals[i].applyAxisAngle(tangents[i], phase + twist * Math.PI / 6);
+      binormals[i].crossVectors(tangents[i], normals[i]);
+    }
+    return frames;
+  }
+}
+
 function payout(kit, rig) {
   const {block, strut, drum, post} = kit;
   const run = cableRun(!!rig);
   const wheel = rig?.wheel.kit || kit;
-  kit.line('cable', run, cableRadius, rig ? 430 : 220, rig ? 12 : 6);
+  const route = new CableRoute(run, !!rig);
+  const tube = new THREE.TubeGeometry(route, route.stations.length - 1, cableRadius, rig ? 12 : 6);
+  kit.put('cable', tube, 0, 0, 0).name = 'stern-cable-run';
   // Horizontal guide rollers, paired vertical cheeks and yellow crash bars.
   for (const [z, height, slope] of [[-22.2, 1.8, 0], [-25, 1.8, 0], [-31.3, 1.84, .1],
     [-33.3, 2.29, .28], [-35.5, 3.04, .32]]) {
@@ -265,18 +340,30 @@ function sternFrame(kit, rig) {
     const floor = deckHeight(-32.15);
     const sole = y + .09 - floor;
     block('dark', x, floor + sole / 2 - .02, -32.15, 1.12, sole + .04, 1.35);
-    block('frame', x, y + .28, -32.15, .86, .44, .96);
+    const pin = [x, y + .49, -32.15];
+    installRecoveryDetails(kit, s, 'seat', pin);
+    installRecoveryDetails(kit, s, 'pin', pin);
     if (rig) {
-      for (const side of SIDES) {
-        block('frame', x + side * .36, y + .51, -32.15, .14, .43, .59);
-        drum('frame', x + side * .36, y + .49, -32.15, .29, .14);
+      const z = pin[2] + socketFore;
+      for (const sign of SIDES) {
+        const cx = x + sign * socketOffset;
+        const top = pin[1] + socketRise;
+        block('frame', cx, top - .125, z, .146, .065, .151);
+        kit.post('steel', cx, top - .078, z, .049, .048, 6);
+        kit.post('dark', cx, top - .041, z, .04, .032);
+        kit.post('steel', cx, top - .014, z, .031, .032);
       }
-      drum('steel', x, y + .49, -32.15, .214, 1.04);
-      drum('dark', s * 5.39, y + .49, -32.15, .161, .072);
-      drum('steel', s * 5.44, y + .49, -32.15, .097, .064, 6);
     }
-    if (!rig) strut('red', [x, y + .42, -32.15], [s * 4.59, D + 3.8, -34.57], .4);
-    if (!rig) strut('steel', [s * 4.59, D + 3.8, -34.57], [s * 4.3, D + 6.7, -37.22], .24);
+    if (!rig) {
+      // Under way the rig is locked. The same clevis, a simpler shell and rod share the parked pin axis.
+      const axis = new THREE.Vector3(s * 4.3, D + 6.7, -37.22).sub(new THREE.Vector3(...pin));
+      const direction = new THREE.Quaternion().setFromUnitVectors(UP, axis.clone().normalize());
+      installRecoveryDetails(kit, s, 'ram', pin, direction);
+      for (const [finish, r, a, b] of [['enamel', .154, .3, 5.39], ['steel', .07, 5.39, axis.length()]]) {
+        const mid = new THREE.Vector3(0, (a + b) / 2, 0).applyQuaternion(direction).add(new THREE.Vector3(...pin));
+        kit.post(finish, mid.x, mid.y, mid.z, r, b - a, 12).quaternion.copy(direction);
+      }
+    }
     boom.drum('frame', s * 4.3, D + 6.7, -37.22, .4, 1);
     if (rig) {
       boom.drum('dark', s * 4.82, D + 6.7, -37.22, .267, .08);
@@ -472,13 +559,26 @@ function transom(kit, s) {
   put('orange', new THREE.TorusGeometry(.4, .1, 5, 20), s * 6.08, D + .93, AFT + .17);
 }
 
+// Keep editable assembly boundaries only for the authoring export. Shipping meshes still batch by finish.
+export function section(parent, name) {
+  if (!parent.userData.separateParts) return parent;
+  const group = new THREE.Group();
+  group.name = name;
+  group.userData.separateParts = true;
+  parent.add(group);
+  return group;
+}
+
 export function outfitStern(group, materials, working) {
-  const kit = workshop(group, materials);
+  function parts(name) {
+    return workshop(section(group, name), materials);
+  }
   for (const s of SIDES) {
-    recoveryWinch(kit, s);
-    recoveryStores(kit, s);
-    tensionerPanels(kit, s, working);
-    transom(kit, s);
+    const side = s > 0 ? 'port' : 'starboard';
+    recoveryWinch(parts('winch-' + side), s);
+    recoveryStores(parts('stores-' + side), s);
+    tensionerPanels(parts('tensioner-' + side), s, working);
+    transom(parts('transom-' + side), s);
   }
   // Moving subassemblies without baked vertex shading need their own solid paints.
   const jointPaint = working ? Object.fromEntries(Object.entries(materials).map(
@@ -487,8 +587,8 @@ export function outfitStern(group, materials, working) {
     batchFittings(parts, jointPaint, false);
   }
   const rig = working ? rigRecovery(group, parts => workshop(parts, jointPaint), batchJoint) : null;
-  payout(kit, rig);
-  const lamps = sternFrame(kit, rig);
+  payout(parts('cable-route'), rig);
+  const lamps = sternFrame(parts('stern-fixed'), rig);
   if (rig) {
     for (const part of [rig.boom.parts, rig.wheel.parts]) {
       for (const mesh of part.children) {

@@ -4,6 +4,7 @@ import {dressMort} from './pen_life.js';
 import {createVehicleModel} from './vehicle_models.js';
 import {Cable} from './cable.js';
 import {createFracture} from './tether/fracture.js';
+import {createTetherOutlet} from './tether/outlet.js';
 import {applyVehicleSticker} from './vehicle_stickers.js';
 const P=(p)=>new THREE.Vector3(-p[1],-p[2],p[0]);
 const Q=q=>new THREE.Quaternion(-q[2],-q[3],q[1],q[0]);
@@ -30,7 +31,16 @@ export class Fleet {
         p={root,cable,modelId:v.model_id,samples:[],dead:false,lights:[]};this.peers.set(id,p);
         const def=this.world?.vehicle_catalogue?.find(d=>d.id===v.model_id)||{id:v.model_id,model:'models/rov.glb'};
         // Peers start at LOD1 (training X1 uses THREE.LOD; generic observation ROV loads LOD1 URL).
-        createVehicleModel(def,{lod:1}).then(model=>{if(p.dead){model.dispose();return;}p.model=model;p.root.add(model.root);});
+        p.pinTether = createTetherOutlet();
+        createVehicleModel(def, {lod: 1}).then(function attachPeer(model) {
+          if (p.dead) {
+            model.dispose();
+            return;
+          }
+          p.model = model;
+          p.root.add(model.root);
+          p.cableDirty = true;
+        });
         for(const anchor of def.lamp_body||[[.36,-.12,.02],[.36,.12,.02]]){
           const light=new THREE.SpotLight(0xfff2dc,0,22,.5,.55,1.3);light.position.copy(P(anchor));light.target.position.copy(light.position).add(new THREE.Vector3(0,-.25,6));root.add(light,light.target);p.lights.push(light);
         }
@@ -66,9 +76,10 @@ export class Fleet {
       // tube geometry on every display frame while hull interpolation continues.
       if (p.cableDirty) {
         const nodes = (p.state.tether?.nodes || []).map(P);
+        const outlet = p.pinTether(p.model, nodes, p.state.tether);
         p.cable.update(nodes);
         if (p.state.tether?.broken) p.fracture ??= createFracture(this.scene, p.cable);
-        p.fracture?.update(nodes, p.state.tether);
+        p.fracture?.update(nodes, p.state.tether, outlet);
         p.cableDirty = false;
       }
     }

@@ -86,6 +86,7 @@ export function coldOpenUrl(followUp, {replay = false} = {}) {
     if (ws) next.searchParams.set('ws', ws);
     const lang = url.searchParams.get('lang');
     if (lang) next.searchParams.set('lang', lang);
+    if (url.searchParams.get('assets') === 'generic') next.searchParams.set('assets', 'generic');
   }
   url.searchParams.set(NEXT, next.search);
   return url;

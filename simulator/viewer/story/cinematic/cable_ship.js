@@ -9,7 +9,7 @@
 //   ship.setLights(v)    0 = deck floodlights off, 1 = full working lights
 //   ship.setSpeed(v)     metres per second through the water; drives the bow wave and wake
 import * as THREE from 'three';
-import {batchFittings, foredeck, outfitHouse, outfitStern} from './ship_equipment.js';
+import {batchFittings, foredeck, outfitHouse, outfitStern, section} from './ship_equipment.js';
 import {HULL, buildHull, deckHeight, halfBreadth} from './cable_ship_hull.js';
 
 const COLOURS = Object.freeze({
@@ -254,9 +254,10 @@ function cableTank(group, z, materials) {
 }
 
 // After working deck: two cable tanks, the cable engine and trough, a knuckle crane, aft rails and the A-frame.
-function afterDeck(group, materials, working) {
-  cableTank(group, -4.2, materials);
-  cableTank(group, -14.8, materials);
+function afterDeck(deck, materials, working) {
+  cableTank(section(deck, 'tank-forward'), -4.2, materials);
+  cableTank(section(deck, 'tank-aft'), -14.8, materials);
+  const group = section(deck, 'knuckle-crane');
   // A parked knuckle crane between the tanks. Keep its load block clear of the workshop.
   const pedestal = cylinder(.83, 3.4, 4.85, MAIN + 1.7, -9.5, materials.frame, 16);
   group.add(pedestal);
@@ -283,9 +284,9 @@ function afterDeck(group, materials, working) {
       const y = deckHeight(z);
       points.push([side * (halfBreadth(z, y, 1) - 0.15), y + 1.08, z]);
     }
-    railRun(group, points, materials.rail);
+    railRun(section(deck, side > 0 ? 'rail-port' : 'rail-starboard'), points, materials.rail);
   }
-  return outfitStern(group, materials, working);
+  return outfitStern(deck, materials, working);
 }
 
 // Working floodlights; their glow fades with setLights.
@@ -299,7 +300,7 @@ function floodlights(group, materials, extra) {
   });
 }
 
-export function buildCableShip({lights = 0, working = false} = {}) {
+export function buildCableShip({lights = 0, working = false, separateParts = false} = {}) {
   const group = new THREE.Group();
   group.name = 'cable-ship';
   const lamp = new THREE.MeshStandardMaterial({color: 0x2a2a26, emissive: COLOURS.lamp, emissiveIntensity: 0});
@@ -312,6 +313,7 @@ export function buildCableShip({lights = 0, working = false} = {}) {
     dark: standard(COLOURS.dark, {roughness: 0.7}),
     cable: standard(COLOURS.cable, {roughness: 0.55}),
     red: standard(0xb13a24, {roughness: .54, metalness: .16}),
+    enamel: standard(0xe2c789, {roughness: .43, metalness: .08}),
     orange: standard(0xff4a14, {roughness: .38}),
     rubber: standard(0x32383c, {roughness: .62, metalness: .13}),
     hull: standard(0x2c4964, {roughness: 0.55, metalness: 0.12}),
@@ -320,14 +322,20 @@ export function buildCableShip({lights = 0, working = false} = {}) {
     lifeboat: standard(0xf06a1c, {roughness: 0.45}),
     lamp,
   };
+  if (separateParts) {
+    group.userData.separateParts = true;
+    materials.frame.userData.separateParts = true;
+    for (const [key, finish] of Object.entries(materials)) finish.name = key;
+  }
   const hull = buildHull(materials);
+  if (separateParts) hull.group.name = 'hull';
   group.add(hull.group);
-  const bridgeY = accommodation(group, materials);
-  const navigation = mast(group, bridgeY, materials);
-  bowGear(group, materials);
+  const bridgeY = accommodation(section(group, 'bridge'), materials);
+  const navigation = mast(section(group, 'navigation'), bridgeY, materials);
+  bowGear(section(group, 'bow-sheaves'), materials);
   const {lamps: frameLamps, rig} = afterDeck(group, materials, working);
   batchFittings(group, materials);
-  const bulbs = floodlights(group, materials, frameLamps);
+  const bulbs = floodlights(section(group, 'work-lights'), materials, frameLamps);
   group.traverse(function shadows(object) {
     if (!object.isMesh || hull.wake.includes(object)) return;
     object.castShadow = true;

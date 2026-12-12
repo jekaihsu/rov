@@ -78,3 +78,36 @@ test('inspection feet and recovery basket contact the frame at every authored le
     }
   }
 });
+
+test('exported sockets retain their surface normals, contact reach and optical baseline', async function bake() {
+  const {LASER_BASELINE_M} = await import('../viewer/career/laser_scaler.js');
+  const vehicle = {model: new THREE.Group(), cameraAnchor: new THREE.Vector3(0, .03, .39)};
+  for (const id of ['laser_scaler', 'cp_probe', 'ut_gauge', 'imaging_sonar']) {
+    applyVehicleTools(vehicle, [id]);
+    const mesh = vehicle.toolKit.getObjectByName(id);
+    const {position, normal, color} = mesh.geometry.attributes;
+    assert.equal(normal.normalized, true);
+    assert.equal(color.normalized, true);
+    assert.equal(position.count, normal.count);
+    assert.equal(position.count, color.count);
+    for (const index of mesh.geometry.index.array) assert.ok(index < position.count);
+    const apertures = [[], []];
+    const axis = new THREE.Vector3();
+    mesh.geometry.computeBoundingBox();
+    const reach = mesh.geometry.boundingBox.max.z;
+    for (let i = 0; i < position.count; i++) {
+      assert.ok(Math.abs(axis.fromBufferAttribute(normal, i).length() - 1) < .01, id + ' unit normals');
+      if (position.getZ(i) === reach && id === 'laser_scaler') {
+        const x = position.getX(i);
+        apertures[x < 0 ? 0 : 1].push(x);
+      }
+    }
+    if (id === 'laser_scaler') {
+      const centres = apertures.map(xs => (Math.min(...xs) + Math.max(...xs)) / 2);
+      assert.ok(Math.abs(centres[1] - centres[0] - LASER_BASELINE_M) < .00001);
+    }
+    if (id === 'cp_probe') assert.ok(Math.abs(reach - .1665) < .00001);
+    if (id === 'ut_gauge') assert.ok(Math.abs(reach - .169) < .00001);
+  }
+  applyVehicleTools(vehicle, []);
+});

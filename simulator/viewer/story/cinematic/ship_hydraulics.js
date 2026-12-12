@@ -1,6 +1,8 @@
 // Film rig in ship metres. The twin cylinders meter oil under an overhauling load. Dimensions,
 // flow, masses and speed are staging assumptions. No vehicle or trainer control uses this clock.
 import * as THREE from 'three';
+import {hydraulicLine} from './ship_hoses.js';
+import {installRecoveryDetails} from './recovery_details.js';
 import {deckHeight, HULL} from './cable_ship_hull.js';
 
 const D = HULL.freeboard;
@@ -235,26 +237,10 @@ function ram(root, side, kitFor, batchJoint) {
   root.add(cylinder);
   const kit = kitFor(cylinder);
   const barrel = 5.45;
-  kit.post('red', 0, barrel / 2, 0, .154, barrel, 20);
-  for (const y of [.31, .48, barrel - .26, barrel]) kit.post('dark', 0, y, 0, .177, .095, 20);
-  kit.post('steel', 0, barrel - .12, 0, .161, .12, 20);
-  kit.post('steel', 0, barrel + .06, 0, .109, .085, 20);
-  kit.post('dark', 0, barrel + .11, 0, .092, .035, 20);
-  for (const s of [-1, 1]) {
-    kit.line('dark', [[.2 * s, -.15, .05], [.29 * s, .58, .09], [.192 * s, .92, .09],
-      [.192 * s, barrel - .52, .09], [.1 * s, barrel - .43, .08]], .028, 18);
-  }
-  // Plumb the pressure and return ports into fixed steel tubes strapped to the barrel.
-  for (const y of [1, 2.92, 4.67]) {
-    kit.post('steel', 0, y, 0, .162, .045, 20);
-    for (const x of [-.17, .17]) kit.block('red', x, y, .09, .112, .065, .094);
-  }
-  for (const x of [-.192, .192]) {
-    for (const y of [.91, barrel - .53]) {
-      kit.post('steel', x, y, .09, .047, .12, 6);
-    }
-  }
+  installRecoveryDetails(kit, side, 'ram');
   batchJoint(cylinder);
+  const parked = new THREE.Quaternion().setFromUnitVectors(up, lug.clone().add(hinge).sub(origin).normalize());
+  const hoses = [-1, 1].map(sign => hydraulicLine(kit, sign, parked));
   const chrome = new THREE.MeshStandardMaterial({color: 0xc6d3d9, metalness: .52, roughness: .23});
   const piston = new THREE.Mesh(new THREE.CylinderGeometry(rodRadius, rodRadius, 1, 20), chrome);
   piston.name = 'piston';
@@ -266,6 +252,7 @@ function ram(root, side, kitFor, batchJoint) {
     piston.scale.y = length - barrel;
     piston.position.y = (barrel + length) / 2;
     cylinder.quaternion.setFromUnitVectors(up, vector.normalize());
+    for (const bend of hoses) bend(cylinder.quaternion);
   };
 }
 
