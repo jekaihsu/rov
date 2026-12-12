@@ -59,6 +59,7 @@ blender -b --factory-startup --python-exit-code 1 -P cad/build_shear_animation.p
 ```
 
 輸出在 `simulator/output/blender/shear_animation.blend`，0 至 192 幀，24 fps。
+同目錄的 `shear_animation.csv` 列出 158 個零件識別碼、材質、用途、父件與局部樞軸，座標採用外被半徑單位，獨立於船舶公尺清單。
 重開驗證會比對每幀的工具、滑塊、鏡位、視角和 16 個網格全部頂點。燈光和材質使用兩個引擎各自的著色方式。
 遊戲中的懸浮顆粒和合成音效只隨播放器和影片輸出。
 

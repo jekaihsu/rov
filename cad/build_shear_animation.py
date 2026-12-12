@@ -6,6 +6,7 @@ Optional arguments after -- are --input DIR, --output PATH and --check (verify a
 The film uses jacket radii, with +X along the cable. No physical dimensions are inferred.
 """
 import argparse
+import csv
 import json
 import math
 import sys
@@ -302,6 +303,12 @@ def build(folder, data):
                 key.interpolation = 'LINEAR'
     scene.frame_set(0)
     tag_parts(scene.objects, 'cut')
+    # The general catalogue assumes metre-scale hulls. This insert is normalized to jacket radii.
+    for obj in scene.objects:
+        if 'part_id' in obj:
+            obj['normalized_pivot'] = tuple(obj.get('normalized_pivot', obj['pivot_m']))
+            obj['unit'] = 'fictional cable radius'
+            del obj['pivot_m']
     for area_view in bpy.context.screen.areas:
         if area_view.type == 'VIEW_3D':
             view = area_view.spaces.active
@@ -322,6 +329,13 @@ def verify(folder, data, exhaustive):
         raise ValueError('Missing or duplicate part identifiers')
     if any(obj.library for obj in scene.objects):
         raise ValueError('Linked external object')
+    for obj in parts.values():
+        if 'pivot_m' in obj or obj.get('unit') != 'fictional cable radius':
+            raise ValueError(f'Missing normalized units on {obj.name}')
+        if not all(math.isfinite(v) for v in obj['normalized_pivot']):
+            raise ValueError(f'Invalid pivot on {obj.name}')
+        if obj['connected_to'] != (obj.parent['part_id'] if obj.parent else ''):
+            raise ValueError(f'Invalid parent on {obj.name}')
     indices = {scene.frame_end * i // 4 for i in range(5)}
     edges = [sample['edge'] for sample in frames]
     indices.update([edges.index(min(edges)), edges.index(max(edges))])
@@ -355,6 +369,17 @@ def verify(folder, data, exhaustive):
     print('Verified', len(checks), 'frames and', len(parts), 'part IDs')
 
 
+def write_catalog(path):
+    """Keep the unitless insert separate from the metric fleet inventory."""
+    fields = ('part_id', 'assembly', 'function', 'material', 'connected_to', 'unit')
+    with path.open('w', newline='', encoding='utf-8-sig') as handle:
+        writer = csv.writer(handle)
+        writer.writerow(['object', *fields, 'pivot_x', 'pivot_y', 'pivot_z'])
+        for obj in sorted(bpy.context.scene.objects, key=lambda item: item.name):
+            if 'part_id' in obj:
+                writer.writerow([obj.name, *(obj[f] for f in fields), *obj['normalized_pivot']])
+
+
 def main():
     if not bpy.app.background:
         raise RuntimeError('Run in a background session to protect unsaved work.')
@@ -373,6 +398,7 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_as_mainfile(filepath=str(args.output.resolve()), compress=True)
+        write_catalog(args.output.with_suffix('.csv'))
 
 
 if __name__ == '__main__':
