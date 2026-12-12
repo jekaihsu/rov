@@ -6,9 +6,9 @@ import {
   applyReputation, clientLabel, contractStatus, contractView, gradeFor, gradeIndex,
   hasLicence, itemView, licenceProgress,
 } from './rules.js';
-import { loggedBreak, normalizeIncident, tetherIncident } from './incidents.js';
+import { normalizeIncident, tetherIncident } from './incidents.js';
 import { localizedEndorsement } from './localize_data.js';
-import { logDive } from './save.js';
+import { logDive, loggedDive } from './save.js';
 import { payout, reputationGain } from './scoring.js';
 import { localize } from '../i18n/index.js';
 
@@ -55,34 +55,35 @@ function updateRecord(save, contract, pay) {
 /**
  * dive: {snapshot (deliverables.js), submitted, id, startedAt, vehicle, block, real_s, assisted_s, duration_s,
  * examValid}. Returns {save, summary}; summary has pay, reputation, hours, licence progress, exam result and the
- * contracts and items this dive opened.
+ * contracts and items this dive opened. A duplicate returns the original line without issuing a new summary.
  */
 export function settleDive(save, data, contract, dive, { sceneKeys = null, now = Date.now() } = {}) {
+  const active = save.activeDive;
+  const sameDive = active?.id === dive.id && active?.contract === contract.id;
+  const prior = loggedDive(save, dive.id);
+  if (prior) {
+    // Never re-evaluate an exam with the hours the original attempt just earned.
+    if (sameDive) save.activeDive = null;
+    return { save, duplicate: true, line: prior, summary: null };
+  }
   const shown = contractView(contract);
   const contractsBefore = openContracts(save, data, sceneKeys);
   const itemsBefore = openItems(save, data);
   const licenceBefore = save.licence;
   const repeat = (save.contracts[contract.id]?.completed || 0) > 0;
-  const prior = loggedBreak(save, dive.id, contract.id);
-  const active = save.activeDive;
-  const sameDive = active?.id === dive.id && active?.contract === contract.id;
-  const incident = prior?.incident || normalizeIncident(dive.snapshot.incident) ||
+  const incident = normalizeIncident(dive.snapshot.incident) ||
     (sameDive && normalizeIncident(active.incident)) || tetherIncident({ broken: dive.snapshot.tetherBroken });
   const snapshot = incident ? { ...dive.snapshot, tetherBroken: true } : dive.snapshot;
   const pay = payout(contract, snapshot, { repeat, submitted: !!dive.submitted });
   // A URL can launch any training scenario. Check the same prerequisites as the board, before this
   // dive can add real hours, a completion or reputation. A paid job remains distinct from a licence.
   const exam = examResult(save, data, contract, pay, dive);
-  if (!prior) {
-    updateRecord(save, contract, pay);
-    save.money += pay.net;
-  }
+  updateRecord(save, contract, pay);
+  save.money += pay.net;
   const client = contract.client;
-  const change = prior
-    ? { delta: prior.incident.reputationDelta ?? 0, total: save.reputation[client] || 0 }
-    : applyReputation(save, client, reputationGain(contract, pay));
+  const change = applyReputation(save, client, reputationGain(contract, pay));
   const reputation = { client, label: clientLabel(data, client), ...change };
-  const line = prior || logDive(save, {
+  const line = logDive(save, {
     id: dive.id,
     date: dive.startedAt || new Date(now).toISOString(),
     contract: contract.id,

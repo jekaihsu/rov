@@ -18,20 +18,21 @@ import {
 import { MEDALS, medalLabel } from '../play/results_model.js';
 import { vehicleName } from '../fleet_names.js';
 import { moneyText } from './board.js';
+import { caseNotesFor } from './case_notes.js';
 import { markings, nextOption, preferredMarking, vehicleFit } from './fitting.js';
 import {
   clientLabel, contractStatus, contractView, gradeFor, hasLicence, itemLabel, jobLabel,
 } from './rules.js';
 import { COPY } from './copy.js';
 import { incidentText, previousIncident } from './incidents.js';
-import { DELIVERABLE_KIND_LABELS } from './scoring.js';
+import { basePay, DELIVERABLE_KIND_LABELS } from './scoring.js';
 
 import { localize } from '../i18n/index.js';
 
 const STRINGS = localize('career.contract_screen', {
   kicker: '{client} · {job}',
   client: '業主',
-  pay: '報酬',
+  pay: '基本報酬',
   depth: '海床',
   current: '洋流',
   moneyUnit: '元',
@@ -56,7 +57,7 @@ const STRINGS = localize('career.contract_screen', {
   dive: '潛水旗',
   medalsTitle: '獎章目標',
   medalItem: '{medal} {min} 分',
-  repeat: '已完成過：再接可領 {rate}% 報酬。',
+  repeat: '這張單已做過，顯示的基本報酬已按首接的 {rate}% 計算。實領依評分與扣款結算。',
   examTitle: 'YX 執照考核',
   examChip: '執照考核 · 強制真實模式',
   examText: '考核全程強制使用「真實」擬真設定（無飛行輔助、無第三人稱、有影像延遲），結束後自動恢復你原本的設定。'
@@ -86,6 +87,51 @@ function paragraph(text) {
   return element('p', 'bp-sheet-text', text);
 }
 
+// The stationery opens beside the normal order. Reuse the details dialog's focus and gamepad handling.
+function caseFile() {
+  const sheet = createDetailSheet('');
+  sheet.element.id = 'contractCaseFile';
+  const button = linkButton('contractCaseNotes', '');
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.setAttribute('aria-controls', sheet.element.id);
+  let notes = null;
+  function page([label, ...lines]) {
+    return sheet.section(label, ...lines.map(paragraph));
+  }
+  button.addEventListener('click', function readNotes() {
+    if (!notes) return;
+    sheet.clear();
+    sheet.setTitle(notes.title);
+    sheet.element.setAttribute('aria-label', notes.title);
+    notes.pages.forEach(page);
+    if (notes.sealed) {
+      const compare = linkButton('contractCaseCompare', notes.action);
+      compare.addEventListener('click', function openEnvelope() {
+        compare.remove();
+        const [original] = notes.sealed.map(page);
+        original.focus();
+      });
+      sheet.body.append(compare);
+    }
+    sheet.open();
+  });
+  return {
+    update(next, before) {
+      sheet.close();
+      sheet.clear();
+      sheet.setTitle('');
+      sheet.element.removeAttribute('aria-label');
+      notes = next;
+      if (!notes) {
+        button.remove();
+        return;
+      }
+      button.textContent = notes.title;
+      before.before(button);
+    },
+  };
+}
+
 /** ctx.career: career/menu.js context. ctx.launchContract(contract, model) starts the dive. */
 export function buildContractScreen(ctx) {
   const career = ctx.career;
@@ -104,6 +150,7 @@ export function buildContractScreen(ctx) {
   const { button: accept, label: acceptText } = primaryButton('contractAccept', STRINGS.accept);
   accept.dataset.autofocus = '';
   const sheet = createDetailSheet(STRINGS.brief);
+  const file = caseFile();
   const back = linkButton('contractBack', STRINGS.back);
   back.addEventListener('click', function goBack() {
     ctx.back();
@@ -217,13 +264,13 @@ export function buildContractScreen(ctx) {
     if (!list.length && contract.radio?.start) list.push(element('li', '', contract.radio.start));
     return list;
   }
-  function renderStats(facts) {
+  function renderStats(facts, repeat) {
     const stats = [];
     if (facts) {
       stats.push([STRINGS.depth, fixed(facts.deep), 'm']);
       stats.push([STRINGS.current, fixed(contract.currentKn ?? facts.current, 1), 'kn']);
     }
-    stats.push([STRINGS.pay, moneyText(contract.pay), STRINGS.moneyUnit]);
+    stats.push([STRINGS.pay, moneyText(basePay(contract, repeat)), STRINGS.moneyUnit]);
     hero.setStats(stats);
   }
   function renderSheet(status, needs, facts) {
@@ -280,9 +327,10 @@ export function buildContractScreen(ctx) {
     if (ctx.choice.model !== model) ctx.selectModel(model);
     renderFittings();
     const needs = requirements(status);
-    renderStats(facts);
+    renderStats(facts, status.repeat);
     renderChips(needs);
     renderSheet(status, needs, facts);
+    file.update(caseNotesFor(contract.id, save, status.available), back);
     renderVehicles();
     accept.disabled = !status.available || !fit.ready;
     let label = contract.exam ? STRINGS.acceptExam : STRINGS.accept;
@@ -314,6 +362,7 @@ export function buildContractScreen(ctx) {
       model = ctx.choice.model;
     },
     leave() {
+      file.update(null);
       ctx.stage.setTools(model, []);
       ctx.stage.setSticker(ctx.choice.sticker);
     },

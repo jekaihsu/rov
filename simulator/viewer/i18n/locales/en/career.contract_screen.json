@@ -1,7 +1,7 @@
 {
   "kicker": "{client} · {job}",
   "client": "Client",
-  "pay": "Pay",
+  "pay": "Base pay",
   "depth": "Seabed",
   "current": "Current",
   "moneyUnit": "credits",
@@ -26,7 +26,7 @@
   "dive": "Dive flag",
   "medalsTitle": "Medal targets",
   "medalItem": "{medal} {min} pts",
-  "repeat": "Already completed: repeats pay {rate}%.",
+  "repeat": "The amount shown already includes the repeat rate of {rate}%. Score and deductions affect net pay.",
   "examTitle": "YX licence exam",
   "examChip": "Licence exam · real mode required",
   "examText": "The exam forces the Real fidelity preset (no flight assist, no third person, with video delay) and restores your settings afterwards. Only real-mode hours count toward the licence; enabling assist during the exam voids this attempt.",

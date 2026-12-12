@@ -135,3 +135,43 @@ test('back in the menu the career launch parameters are removed', () => {
   const plain = cleanLaunchUrl('http://h/?contract=x&fidelity=assisted');
   assert.equal(plain.search, '?fidelity=assisted');
 });
+
+test('optional short shifts rotate on recovery, preserve the main route and never bypass a licence', async () => {
+  const data = await careerData();
+  const keys = await sceneKeys();
+  const save = defaultSave();
+  const pick = () => recommendedContract(data, save, keys)?.id;
+  assert.equal(pick(), 'p1_pool_checkout');
+  save.contracts.p1_pool_checkout = {completed: 1};
+  assert.equal(pick(), 'p2_open_water');
+  save.contracts.p2_open_water = {completed: 1};
+  assert.equal(pick(), 'p2_open_water', 'a paid practice pass did not grant the licence');
+  save.licence = 'trainee';
+  assert.equal(pick(), 'c1_pier_level1');
+  save.contracts.c1_pier_level1 = {completed: 1};
+  save.contracts.c1_hull_fouling = {completed: 1};
+  assert.equal(pick(), 'shift_pool_trim');
+  function complete(contract) {
+    save.contracts[contract] = {completed: 1};
+    save.logbook.push({contract, outcome: 'complete'});
+  }
+  complete('shift_pool_trim');
+  assert.equal(pick(), 'shift_pile_plate');
+  complete('shift_pile_plate');
+  assert.equal(pick(), 'shift_chain');
+  complete('shift_chain');
+  assert.equal(pick(), 'shift_pool_trim');
+  save.logbook.push({contract: 'shift_pool_trim', outcome: 'aborted'});
+  assert.equal(pick(), 'shift_pool_trim');
+  complete('shift_pool_trim');
+  assert.equal(pick(), 'shift_pile_plate');
+  keys.delete('harbor_shallows');
+  assert.equal(pick(), 'shift_chain');
+  save.owned.push('laser_scaler');
+  assert.equal(pick(), 'c1_pier_level2');
+  save.contracts.c1_pier_level2 = {completed: 1};
+  save.hours.assisted_s = 2000;
+  assert.notEqual(pick(), 'c1_signoff_exam');
+  save.hours.real_s = 1800;
+  assert.equal(pick(), 'c1_signoff_exam');
+});

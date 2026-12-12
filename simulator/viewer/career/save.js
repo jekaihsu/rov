@@ -438,8 +438,17 @@ export function importCareer(source, now = Date.now()) {
   return normalizeSave(archive.save, now);
 }
 
-/** Adds one dive to the logbook and the hour totals. */
+/** A launch has one ID across checkpoint, settlement and reload. Legacy lines have no reliable identity. */
+export function loggedDive(save, id) {
+  const key = text(id, 96);
+  if (!key) return null;
+  return save.logbook.findLast(line => line.id === key) || null;
+}
+
+/** Adds one dive to the logbook and the hour totals, once per retained launch ID. */
 export function logDive(save, entry) {
+  const prior = loggedDive(save, entry?.id);
+  if (prior) return prior;
   const line = normalizeLogEntry(entry);
   save.logbook.push(line);
   if (save.logbook.length > LOGBOOK_LIMIT) save.logbook.splice(0, save.logbook.length - LOGBOOK_LIMIT);
