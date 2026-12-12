@@ -23,11 +23,13 @@ import { createHoleReport } from './hole_report.js';
 import { installFoulingRating } from './fouling_rating.js';
 import { installLaserScaler } from './laser_scaler.js';
 import { installPhotoCompareOverlay } from './photo_compare.js';
+import { checkpoint } from './incidents.js';
 import { createPilotClock } from './pilot_clock.js';
 import { createCareerRadio } from './radio.js';
 import { CHAPTER1_MISSIONS } from '../story/chapter1_model.js';
 import { contractById, contractStatus, contractView, itemLabel } from './rules.js';
-import { loadCareer, storeCareer } from './save.js';
+import { loadDiveSave } from './dive_save.js';
+import { storeCareer } from './save.js';
 import { partialAccepted, payout, DELIVERABLE_KIND_LABELS } from './scoring.js';
 import { settleDive } from './settle.js';
 
@@ -47,7 +49,7 @@ const STRINGS = localize('career.dive', {
   photoSaved: '照片已存檔，交件後由客戶審閱。',
   outcome: { complete: '委託完成', partial: '部分交件', aborted: '中止作業' },
   aborted: '未達部分交件門檻，這次沒有報酬；時數已記入日誌。',
-  broken: '纜線斷裂，載具回收失敗。',
+  broken: '臍帶纜斷裂，已登記待檢。維修費尚未估價。',
   partial: '已交出部分成果，按比例支付。',
   examPassed: '考核通過：{label}',
   examFailed: '考核未通過：{reason}',
@@ -142,7 +144,7 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
 
   loadCareerData().then(function ready(loaded) {
     data = loaded;
-    save = loadCareer();
+    save = loadDiveSave();
     const raw = contractById(data, contractId);
     contract = raw ? contractView(raw, save) : null;
     if (contract) start();
@@ -248,6 +250,7 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     dive = {
       id: uniqueId(),
       contract: contract.id,
+      client: contract.client,
       title: contract.title,
       site: contract.scenario,
       startedAt: new Date().toISOString(),
@@ -267,7 +270,9 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     const world = getWorld();
     if (world?.scenario?.key !== (contract.launchScenario || contract.scenario)) return false;
     if (contract.runtime !== 'chapter') return true;
-    return state.campaign?.chapter === contract.campaignChapter && state.campaign?.status === 'active';
+    // A campaign may report the break and its terminal status together, immediately before decorate().
+    return state.campaign?.chapter === contract.campaignChapter &&
+      (state.campaign?.status === 'active' || (dive && state.tether?.broken));
   }
   function countTime(state) {
     const { dt, pilot } = clock.advance(state);
@@ -280,11 +285,11 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     }
     return dt;
   }
-  function persist(force = false) {
+  function persist(snapshot, force = false) {
     const now = performance.now();
     if (!force && now - lastPersist < PERSIST_MS) return;
     lastPersist = now;
-    save.activeDive = { ...dive, deliverables: tracker.snapshot().items };
+    save.activeDive = checkpoint(dive, snapshot);
     storeCareer(save, { mirror: false });
   }
   function announceProgress(snapshot) {
@@ -315,7 +320,8 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
   function update(state) {
     lastState = state;
     if (!contract || settled || !state || !inScene(state)) return;
-    if (!dive) openDive(state);
+    // Retry is asynchronous. A final broken frame from the old simulation cannot start a second dive.
+    if (!dive && !state.tether?.broken) openDive(state);
     if (!dive || (state.model_id && state.model_id !== dive.vehicle)) return;
     const vehicle = getVehicle?.();
     if (vehicle && vehicle !== fittedVehicle && vehicle.definition.id === dive.vehicle) {
@@ -327,8 +333,8 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     syncTools(state, before);
     tracker.observe(state, dt);
     const snapshot = tracker.snapshot();
+    persist(snapshot, snapshot.tetherBroken && !before.tetherBroken);
     cueRadio.observe(state, snapshot);
-    persist();
     if (contract.runtime === 'chapter') return;
     announceProgress(snapshot);
     syncTools(state, snapshot);
@@ -363,7 +369,7 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     if (settled || !dive) return null;
     settled = true;
     const snapshot = tracker.snapshot();
-    if (chapterOutcome) Object.assign(snapshot, chapterSnapshot(chapterOutcome));
+    if (chapterOutcome) Object.assign(snapshot, chapterSnapshot(chapterOutcome, snapshot.tetherBroken));
     const catalogue = getWorld()?.catalogue || [];
     const sceneKeys = catalogue.length ? new Set(catalogue.map(function key(entry) {
       return entry.key;
@@ -382,19 +388,19 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     if (!chapterOutcome) presentResult(outcome, snapshot);
     return outcome;
   }
-  function chapterSnapshot(outcome) {
+  function chapterSnapshot(outcome, broken) {
     const lost = Math.max(0, 100 - (Number(outcome.score) || 0));
     return {
-      items: [{ id: 'chapter', kind: 'state', label: outcome.title, required: true, done: true, reading: '' }],
-      done: 1, total: 1, requiredDone: 1, requiredTotal: 1, complete: !!outcome.success,
+      items: [{ id: 'chapter', kind: 'state', label: outcome.title, required: true, done: !broken, reading: '' }],
+      done: broken ? 0 : 1, total: 1, requiredDone: broken ? 0 : 1, requiredTotal: 1,
+      complete: !broken && !!outcome.success,
       penalties: lost ? [{ kind: 'contact', label: STRINGS.rows.deliverables, points: lost }] : [],
-      tetherBroken: false,
     };
   }
   function reasonFor(summary) {
     const pay = summary.pay;
     const parts = [];
-    if (pay.outcome === 'aborted') parts.push(tracker.snapshot().tetherBroken ? STRINGS.broken : STRINGS.aborted);
+    if (pay.outcome === 'aborted') parts.push(summary.line.incident ? STRINGS.broken : STRINGS.aborted);
     if (pay.outcome === 'partial') parts.push(STRINGS.partial);
     const comments = contract.settleComments || {};
     if (pay.outcome === 'complete' && comments[pay.medal]) parts.push(comments[pay.medal]);
@@ -431,7 +437,7 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
       contacts: snapshot.penalties.filter(function contact(entry) {
         return entry.kind === 'contact';
       }).length,
-      rewards: chapterOutcome?.rewards || [],
+      rewards: summary.line.incident ? [] : chapterOutcome?.rewards || [],
       next: null,
       chapter: contract.chapter || (contract.runtime === 'chapter' ? contract.campaignChapter : null),
       career: summary,
@@ -443,7 +449,7 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
       examPassed: !!summary.exam?.passed,
       examValid: !!examValid,
       tetherDiscipline: lastState?.tether_ops?.discipline_score,
-      tetherBroken: !!snapshot.tetherBroken,
+      tetherBroken: !!summary.line.incident,
       contracts: save.contracts,
     };
   }
@@ -584,7 +590,7 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     } else {
       send({ type: 'reset' });
     }
-    save = loadCareer();
+    save = loadDiveSave();
     start();
   }
   const api = {

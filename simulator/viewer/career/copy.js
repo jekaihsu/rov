@@ -5,6 +5,17 @@
 import { localize } from '../i18n/index.js';
 
 const STRINGS = localize('career.copy', {
+  tetherIncident: {
+    tag: "前次斷纜紀錄",
+    unknown: "臍帶纜斷裂",
+    gland: "機尾纜端斷裂",
+    chafe: "臍帶纜磨斷",
+    cable: "臍帶纜纜身斷裂",
+    distance: "距纜盤 {m} m",
+    load: "斷裂時張力 {n} N",
+    reputation: "聲譽變動 {delta}",
+    pending: "待檢，尚未估價或扣款。"
+  },
   cableHandover: {
     readBack: "前班交接單上有停工覆誦。近段有照片，遠段仍未查。",
     noReadBack: "前班交了近段照片，停工覆誦欄空白。遠段沒有查驗紀錄。",

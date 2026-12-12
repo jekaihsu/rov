@@ -22,6 +22,8 @@ import { markings, nextOption, preferredMarking, vehicleFit } from './fitting.js
 import {
   clientLabel, contractStatus, contractView, gradeFor, hasLicence, itemLabel, jobLabel,
 } from './rules.js';
+import { COPY } from './copy.js';
+import { incidentText, previousIncident } from './incidents.js';
 import { DELIVERABLE_KIND_LABELS } from './scoring.js';
 
 import { localize } from '../i18n/index.js';
@@ -233,6 +235,8 @@ export function buildContractScreen(ctx) {
     if (contract.provisional) notes.push(STRINGS.provisional);
     const client = `${clientLabel(data, contract.client)}｜${contract.clientName}`;
     sheet.section(STRINGS.client, paragraph(client));
+    const report = incidentText(previousIncident(career.save, contract.id));
+    if (report) sheet.section(COPY.tetherIncident.tag, paragraph(report));
     sheet.section(STRINGS.brief, paragraph(contract.brief), paragraph(notes.filter(Boolean).join(' ')));
     if (facts) {
       sheet.section(STRINGS.site, paragraph(STRINGS.siteLine.replace('{depth}', fixed(facts.deep))

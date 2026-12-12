@@ -628,5 +628,16 @@
     "lastPose": "修前近照 · 深度 {depth} m · 航向 {heading}° · 俯仰 {pitch}°",
     "resume": "上次喊停前，你朝 {heading}° 拍了近段。从西侧重新看。",
     "reacquire": "接续段已经放回去了。先认西侧支承，慢慢来。"
+  },
+  "tetherIncident": {
+    "tag": "前次断缆记录",
+    "unknown": "脐带缆断裂",
+    "gland": "机尾缆端断裂",
+    "chafe": "脐带缆磨断",
+    "cable": "脐带缆缆身断裂",
+    "distance": "距缆盘 {m} m",
+    "load": "断裂时张力 {n} N",
+    "reputation": "声誉变化 {delta}",
+    "pending": "待检，尚未估价或扣款。"
   }
 }

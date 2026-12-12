@@ -628,5 +628,16 @@
     "lastPose": "修理前の記録 · 深度 {depth} m · 針路 {heading}° · ピッチ {pitch}°",
     "resume": "前回、停止直前の針路は {heading}°。西側から見直そう。",
     "reacquire": "接続部を海底に戻した。まず西側の支持部を探そう。"
+  },
+  "tetherIncident": {
+    "tag": "前回のテザー破断記録",
+    "unknown": "テザー破断",
+    "gland": "機体側端末の破断",
+    "chafe": "テザーの摩耗破断",
+    "cable": "テザー本体の破断",
+    "distance": "ドラムから {m} m",
+    "load": "破断時の張力 {n} N",
+    "reputation": "評判の変動 {delta}",
+    "pending": "点検待ち。見積り、請求ともになし。"
   }
 }

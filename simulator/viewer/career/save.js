@@ -6,6 +6,7 @@
 // without changing those records, so nothing the earlier versions saved is lost.
 
 import { localize } from '../i18n/index.js';
+import { normalizeIncident } from './incidents.js';
 import { CORRUPT_SUFFIX } from '../saves/store.js';
 
 export const CAREER_KEY = 'rov.career.v1';
@@ -102,6 +103,7 @@ function normalizeDeliverable(entry) {
 
 /** One logbook line as stored; unknown fields are dropped and numbers clamped. */
 export function normalizeLogEntry(entry) {
+  const incident = normalizeIncident(entry?.incident);
   const outcome = OUTCOMES.includes(entry?.outcome) ? entry.outcome : 'aborted';
   const medal = MEDAL_IDS.includes(entry?.medal) ? entry.medal : 'none';
   const deliverables = Array.isArray(entry?.deliverables) ? entry.deliverables.slice(0, 40) : [];
@@ -118,6 +120,7 @@ export function normalizeLogEntry(entry) {
     real_s: Math.max(0, finite(entry?.real_s)),
     assisted_s: Math.max(0, finite(entry?.assisted_s)),
     outcome,
+    ...(incident ? { incident } : {}),
     medal,
     score: Math.max(0, Math.min(100, Math.round(finite(entry?.score)))),
     pay: amount(entry?.pay),
@@ -167,9 +170,12 @@ function normalizeVehicles(value, owned) {
 
 function normalizeActive(value) {
   if (!isObject(value) || !text(value.contract, 64)) return null;
+  const incident = normalizeIncident(value.incident);
   return {
     id: text(value.id, 96),
     contract: text(value.contract, 64),
+    ...(/^[a-z][a-z_]{0,31}$/.test(value.client || '') ? { client: value.client } : {}),
+    ...(incident ? { incident } : {}),
     title: text(value.title, 120),
     site: text(value.site, 64),
     startedAt: text(value.startedAt, 40),

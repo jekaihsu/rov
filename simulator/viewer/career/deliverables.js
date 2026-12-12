@@ -8,6 +8,7 @@
 // done.
 // Optional Chapter-1 fields (truth_cm, growth, rating, compare, gate) are stored on the item for overlays and scoring.
 
+import { tetherIncident } from './incidents.js';
 import { checkFrame } from './photo_frame.js';
 import { comparePose } from './photo_compare.js';
 
@@ -214,7 +215,7 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
   const measureResults = new Map();
   let primed = false;
   let warned = false;
-  let broken = false;
+  let incident = null;
 
   function required(item) {
     return item.def.required !== false;
@@ -420,7 +421,7 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     if (primed && warn && !warned) penalties.push({ kind: 'overload', label: STRINGS.overload, points:
       PENALTY_POINTS.overload });
     warned = warn;
-    if (state.tether?.broken) broken = true;
+    if (!incident && state.tether?.broken) incident = tetherIncident(state.tether);
     for (const [name, turns] of Object.entries(state.tether?.wraps || {})) {
       if (Math.abs(Number(turns)) < WRAP_TURNS || wrapped.has(name)) continue;
       wrapped.add(name);
@@ -582,7 +583,8 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
       requiredTotal: mandatory.length,
       complete: mandatory.every(delivered),
       penalties: penalties.slice(),
-      tetherBroken: broken,
+      tetherBroken: !!incident,
+      ...(incident ? { incident: { ...incident } } : {}),
     };
   }
   return { observe, photo, confirm, report, rate, setMeasureResult, snapshot };

@@ -628,5 +628,16 @@
     "lastPose": "Before repair · Depth {depth} m · Heading {heading}° · Pitch {pitch}°",
     "resume": "Your last near-lane shot faced {heading}°. Check the west support again.",
     "reacquire": "The joint is back on the seabed. Find the west support first."
+  },
+  "tetherIncident": {
+    "tag": "Previous tether break",
+    "unknown": "Tether break",
+    "gland": "Break at vehicle termination",
+    "chafe": "Tether chafe failure",
+    "cable": "Break along the tether",
+    "distance": "{m} m from drum",
+    "load": "Tension at break {n} N",
+    "reputation": "Reputation change {delta}",
+    "pending": "Inspection pending. No estimate or charge."
   }
 }
