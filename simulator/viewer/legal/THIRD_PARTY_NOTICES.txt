@@ -57,7 +57,7 @@ Items outside the allow-list are retained here for legal review; the generator d
   Source: https://pypi.org/project/pyinstaller/
   Notes: Used to freeze the backend under the bootloader exception.
 
-- jsonschema >=4.18,<5
+- jsonschema 4.25.1
   License: MIT
   Source: https://pypi.org/project/jsonschema/
 
@@ -77,6 +77,10 @@ Items outside the allow-list are retained here for legal review; the generator d
   License: MIT
   Source: https://pypi.org/project/attrs/
 
+- typing-extensions 4.16.0  [OUTSIDE ALLOW-LIST]
+  License: PSF-2.0
+  Source: https://pypi.org/project/typing-extensions/
+
 - Python 3.11 (desktop build)  [OUTSIDE ALLOW-LIST]
   License: PSF License (Python Software Foundation)
   Source: https://www.python.org/
@@ -87,7 +91,7 @@ Items outside the allow-list are retained here for legal review; the generator d
 - three.js 0.160.0
   License: MIT
   Source: https://github.com/mrdoob/three.js
-  Notes: Vendored under simulator/viewer/vendor/three (Water.js, Sky.js and core).
+  Notes: Vendored under simulator/viewer/vendor/three. Water.js and Sky.js are not imported and are not shipped.
 
 === fonts ===
 
@@ -184,7 +188,7 @@ Items outside the allow-list are retained here for legal review; the generator d
   Source: https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md#c-the-license-for-the-bundled-assets
   Notes: Provenance in simulator/viewer/models/CREDITS.md
 
-- waternormals.jpg asset
+- waternormals.webp asset
   License: MIT
   Source: https://github.com/mrdoob/three.js/tree/r160/examples/textures
   Notes: Provenance in simulator/viewer/models/CREDITS.md
@@ -216,6 +220,7 @@ Items outside the allow-list are retained here for legal review; the generator d
 - steam_api64.dll bundled with steamworks.js: Valve Steamworks SDK licence
 - pyinstaller 6.22.3: GPL-2.0-or-later with Bootloader exception
   Notes: Used to freeze the backend under the bootloader exception.
+- typing-extensions 4.16.0: PSF-2.0
 - Python 3.11 (desktop build): PSF License (Python Software Foundation)
   Notes: Frozen backend embeds the CPython runtime.
 - DejaVu Sans (build-time rasterisation only) n/a: Bitstream Vera License

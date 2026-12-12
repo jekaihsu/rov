@@ -4,3 +4,6 @@ numba==0.57.1
 llvmlite==0.40.1
 websockets==15.0.1
 pyinstaller==6.22.3
+jsonschema==4.25.1
+# Required by referencing on the Python 3.11 desktop build. Its license ships with the frozen backend.
+typing-extensions==4.16.0

@@ -23,6 +23,15 @@ try {
   assert.equal(fs.readFileSync(bakePath).equals(beforeBake), true);
   assert.equal(typeof forge.hooks.packageAfterCopy, 'function');
   assert.ok(forge.packagerConfig.name);
+  const { ignore } = forge.packagerConfig;
+  for (const file of ['/backend_start.cjs', '/diagnostics.cjs', '/recovery_text.cjs', '/steam',
+    '/steam/achievements.json', '/steam/build_edition.json', '/steam/cloud_paths.cjs', '/steam/edition.cjs']) {
+    assert.equal(ignore(file), false, `Missing runtime file ${file}`);
+  }
+  for (const file of ['/steam/input', '/steam/input/rov_gamepad.vdf', '/steam/generate_vdf.cjs',
+    '/steam/unreviewed.json', '/steam/app_build.vdf.example']) {
+    assert.equal(ignore(file), true, `Unexpected packaged file ${file}`);
+  }
   assert.ok(INCLUDE.includes('preferences.json'));
   assert.ok(EXCLUDE.includes('numba-cache/**'));
 
