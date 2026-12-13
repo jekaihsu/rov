@@ -6,7 +6,7 @@
 
 ## 先玩一趟
 
-[下載可啟動的完整原始碼 ZIP](https://github.com/jekaihsu/rov/archive/e05d6f0c0bba44f63ebfa3f438944cb9b1f744ca.zip) · 固定測試版本，需要 Python 3.11 以上。已收到 Windows 免安裝包的玩家可直接用手上的 ZIP。
+[下載可啟動的完整原始碼 ZIP](https://github.com/jekaihsu/rov/archive/3a5804747af1b58d0a473038f145f6f2e7ba4273.zip) · 固定測試版本，需要 Python 3.11 以上。已收到 Windows 免安裝包的玩家可直接用手上的 ZIP。
 
 | 手上有什麼 | 怎麼開始 |
 | --- | --- |
