@@ -14,7 +14,7 @@
 | 調整操作 | [設定](before/settings.jpg) | [設定](after/settings.jpg) | 目前預設、每列說明與右側控制項對齊 |
 | 駕駛 | [機載儀表](before/hud.jpg) | [機載儀表](after/hud.jpg) | 溫度、功率與鏈路狀態都可見 |
 
-另見[接案簡報](after/contract.jpg)、[暫停](after/pause.jpg)及[水下音量設定](after/audio.jpg)。
+另見[接案簡報](after/contract.jpg)、[暫停](after/pause.jpg)、[水下音量設定](after/audio.jpg)及[實際通關結算](after/results.jpg)。
 
 ### 不同載具的構圖
 
@@ -26,6 +26,7 @@
 
 - 前六組是相同存檔狀態與同一機型的遊戲選單，改前使用 `bf246f59`。用本機伺服器開啟 `/?quality=medium&fidelity=real&lang=zh-Hant`，視窗 1600 × 900，偏好減少動態效果。先看標題，再依序選擇首頁、劇情、有薪實練、訓練的事故演練與設定。主選單和標題刻意換了取景，兩邊都使用遊戲的 3D 舞台。
 - 最後一組用 `tutorial_pool` 的 `shift_pool_trim` 工單，機載、真實模式、中畫質、種子 42，載具馬達保持上鎖。對照時固定同一張實際渲染的水下畫面，在開發工具切換 `hud/console_instruments.css`，以隔離樣式差異。此組拍於模擬約 20 秒，兩邊的動態資料仍持續更新。
+- 結算截圖出自 `browser_results_smoke` 的序章鍵盤通關。這張使用效能畫質。測試也驗證進入第一章，回到選單後獎牌與分數仍存在。
 - 量測工單上緣減去系統列下緣。1280 × 720 由重疊約 47 px 改為留白 14 px，1600 × 900 由重疊 24 px 改為留白 14 px。
 - `browser_desktop_menu` 用安全模式檢查四語在四種寬高的焦點、可點範圍和音訊逐列移動。3D 舞台、跳轉至實際潛航、手把與暫停另外使用一般模式測試。一般版和內部版使用模擬手把，實體手把與目標筆電仍須實測。
 
