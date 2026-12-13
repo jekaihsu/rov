@@ -234,6 +234,9 @@ tether {nodes [[n,e,d]...], length, max_length, tension_rov, tension_spool, tens
 
 Tether notes (since the reel / physical-stiffness model; see `docs/reference/tether-validation.md`):
 
+* `target_length` sets the intended stop for a powered move. If the line overpowers the
+  motor during retrieval, the drum can pay out even while the shorter target remains active.
+  Use the sign of `speed` for actual motion. A held brake has its own holding force.
 * `nodes` no longer has a fixed count: payout adds nodes at the spool end and long tethers merge
   spool-side segments. Clients must not assume 41 nodes.
 * `tension_rov` and `tension_max` are the highest values of any solver substep in the tick.
@@ -296,7 +299,10 @@ power {type: tether|battery, available_w W|null, demand_w W, thruster_w W, light
   tether vehicle lowers `available_w` (supply sag) instead. Once the supply model has run,
   `available_w` is the power the vehicle can actually draw at its current paid-out tether: the
   smaller of the rated budget and what the topside current limit delivers after conductor drop.
-  Within the 350 m rated tether and without an injection it equals the rated budget.
+  With an intact tether within 350 m and without an injection it equals the rated budget.
+  A physical break opens the conductors on that simulation tick. Available power, bus voltage
+  and delivered current go to zero independently of the instructor trip latch. Propellers
+  coast down. Clearing a trip does not repair the tether. Battery power is independent of tether continuity.
 * `type:"battery"`: SOC integrates total supply current over pack capacity, calibrated to the legacy idle drain.
   A depleted pack cuts off. Restart requires SOC above 2% and sufficient voltage. `voltage_v` is a linear 4S estimate.
 * `lights_on:false` means the lamps are unpowered even though `rc.right_switch` is on.
@@ -319,7 +325,11 @@ or thrust derate (the published propeller map stays on its nominal sheet), only 
 the loaded bus above cutoff. All limits scale every thruster command by the same non-negative
 factor, so thrust direction is preserved. When even the accessories bring voltage to the cutoff
 threshold, the supply disconnects and checks the prospective accessory-loaded voltage against a
-higher threshold before restarting.
+higher threshold before restarting. A tether supply also disconnects when the accessories alone
+exceed the available input power. Loss of vehicle power stops arm actuation, cancels the current
+recording without finalising a clip and rejects SDK camera capture commands using the existing
+error response. The ambient temperature used for motor cooling, pressure drift and the SDK
+temperature readings shares one depth profile (see `docs/reference/ph1-power.md`).
 
 SDK compatibility: `QYRovNavigationManage.get_rov_data` `rov.power` keeps exactly
 `{type:"battery", battery_cap_1, battery_cap_2}` for battery vehicles. Tether vehicles report
@@ -551,11 +561,18 @@ altitude_blind bool     true when the nearest echo is inside the 0.3 m blind zon
 range m|null            forward echo sounder, same cone model; range_blind as above
 dvl {status: locked|coasting|lost, reason: null|too_high|too_low|slope|vegetation|silt|aeration|mud|
      pool|range|fault|window|net|tilt, altitude m|null, ground_speed_kn kn|null (null while lost)}
-pos_est [n,e,d]         dead-reckoned position (DVL velocity x estimated heading; frozen while lost;
+pos_est [n,e,d]         dead-reckoned position (DVL velocity rotated at ping time, horizontal fix frozen while lost,
                         reset to the GPS fix at the surface)
 realigned_t s|null      time of the last "yaw re-aligned" jump of the heading estimator
 faults [kind]           active instructor sensor faults
 ```
+
+Fixed-rate instruments retain fractional sampling time between ticks. Adaptive DVL ranging sets
+a minimum interval after each ping from its latest altitude. Each valid body velocity is rotated
+with the attitude estimate at that sample. Dead reckoning holds the resulting earth-frame
+velocity between pings. DVL altitude is axial, inferred from opposing slant returns on a locally
+planar bottom with at least three valid beams. Pressure depth accounts for the actual water
+density and the configured sensor conversion density. See `docs/reference/ph1-sensors.md`.
 
 Existing fields keep their meaning: `pos`, `q`, `euler`, `vel`, `speed_kn`, `current_here` and
 `current_kn` remain physics truth (they drive rendering and replay). The viewer's real fidelity preset

@@ -34,11 +34,20 @@ THERMAL_PARAMETERS = {
     "air_c": {"value": 30.0, "source": "工程假設：甲板氣溫"},
 }
 RUNNING_THRESHOLD = 0.05      # fraction of full thrust that counts as running a motor
+RUNNING_POWER = RUNNING_THRESHOLD ** 1.5
+
+# Keep the shallow training profile through its 20 m pressure calibration point.
+# Offshore proxy below it: WOA23 annual t_an, 21.5°N 119.5°E, rounded to 0.01 °C.
+# See docs/reference/ph1-power.md for the station choice and limits of the interpolation.
+_DEPTH_M = np.array([20, 100, 150, 200, 250, 300, 350, 400, 500, 1000, 1700], float)
+_WATER_C = np.array([23, 22.12, 18.66, 16.01, 13.92, 12.29, 10.96, 9.91, 8.39, 4.37, 2.59])
 
 
 def water_temperature(depth: float) -> float:
-    """The simulator's existing environment model (surface 26 °C, 0.15 °C/m)."""
-    return 26.0 - 0.15 * depth
+    """Shared ambient profile for pressure drift, telemetry and cooling, bounded at both ends."""
+    if depth <= 20.0:
+        return 26.0 - 0.15 * max(0.0, depth)
+    return float(np.interp(depth, _DEPTH_M, _WATER_C))
 
 
 class ThermalModel:
@@ -56,15 +65,20 @@ class ThermalModel:
     def step(self, sim, dt: float) -> None:
         self.in_water = not getattr(sim, "on_deck", False)
         ambient = water_temperature(sim.depth) if self.in_water else self.p["air_c"]
-        load = np.abs(sim.vehicle.s.thrust) / sim.vehicle.p.thruster_max
+        power = getattr(sim, "power", None)
+        load = getattr(power, "motor_load", None)
+        if load is None:
+            # Standalone thermal experiments can supply only a bollard force.
+            load = (np.abs(sim.vehicle.s.thrust) / sim.vehicle.p.thruster_max) ** 1.5
         if self.in_water:
             rise, tau = self.p["motor_rise_water_c"], self.p["motor_tau_water_s"]
         else:
             rise, tau = self.p["motor_rise_air_c"], self.p["motor_tau_air_s"]
-        target = ambient + rise * load ** 1.5
+        # A dead bus delivers no electrical heat even while the propeller coasts.
+        # Conversely, ventilation and hull losses reduce force without switching the driver off.
+        target = ambient + rise * load
         self.motor_c += (target - self.motor_c) * (-math.expm1(-dt / tau))
         mean_load = float(np.mean(load)) if len(load) else 0.0
-        power = getattr(sim, "power", None)
         powered = power is None or power.lights_on
         hotel_load = sum(power.aux_w.values()) / power.values["hotel_w"] if power else 1.0
         mos_target = ambient + self.p["mos_offset_c"] * powered + self.p["mos_rise_c"] * mean_load
@@ -76,7 +90,7 @@ class ThermalModel:
             self.tripped = True
         elif excess <= self.p["trip_reset_c"]:
             self.tripped = False
-        running = bool(np.any(load > RUNNING_THRESHOLD))
+        running = bool(np.any(load > RUNNING_POWER))
         if self.in_water:
             self.dry_run_s = 0.0
         elif running:
