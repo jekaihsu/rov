@@ -16,6 +16,7 @@ import { BINDINGS, actionKey, keyRow, hintText, layoutLabel, pilotAxisKeys } fro
 import { actionControlLabels, formatActionHint } from '../input/hints.js';
 import { deviceFamily } from '../input/glyphs.js';
 import { currentKeyRows, keyboardLayout } from '../input/keyboard_layout.js';
+import { stationLockStatus, STRINGS as stationLabels } from '../input/station_lock.js';
 import { assistPill, dvlReason } from './assist_pill.js';
 import { updateSystemStatus, batteryApplies } from './system_status.js';
 import { pilotReadings } from './sensor_view.js';
@@ -127,6 +128,13 @@ function showFidelity() {
 function showAssist(s) {
   const fidelity = getFidelity();
   const pill = assistPill(s, {level: fidelity.get('assistLevel'), profile: fidelity.get('flightProfile')});
+  if (fidelity.get('assistLevel') === 0) {
+    const station = stationLockStatus(s, fidelity.get('stationLock'));
+    if (station) {
+      Object.assign(pill, station);
+      pill.help = dvlReason(s)?.help || stationLabels.stationLockHelp;
+    }
+  }
   const chip = $('flightAssist');
   const status = $('flightAssistStatus');
   if (chip.textContent !== pill.text) chip.textContent = pill.text;

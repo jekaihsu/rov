@@ -59,6 +59,7 @@ class Room:
         sim.input_latched = True
         for rc in (sim.rc_physical, sim.rc_sdk):
             rc.centre_sticks()
+            rc.station_lock = False
             rc.rc_lock = 1
             rc.photo = rc.record = 0
         sim.controller.reset_assist()

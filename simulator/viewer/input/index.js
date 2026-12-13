@@ -55,6 +55,7 @@ export function installInput({ blocked, camera, tick, preferred, gain, setMode, 
   const rc = { rc_lock: 1, keep_depth: 0, left_switch: 0, right_switch: 0 };
   function mirrorFidelity() {
     rc.assist = fidelity.get("assistLevel");
+    rc.station_lock = fidelity.get("stationLock");
     rc.profile = fidelity.get("flightProfile");
   }
   mirrorFidelity();
