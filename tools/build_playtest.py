@@ -20,6 +20,7 @@ COMMON = (
 REQUIRED = (
     'simulator/qysim/server.py', 'simulator/qysim/model_o_thrust.csv', 'simulator/campaign/schema.json',
     'simulator/campaign/cold_open.json', 'simulator/viewer/index.html', 'simulator/viewer/boot.js',
+    'simulator/viewer/menu/previews/harbor_shallows.jpg',
     'simulator/viewer/mission-editor/index.html', 'simulator/viewer/models/CREDITS.md',
     'simulator/viewer/vendor/three/LICENSE', 'simulator/viewer/legal/THIRD_PARTY_NOTICES.txt',
 )
