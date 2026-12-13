@@ -52,9 +52,15 @@
   "forward": "前方推定距離",
   "controller": "USB コントローラー接続済み",
   "dvlLost": "注意：DVL ボトムロック喪失",
+  "speed": "速度",
+  "mode": "{mode} モード",
+  "hold": "深度保持 {depth}",
+  "holdOn": "オン",
+  "holdOff": "オフ",
+  "paused": "一時停止中",
   "fidelity": {
-    "real": "presetReal",
-    "assisted": "presetAssisted",
-    "custom": "presetCustom"
+    "real": "リアル",
+    "assisted": "アシスト",
+    "custom": "カスタム"
   }
 }

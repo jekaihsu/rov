@@ -98,7 +98,7 @@ export function dots(level) {
 }
 
 // chapter: catalogue entry; status: chapterStatus(); requiredTitle: title of the chapter it needs.
-export function chapterCard(chapter, { index, status, requiredTitle, onChoose }) {
+export function chapterCard(chapter, { index, title = chapter.title, status, requiredTitle, onChoose }) {
   const card = element('button', 'menu-site menu-play-card');
   card.type = 'button';
   card.dataset.chapter = chapter.id;
@@ -107,7 +107,7 @@ export function chapterCard(chapter, { index, status, requiredTitle, onChoose })
   const record = recordFor(`chapter:${chapter.id}`);
   card.dataset.medal = record?.medal || 'none';
   const body = element('span', 'menu-site-body');
-  body.append(element('strong', 'menu-card-title', chapter.title));
+  body.append(element('strong', 'menu-card-title', title));
   body.append(element('span', 'menu-card-line', chapterDescription(chapter)));
   const foot = element('span', 'menu-card-foot');
   if (status === 'locked') {

@@ -240,3 +240,7 @@ Source review: `docs/design/theme-film/music.md`. Public-domain credit is volunt
 ## Steam 商店美術
 
 膠囊和聯絡表以系統安裝的 Noto Sans Bold（SIL OFL 1.1）出圖。字型來源、版本指紋與遊戲畫面授權對照見[商店素材清冊](../../../docs/store/steam/assets/CREDITS.md)。
+
+The title artwork in `../brand/solution.svg`, menu icons in `../menu/console_marks.js` and
+procedural umbilical, light beams and suspended particles in `../menu/portrait.js`
+are original work for ROV Solution. The launch screens reuse the selected game vehicle.

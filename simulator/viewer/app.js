@@ -15,7 +15,7 @@ import {installVision} from './vision/overlay.js';
 import { installCameraLook } from './onboard/camera_look.js';
 import {installInput} from './input/index.js';
 import {assistFields} from './input/actions.js';
-import { updateFlightHUD } from './hud/flight_hud.js';
+import { updateControlChips, updateFlightHUD } from './hud/flight_hud.js';
 import { pilotReadings, showsTruth, formatKnots } from './hud/sensor_view.js';
 import {installTetherReel} from './tether_reel.js';
 import {thrusterLabel} from './hud/thruster_names.js';
@@ -974,8 +974,7 @@ function updateUI() {
   // HUD
   const lk = $('lockBadge');
   lk.classList.toggle('locked', !!s.locked);
-  const hm = $('hMode'); hm.textContent = `${s.ctrl_mode} 模式`; hm.className = 'chip ' + (s.ctrl_mode === 'A' ? '' : s.ctrl_mode === 'S' ? 'on' : 'warn');
-  const hh = $('hHold'); hh.textContent = s.keep_depth ? `定深 ${s.depth_hold != null ? s.depth_hold.toFixed(1) + ' m' : '開'}` : '定深 關'; hh.className = 'chip ' + (s.keep_depth ? 'on' : 'dim');
+  updateControlChips(s);
   setTxt('hOp', s.operation_mode==='UAV_CHN'?'ROV 雙桿':s.operation_mode);
   const led = s.rc?.right_switch || 0; $('hLed').hidden = !led; setTxt('hLed', `LED ${led}`);
   $('hRec').hidden = !s.recording;

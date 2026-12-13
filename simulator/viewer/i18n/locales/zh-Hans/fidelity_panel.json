@@ -1,0 +1,43 @@
+{
+  "title": "拟真设置",
+  "intro": "真实模式模拟实机操作。可逐项调整辅助功能，超出实机能力的设置会显示醒目标记。",
+  "presets": {
+    "real": "真实",
+    "assisted": "辅助",
+    "custom": "自定义"
+  },
+  "presetGroup": "拟真预设",
+  "exceeds": "超出实机",
+  "exceedsHint": "标记亮起时，当前设置超出实机能力。",
+  "fromUrl": "网址指定",
+  "fields": {
+    "keyboardLayout": "键盘布局",
+    "keyboardLayoutHelp": "遥控器布局按摇杆配置映射按键。游戏布局用 W/S 前后、A/D 平移、Space/C 升降、Q/E 转向、T 解锁。可在控制设置中重新绑定。",
+    "keyboardConsole": "遥控器布局",
+    "keyboardGame": "游戏布局（WASD）",
+    "padHaptics": "手柄振动",
+    "padHapticsHelp": "支持振动的手柄会在碰撞、缆线受力或缠绕、拍照、解锁与上锁时振动。",
+    "externalFov": "外部视角视野（FOV）",
+    "externalFovHelp": "调整跟随、环绕和俯视的视野角度。机载镜头不受影响。",
+    "motionComfort": "减轻动态效果",
+    "motionComfortHelp": "关闭跟随视角随速度拉远和扩大视野的效果，停用外部镜头晃动，并减少手柄振动和界面动画。",
+    "nearStart": "从作业点附近开始",
+    "nearStartHelp": "下次加载场景时，直接从第一个作业点前方几米处开始。关闭时从水面下潜。",
+    "depthHoldStart": "下潜时开启定深",
+    "depthHoldStartHelp": "每次下潜时自动开启定深，松杆后保持深度。可随时按定深键关闭。",
+    "cameraLook": "机载镜头特性",
+    "cameraLookHelp": "模拟镜头畸变、随增益提高的感光噪声和轻微压缩痕迹。参数为暂定值，低画质时停用。",
+    "siltVisibilityFloor": "扬沙能见度下限",
+    "siltVisibilityFloorHelp": "扬沙最浓时仍保留正常能见度的 25%。实机画面可能完全看不见。",
+    "waterBeautify": "水下画面美化",
+    "waterBeautifyHelp": "加入浅水光束、焦散和暗角。这些效果不会出现在实机画面中。",
+    "underwaterAudio": "水下音效",
+    "underwaterAudioHelp": "播放推进器、碰撞和水下环境声。实机没有水听器，水面操作员听不到这些声音。",
+    "diveMusic": "潜航配乐",
+    "diveMusicHelp": "下潜时播放背景音乐，事故时切换为紧张配乐。实机操作没有配乐，菜单和结算音乐只受音量控制。",
+    "autoPayout": "自动收放缆",
+    "autoPayoutHelp": "模拟恒张力缆盘，张力高时放缆、松弛时慢收。这是估算模型，实机由助手手动收放，默认关闭。",
+    "snagFocus": "突出缆线钩挂点",
+    "snagFocusHelp": "钩挂时突出显示挂点附近的缆线。实机操作只能依靠张力读数和缆线手通报，默认关闭。"
+  }
+}

@@ -60,6 +60,7 @@ function chapterCards(ctx, category, completed) {
     const entry = category === 'incident' ? { ...chapter, requires: null } : chapter;
     return chapterCard(entry, {
       index,
+      title: category === 'incident' ? editorLabels.sites[entry.id] : entry.title,
       status: chapterStatus(entry, completed),
       requiredTitle: chapterTitle(ctx.data.chapters, entry.requires),
       onChoose: ctx.chooseChapter,

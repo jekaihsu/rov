@@ -3,14 +3,15 @@
 // The module owns presets, per-item values, persistence, URL overrides and change notification.
 // It never touches physics or protocol; consumers read values and react to changes.
 import { fidelityStore } from './saves/registry.js';
+import { localize } from './i18n/core.js';
 
-const STRINGS = {
+const STRINGS = localize('fidelity', {
   title: '擬真設定',
   presetReal: '真實',
   presetAssisted: '輔助',
   presetCustom: '自訂',
   assistLevel: '飛行輔助',
-  assistLevelHelp: '真機推桿即推力；速度與定點輔助會主動煞停，伺服器支援時才生效。',
+  assistLevelHelp: '手動時，搖桿直接控制推力。伺服器支援且 DVL 對底有效時，速度與定點輔助會在鬆桿後主動煞停。定點輔助還會守住原位。',
   assistManual: '手動（推桿即推力）',
   assistVelocity: '速度輔助',
   assistHold: '定點輔助',
@@ -42,7 +43,7 @@ const STRINGS = {
   hudStyleLine: '線條儀表',
   hudStyleOsd: '影像疊字',
   unitMs: 'ms'
-};
+});
 export const PRESET_NAMES = ['real', 'assisted'];
 export const STORAGE_KEY = 'rov.fidelity.v1';
 const THIRD_PERSON_VIEWS = ['chase', 'orbit', 'top'];

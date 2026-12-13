@@ -27,6 +27,8 @@ function element(tag, className, text) {
 // onSelect(id, pane): optional, called whenever a tab is shown.
 export function createSettingsPanel({ tabs, idPrefix = 'settings', onSelect = null }) {
   const root = element('section', 'menu-settings');
+  const isConsole = idPrefix === 'menuSettings' || idPrefix === 'pauseSettings';
+  if (isConsole) root.classList.add('console-settings');
   const bar = element('div', 'menu-tabs');
   bar.setAttribute('role', 'tablist');
   const previousCap = element('span', 'menu-tab-cap');
@@ -55,17 +57,30 @@ export function createSettingsPanel({ tabs, idPrefix = 'settings', onSelect = nu
     const tab = tabs.find(function byId(entry) {
       return entry.id === id;
     }) || tabs[0];
+    const changed = tab.id !== current;
     current = tab.id;
     if (!panes.has(tab.id)) {
       const pane = element('div', 'menu-tab-pane');
       pane.dataset.pane = tab.id;
       pane.setAttribute('role', 'tabpanel');
+      if (isConsole) {
+        pane.id = `${idPrefix}-pane-${tab.id}`;
+        pane.setAttribute('aria-labelledby', buttons.get(tab.id).id);
+        buttons.get(tab.id).setAttribute('aria-controls', pane.id);
+      }
       tab.mount(pane);
       body.append(pane);
       panes.set(tab.id, pane);
     }
     for (const [key, pane] of panes) pane.hidden = key !== tab.id;
     for (const [key, button] of buttons) button.setAttribute('aria-selected', String(key === tab.id));
+    // The panels share one scrollport. A long list's offset must not hide the next tab's first controls.
+    if (isConsole && changed) {
+      body.scrollTop = 0;
+      if (bar.scrollWidth > bar.clientWidth) {
+        buttons.get(tab.id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }
     onSelect?.(tab.id, panes.get(tab.id));
   }
   function step(direction) {
@@ -99,10 +114,29 @@ export function mountFidelity(container) {
 }
 
 export function mountAudio(container) {
-  installAudioSettings(installAudio(), container);
+  const engine = installAudio();
+  installAudioSettings(engine, container);
   const section = container.lastElementChild;
   section.open = true;
   section.classList.add('menu-embedded', 'menu-audio');
+  // Radio presets and the engineering drawer also update the mixer. Read the same sliders on every change.
+  const percentages = new Intl.NumberFormat(document.documentElement.lang || undefined, { style: 'percent' });
+  const levels = Array.from(section.querySelectorAll('input[type=range]'), function volume(input) {
+    const readout = element('span', 'menu-audio-level');
+    readout.setAttribute('aria-hidden', 'true');
+    input.after(readout);
+    return { input, readout };
+  });
+  function refreshLevels() {
+    for (const { input, readout } of levels) {
+      const value = percentages.format(input.valueAsNumber);
+      if (readout.textContent === value) continue;
+      input.setAttribute('aria-valuetext', value);
+      readout.textContent = value;
+    }
+  }
+  engine.settingListeners.push(refreshLevels);
+  refreshLevels();
   return section;
 }
 
@@ -170,6 +204,8 @@ export function mountKeyHints(container, bindings, keys = {}) {
   table.append(head);
   for (const item of hintItems({ axes: true, contexts: ['flight', 'tool', 'dialogue'], bindings, ...keys })) {
     const row = element('tr');
+    // Let the D-pad scroll the whole bindings reference, with only one stop in the Tab sequence.
+    row.tabIndex = table.rows.length === 1 ? 0 : -1;
     const label = item.note ? `${item.label}（${item.note}）` : item.label;
     row.append(element('td', '', label), element('td', '', item.keys.join(' ')), element('td', '', item.pad));
     table.append(row);
@@ -182,8 +218,10 @@ export function mountKeyHints(container, bindings, keys = {}) {
 export function field(container, { id, label, help, control }) {
   const row = element('div', 'menu-field');
   const caption = element('label', 'menu-label', label);
-  caption.htmlFor = id;
   control.id = id;
+  const slider = control.querySelector('input[type=range]');
+  if (slider) slider.id = `${id}-input`;
+  caption.htmlFor = slider?.id || id;
   row.append(caption, control);
   if (help) row.append(element('p', 'menu-help', help));
   container.append(row);

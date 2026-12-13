@@ -22,7 +22,8 @@ const REPEAT_DELAY_MS = 380;
 const REPEAT_MS = 140;
 const STICK = 0.6;
 const ROTATE_DEADZONE = 0.15;
-const FOCUSABLE = 'button, a[href], input:not([type=hidden]), select, summary, [tabindex="0"]';
+const FOCUSABLE = 'button, a[href], input:not([type=hidden]), select, summary, [tabindex="0"], ' +
+  '.console-settings .menu-hints tr[tabindex]';
 let menuRows;
 let menuPad = {};
 function updateMenuRows(rows) {
@@ -85,6 +86,33 @@ export function nearestInDirection(from, candidates, direction) {
     }
   }
   return best;
+}
+
+// A settings row can end in a short switch or a long slider. Prefer the adjacent row before
+// comparing horizontal positions so a width change never makes the pad skip an entire setting.
+function verticalSetting(panel, current, candidates, direction) {
+  const rows = candidates.filter(({ item }) => panel.contains(item) && item.closest('.menu-tab-body'));
+  if (current.matches('[role="tab"]')) {
+    if (direction === 'up') return null;
+    return rows.find(({ item }) => item.matches('[aria-pressed=true]'))?.item || rows[0]?.item;
+  }
+  const origin = centre(current.getBoundingClientRect());
+  const sign = direction === 'down' ? 1 : -1;
+  let next = null;
+  let distance = Infinity;
+  let offset = Infinity;
+  for (const { item, box } of rows) {
+    const point = centre(box);
+    const dy = (point.y - origin.y) * sign;
+    const dx = Math.abs(point.x - origin.x);
+    if (dy <= 4) continue;
+    if (dy < distance - 4 || (Math.abs(dy - distance) <= 4 && dx < offset)) {
+      next = item;
+      distance = dy;
+      offset = dx;
+    }
+  }
+  return next || (direction === 'up' ? panel.querySelector('[role="tab"][aria-selected=true]') : null);
 }
 
 function capFor(action, family) {
@@ -167,7 +195,9 @@ export function createMenuNavigator({ database = {}, handlers, root = document.d
   function focus(element) {
     if (!element) return;
     element.focus({ preventScroll: true });
-    element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Keep the description under the focused control legible at larger interface scales.
+    const row = element.closest('.console-settings :is(.fidelity-item, .menu-field, .menu-toggle, .menu-audio label)');
+    (row || element).scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function focusFirst(container = scope()) {
     const list = controls(container);
@@ -213,6 +243,10 @@ export function createMenuNavigator({ database = {}, handlers, root = document.d
     }).map(function measured(element) {
       return { item: element, box: element.getBoundingClientRect() };
     });
+    const panel = current.closest('.console-settings');
+    if (panel && (direction === 'up' || direction === 'down')) {
+      return focus(verticalSetting(panel, current, candidates, direction));
+    }
     // Wide journal cards have centres farther apart than the tabs above. Enter on the suggested
     // order, and prefer the next card on the same row over an accidental jump back to the tab bar.
     if (current.matches('.field-story [role="tab"][aria-selected="true"]') && direction === 'down') {
