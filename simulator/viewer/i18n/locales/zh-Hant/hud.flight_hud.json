@@ -52,9 +52,15 @@
   "forward": "前方估距",
   "controller": "USB 控制器已連線",
   "dvlLost": "注意：DVL 失去底鎖",
+  "speed": "速度",
+  "mode": "{mode} 模式",
+  "hold": "定深 {depth}",
+  "holdOn": "開",
+  "holdOff": "關",
+  "paused": "已暫停",
   "fidelity": {
-    "real": "presetReal",
-    "assisted": "presetAssisted",
-    "custom": "presetCustom"
+    "real": "真實",
+    "assisted": "輔助",
+    "custom": "自訂"
   }
 }

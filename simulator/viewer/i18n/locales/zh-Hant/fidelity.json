@@ -4,7 +4,7 @@
   "presetAssisted": "輔助",
   "presetCustom": "自訂",
   "assistLevel": "飛行輔助",
-  "assistLevelHelp": "真機推桿即推力；速度與定點輔助會主動煞停，伺服器支援時才生效。",
+  "assistLevelHelp": "手動時，搖桿直接控制推力。伺服器支援且 DVL 對底有效時，速度與定點輔助會在鬆桿後主動煞停。定點輔助還會守住原位。",
   "assistManual": "手動（推桿即推力）",
   "assistVelocity": "速度輔助",
   "assistHold": "定點輔助",

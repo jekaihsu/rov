@@ -1,0 +1,116 @@
+/* Flight typography. Keep the camera clear; give the ink (including secondary units)
+   enough contrast against lit pool walls without adding a panel behind the instruments. */
+body[data-hud-style] :is(.hud, .flight, .onboarding-hint, .objective-card) {
+  --hud-ink: #f2f6f5;
+  --hud-ink-dim: #d3e6e9;
+  --hud-ink-faint: #b3cbd2;
+  --hud-accent: var(--ui-sea, #80e2ce);
+  --hud-shadow: 0 1px 2px #05151e, 0 0 4px #05151eee, 0 0 9px #05151e9c;
+  --osd-shadow: 0 1px 1px #020b10, 0 -1px 1px #05151ec9, 0 0 5px #05151e;
+  font-variant-numeric: tabular-nums;
+}
+body[data-hud-style] :is(.objective-card, .onboarding-hint, #flightPeek) {
+  --text-dim: #bfd3d9;
+  --accent: var(--ui-sea, #80e2ce);
+  background: linear-gradient(110deg, #05151ef0, #102a35dd);
+  box-shadow: 0 8px 24px #0002, inset 0 1px #dbffff21;
+  border-radius: 2px;
+  color: var(--hud-ink);
+}
+.onboarding-hint, .objective-card { border-left-width: 2px; }
+.onboarding-hint .ob-title { text-shadow: none; }
+.onboarding-hint .ob-body { font-size: 13px; line-height: 1.55; }
+.onboarding-hint .ob-kicker, .objective-title { font-size: 12px; font-weight: 600; letter-spacing: .12em; }
+.onboarding-hint .ob-dismiss { color: var(--text-dim); border-radius: 2px; }
+.onboarding-hint .ob-dismiss:is(:hover, :focus-visible), .objective-card button:hover { background: #80e2ce14; }
+
+/* Keep the disclosure control visible with the card collapsed. */
+.objective-card { scrollbar-width: thin; scrollbar-color: #658891 transparent; line-height: 1.45; }
+.objective-card .objective-head { align-items: center; gap: 10px; padding: 9px 16px; }
+.objective-head::after {
+  content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.objective-head[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+.objective-count { margin-left: auto; font-size: 12px; }
+.objective-body { padding: 0 16px 10px; }
+.objective-card .objective-link, .objective-subhead, .career-steps li small, .objective-offer-text small {
+  font-size: 12px;
+}
+.career-radio { border-color: #80e2ce54; font-size: 13px; line-height: 1.5; }
+.career-radio strong { font-size: 11px; }
+.objective-card .objective-link { color: var(--accent); }
+.objective-steps li[data-complete=false]::before {
+  content: ""; top: .4em; left: 2px; width: 7px; height: 7px;
+  border-radius: 50%; border: 1px solid currentColor;
+}
+.objective-steps li:nth-child(1 of [data-complete=false]) { color: var(--hud-ink); font-weight: 600; }
+.objective-steps li:nth-child(1 of [data-complete=false])::before {
+  background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px #80e2ce26;
+}
+
+@media (min-width: 1051px) {
+  body[data-hud-style] { --flight-scale: var(--rov-ui-scale, 1); }
+  /* The status stack grows when recording, DVL, alarms or the unlock hint wrap.
+     Hang the work order from its measured edge, not a fixed number of rows. */
+  body .hud.tl { max-width: 29%; gap: 6px; anchor-name: --flight-status; }
+  body .hud.tl .chips { gap: 4px 12px; }
+  body .hud.tl .chip { letter-spacing: 0; }
+  body .lock.locked span { margin-top: 2px; }
+  .hud.tl > #flightSystem { gap: 4px; }
+  .hud.tl #flightSystem span {
+    border-radius: 2px; padding: 2px 5px; background: #05151ea8; font-size: 12px; text-shadow: none;
+  }
+  .hud.tl #flightSystem span:not([data-tone=warn], [data-tone=danger]) { border-color: #dbffff21; }
+  .objective-card {
+    right: 4%; top: calc(4% + 154px); width: min(336px, 26vw, 30vw / var(--flight-scale));
+    max-height: min(45vh, 51vh / var(--flight-scale));
+  }
+  body[data-hud-style=osd] .objective-card { right: calc(4% + 56px); top: calc(5% + 160px); max-height: 38vh; }
+  @supports (top: anchor(--flight-status bottom)) {
+    body[data-hud-style] .objective-card { top: calc(anchor(--flight-status bottom, 24%) + 14px); }
+  }
+  @supports (max-height: anchor-size(--flight-status height)) {
+    .osd-br { anchor-name: --osd-measurements; }
+    /* Between the 5% + 96px status origin and the 7% lower readings, with a 14px gap each side. */
+    body[data-hud-style=osd] .objective-card {
+      max-height: min(44vh, (88vh - 124px) / var(--flight-scale)
+        - anchor-size(--flight-status height, 50px) - anchor-size(--osd-measurements height, 174px));
+    }
+  }
+
+  body[data-hud-style=osd] #flightOsd { font-size: clamp(16px, 1.25vw, 19px); }
+  body[data-hud-style=osd] .osd-heading { letter-spacing: .08em; }
+  body[data-hud-style=osd]:not(.replaying) .onboarding-hint { bottom: calc(7% + 96px); }
+  /* Respect the user's type scale while keeping the centre cross clear. */
+  .onboarding-hint { left: calc(4% + 172px); width: min(320px, 42vw / var(--flight-scale) - 172px); }
+  body[data-hud-style=line] #flightLadder { height: min(40vh / var(--flight-scale), 420px); }
+  body[data-hud-style=line] #flightMap {
+    width: min(20vh / var(--flight-scale), 150px); height: auto; aspect-ratio: 1;
+    background: radial-gradient(closest-side, #05151eaa, #05151e55);
+  }
+  body[data-hud-style=line] :is(#tape, #flightLadder) { filter: drop-shadow(0 1px 1px #05151e); }
+  body[data-hud-style=line] #flightMission { font-size: 15px; font-weight: 600; color: var(--hud-ink); }
+  body[data-hud-style=line] #flightDepth .depth-text { gap: 5px; }
+  body[data-hud-style=line] #flightDepth small:first-child, body[data-hud-style=line] .readout i {
+    font-size: 13px; font-weight: 500; letter-spacing: .1em;
+  }
+  /* Only the outside slots change with the vehicle and load. Keep speed, cable
+     length and light steady even as line tension crosses the reporting threshold. */
+  body[data-hud-style=line] .readout {
+    display: grid; grid-template-columns: repeat(5, minmax(80px, auto)); gap: clamp(18px, 2vw, 36px);
+  }
+  body[data-hud-style=line] .readout span:has(#flightBattery) { grid-area: 1 / 1; }
+  body[data-hud-style=line] .readout span:has(#rSpd) { grid-area: 1 / 2; }
+  body[data-hud-style=line] .readout span:has(#flightCable) { grid-area: 1 / 3; }
+  body[data-hud-style=line] .readout span:has(#flightLight) { grid-area: 1 / 4; }
+  body[data-hud-style=line] .readout span[data-load] { grid-area: 1 / 5; }
+  body[data-hud-style=line] .readout span { row-gap: 4px; }
+  body[data-hud-style=line] .readout span.warn { position: relative; }
+  body[data-hud-style=line] .readout span.warn::before { position: absolute; right: 100%; color: var(--warn); }
+  #flightTools { opacity: .78; gap: 6px; }
+  #flightTools button { border-radius: 3px; background: #05151e96; border-color: #e1f2f14a; }
+  #flightTools button:is(:hover, :focus-visible) {
+    background: #102a35; border-color: var(--hud-accent); color: var(--hud-accent);
+  }
+}
