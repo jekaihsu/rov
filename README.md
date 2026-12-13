@@ -6,6 +6,8 @@
 
 ## 先玩一趟
 
+[下載可啟動的完整原始碼 ZIP](https://github.com/jekaihsu/rov/archive/e05d6f0c0bba44f63ebfa3f438944cb9b1f744ca.zip) · 固定測試版本，需要 Python 3.11 以上。已收到 Windows 免安裝包的玩家可直接用手上的 ZIP。
+
 | 手上有什麼 | 怎麼開始 |
 | --- | --- |
 | **Windows x64 試玩包** `ROV-Solution-Windows-x64.zip` | 全部解壓縮，雙擊 **`PLAY.cmd`**。內含執行環境，可離線玩。 |
