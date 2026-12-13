@@ -1,40 +1,43 @@
-# 試玩說明（給同事）
+# ROV Solution 試玩指南
 
-這份說明幫你在本機跑起 **ROV Solution**、用 PlayStation 手把快速確認手感，以及用一鍵工具回報問題。回報檔只存在你的電腦，**不會自動上傳**，也不會收集個資。
+## Windows x64 免安裝版
 
-## 怎麼安裝／啟動
+1. 取得 **`ROV-Solution-Windows-x64.zip`**，選擇「全部解壓縮」到本機資料夾，例如 `C:\Games`。請勿直接在 ZIP 內執行。
+2. 雙擊資料夾內的 **`PLAY.cmd`**，保留啟動視窗。電腦會用預設瀏覽器開遊戲。
+3. 按 **Enter** 開始。第一次會直接進入離岸風場，依照無線電和畫面提示操作。看到跳過提示時可按 **Esc**。
 
-### 桌面可攜版（建議試玩用）
+可全程使用鍵盤。使用手把時，請接好手把並在遊戲分頁按一下按鈕。切換到其他分頁會暫停操控輸入。
+用完先關遊戲分頁，再到啟動視窗按 **Ctrl+C**。下次雙擊同一個檔案即可。
 
-若你收到 Windows 可攜包（`ROV Simulator.exe` 之類）：
+## 原始碼版
 
-1. 解壓到任意資料夾（路徑避免過長、不要放雲端同步目錄）。
-2. 雙擊執行檔；首次啟動會準備模擬後端，可能多等一會兒。
-3. 進主選單後可直接「開始潛航」→ 自由探索。
+使用 `ROV-Solution-Source.zip` 或 GitHub 的 **Code → Download ZIP**。兩者都要完整解壓縮。
+準備 Python 3.11 以上、venv 和網路，首次執行會在遊戲資料夾的 `.runtime/playtest` 安裝所需套件。
+之後相同環境可以離線重開。
 
-打包流程若要自己重做，見 `simulator/desktop/README.md` 的 Rebuild，以及 `docs/prompts/N5-windows-build.md`。
+| 系統 | 如何執行 |
+| --- | --- |
+| Windows | 雙擊 `PLAY.cmd`。 |
+| macOS | 雙擊 `PLAY.command`，或在解壓後的資料夾執行 `sh PLAY.command`。 |
+| Linux | 在解壓後的資料夾執行 `sh PLAY.command`。若缺少 venv，部分發行版會需要 `python3-venv`。 |
 
-### 從原始碼（開發／除錯）
+## 啟動問題
 
-```bash
-cd simulator
-pip install -r requirements.txt
-python -m qysim.server
-```
+| 現象 | 檢查項目 |
+| --- | --- |
+| 沒有自動開啟 | 啟動視窗出現網址後，開啟 [本機遊戲](http://127.0.0.1:18780/)。不要直接開 `index.html`。 |
+| 要求安裝 Python | 確認取得 Windows x64 免安裝包並完整解壓縮。`runtime` 和 `simulator` 必須與 `PLAY.cmd` 放在一起。 |
+| 提示已啟動或連接埠被占用 | 回到原來的啟動視窗，或先用 Ctrl+C 關閉它再重開。 |
+| 只有黑畫面 | 使用支援 WebGL 2 的電腦瀏覽器，確認已開啟圖形加速。 |
+| 找不到舊存檔 | 使用同一台電腦、同一瀏覽器設定檔和上方網址。無痕視窗、不同連接埠和獨立桌面版各有自己的資料。 |
 
-瀏覽器打開終端機印出的位址（通常是 `http://127.0.0.1:8080/`）。加 `?nointro` 可跳過下水動畫。
+若收到獨立桌面版 `ROV Simulator.exe`，請按[桌面版說明](../../simulator/desktop/README.md)執行。
+維護者可參考[試玩包建置與檢查](build.md)。
 
-## PlayStation 手把：五分鐘清單
+## 手把快速檢查
 
-真機手把請照這份打勾：
-
-→ [`docs/reference/playstation-controller.md`](../reference/playstation-controller.md) 的「五分鐘手動測試清單」
-
-重點提醒：
-
-- 測手把前先關掉 Steam 與 DS4Windows，避免被轉成虛擬 Xbox 手把。
-- USB 與藍牙各走一輪（清單第 10 步）。
-- 下水動畫用手把無法跳過，請等播完（約 12 秒），或開遊戲前關掉「下水動畫」。
+請參考[五分鐘手動測試清單](../reference/playstation-controller.md)。若按一下會動兩次，請先關閉額外的手把映射程式。
+有線、無線各測一次。下水動畫出現跳過提示時，長按畫面標示的返回鍵或按 Esc。
 
 ## 怎麼回報問題
 
@@ -63,11 +66,11 @@ python -m qysim.server
 | **桌面版** | 暫停選單 →「開啟回報資料夾」會直接打開。實際位置：Windows 是 `%APPDATA%\ROV Simulator\reports\<時間>\`（可貼到檔案總管網址列），macOS 是 `~/Library/Application Support/ROV Simulator/reports/<時間>/`。每筆一個資料夾，內含 `screenshot.png` 與 `report.json`。 |
 | **瀏覽器** | 自動下載到瀏覽器的「下載」資料夾，檔名 `rov-report-<時間>.zip`（內含同樣的 PNG＋JSON）。 |
 
-把整個資料夾或 ZIP 傳給開發者即可。`report.json` 只有遊戲狀態、設定、幀率、日誌與裝置型號（顯示卡、手把型號、瀏覽器版本），沒有姓名、帳號或檔案路徑；請也不要在描述裡寫密碼、帳號或個資。
+回報只儲存在本機，不會自動上傳。分享前請先檢查截圖與 `report.json` 中的裝置資訊、日誌和描述，避免包含個資。
 
 ## 建議試玩路徑（約 15–25 分鐘）
 
-1. 主選單 → 開始潛航 → 自由探索 → 選一台機（建議 YX Model R）→ 選海域。
+1. 首次遊玩先試開場任務。回主選單後，選「自由探索」，挑一台機器和一個海域。
 2. 完成潛前檢查／下水（若有開啟）。
 3. 解鎖後前後左右移動、定深、拍照各試一次。
 4. 刻意製造一次「覺得怪」的情況，按 F8 回報練習一筆。

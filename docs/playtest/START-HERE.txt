@@ -1,0 +1,24 @@
+ROV Solution   /   PC 試玩版
+
+Windows x64 免安裝版
+  1. 先「全部解壓縮」到短路徑，例如 C:\Games。請保留完整資料夾。
+  2. 雙擊 PLAY.cmd。執行環境已隨附，不需要安裝 Python 或登入。
+  3. 保留啟動視窗，在自動開啟的瀏覽器按 Enter 開始。可用鍵盤或手把。
+
+Source 精簡原始碼版
+  先準備 Python 3.11 以上和 venv，第一次啟動需要網路與可寫入的資料夾。
+  Windows 雙擊 PLAY.cmd。macOS 可雙擊 PLAY.command。
+  Linux 或沒有執行權限時，在解壓後的資料夾執行 sh PLAY.command。
+
+第一次進遊戲會直接接手海上任務。依照畫面提示操作，按 Esc 可跳過開場。
+按 F8 可儲存問題回報，傳給測試負責人前，請先檢查截圖和裝置資訊。
+回報不會自動上傳。按 F9 可設定手把。
+
+沒看到畫面？先確認啟動視窗仍在執行，再用支援 WebGL 2 的電腦瀏覽器開啟
+http://127.0.0.1:18780/ 。這個位址只能在你自己的電腦使用。
+存檔保存在同一個瀏覽器的本機資料，請避開無痕模式。
+離開時先關遊戲分頁，再回啟動視窗按 Ctrl+C。下次仍用同一啟動檔。
+
+Windows portable: Extract all, then double-click PLAY.cmd. Keep the window open.
+Source: Install Python 3.11+ with venv, then use PLAY.cmd or sh PLAY.command.
+Press Enter to play, F8 to save a report, and Ctrl+C in the launcher to stop.
