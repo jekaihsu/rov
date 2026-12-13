@@ -33,7 +33,7 @@ from .mission_modes import MissionRun, ensure_mission
 from .expedition import ensure_expedition
 from .comms import CommsLink
 from .power import PowerSystem
-from .thermal import ThermalModel
+from .thermal import ThermalModel, water_temperature
 
 MOTOR_FIELDS = {  # self-test field -> thruster index (see physics.THRUSTERS)
     "motor_left_front": 0, "motor_right_front": 1, "motor_left_rear": 2,
@@ -47,6 +47,7 @@ LED_LABEL = {0: "OFF", 1: "1", 2: "2"}
 FLOW_GRID_SIZE = (5, 5, 2)
 FLOW_GRID_STEP = (6.0, 6.0, 6.0)
 FLOW_GRID_PERIOD_S = 0.5
+STRINGS = {"camera_off": "Camera power unavailable"}
 
 
 def hull_flow_points(definition) -> np.ndarray:
@@ -164,6 +165,7 @@ class Simulator:
         self.hull_contact = HullContact(self.vehicle)
         self._flow_accel = FlowAccelerometer()
         self._flow_points = hull_flow_points(self.vehicle.definition)
+        self._water_stations = np.vstack((self._flow_points, self.vehicle.disks))
         self._flow_grid = None
         self._flow_grid_seq = getattr(self, "_flow_grid_seq", 0)
         self.vehicle.seabed_depth = sc.seabed_depth
@@ -368,7 +370,6 @@ class Simulator:
         mode = ctrl_mode(rc)
         pilot = pilot_command(rc, self.operation_mode, self.shaping)
         keep_depth = bool(rc.keep_depth)
-        self._buttons(rc)
 
         heading = None
         assist = 0 if self.remote_control else rc.assist
@@ -412,8 +413,18 @@ class Simulator:
             dvl_valid = measured.dvl_valid
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
                                      rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
-        thr = self.power.apply(self, thr * self.thermal.thrust_scale, rc)
+        requested = thr * self.thermal.thrust_scale
+        thr = self.power.apply(self, requested, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity(), s.omega)
+        # A break during this same tick opens the topside supply before the shaft update.
+        if self.power.tether and self.tether.broken and self.power.lights_on:
+            thr = self.power.apply(self, requested, rc)
+        was_recording = self.camera.recording_since is not None
+        self._buttons(rc)
+        if was_recording != (self.camera.recording_since is not None):
+            thr = self.power.apply(self, requested, rc)
+        if not self.power.lights_on:
+            self.camera.recording_since = None
         n_events = len(self.world.events)
         start, q0 = s.pos, s.q
         self.tether_ops.step(dt, self.tether, s.pos, self.yaw)     # observer only: radio, scoring
@@ -426,6 +437,7 @@ class Simulator:
         v.step(dt, thr, w_tether + self.tool_wrench + operation_wrench, hull_contact=True)
         self.hull_contact.resolve(self.world, v, start, q0, dt, self.t, self.vehicle_id)
         self._freeze_spawn_pose(locked, keep_depth)
+        self.operations.sync_held()
         if update_world:
             self.world.step(dt, vehicles=[self.world_source()])
             from .operations import step_objects
@@ -466,33 +478,36 @@ class Simulator:
         return vehicle_world_source(self)
 
     def flow_query_points(self) -> np.ndarray:
-        """World points for ``_sample_flow``: the CG, then the hull extremes.
+        """One query for the reference point, hull extremes and individual thruster hubs.
 
         The room samples this array once per tick together with the tether and the loose objects.
         """
         s = self.vehicle.s
-        body = self._flow_points
-        world = s.pos + body @ q_matrix(s.q).T
+        world = s.pos + self._water_stations @ q_matrix(s.q).T
         query = np.vstack([s.pos, world])
         self._hull_flow_query = query
         return query
 
     def _sample_flow(self, s) -> np.ndarray:
-        """Local flow at the CG plus hull points (uneven flow gives torque, see Vehicle)."""
-        body = self._flow_points
+        """Sample ambient water separately for the hull and propeller disks."""
         query = getattr(self, "_hull_flow_query", None)
-        self._hull_flow_query = None
         if query is None:
-            world = s.pos + body @ q_matrix(s.q).T
-            query = np.vstack([s.pos, world])
+            query = self.flow_query_points()
+        self._hull_flow_query = None
         flows = self.world.current_at_many(query, self.t)
-        self.vehicle.current_points = (body, flows[1:])
+        first_disk = 1 + len(self._flow_points)
+        self.vehicle.current_points = (self._flow_points, flows[1:first_disk])
+        self.vehicle.disk_current_ned = flows[first_disk:]
         return flows[0]
+
+    @property
+    def camera_powered(self):
+        return self.power.lights_on and not (self.power.tether and self.tether.broken)
 
     def _buttons(self, rc: RCState) -> None:
         for name in ("record", "photo"):
             val = getattr(rc, name)
-            if val and not self._prev_buttons[name]:
+            if val and not self._prev_buttons[name] and self.camera_powered:
                 if name == "photo":
                     self._take_photo()
                 else:
@@ -567,7 +582,7 @@ class Simulator:
         return {
             "status": "ok", "status_code": "", "text": "Success",
             "Battery": f"Left: {bat}, Right: {bat}",
-            "Temp": int(round(26 - 0.15 * self.depth)),
+            "Temp": int(round(water_temperature(self.depth))),
             "Depth": round(depth, 2),
             "Compass": int(round(math.degrees(yaw) % 360)),
             "Rov_Attitude_Angle": {"Pitch": int(round(math.degrees(pitch))), "Yaw": int(round(math.degrees(yaw) % 360)),
@@ -817,7 +832,7 @@ class Simulator:
         data = {}
         if "rov" in types:
             data["rov"] = {"depth": round(self.sensors.depth(self), 2),
-                           "temperature": round(26 - 0.15 * self.depth, 1),
+                           "temperature": round(water_temperature(self.depth), 1),
                            "altitude": round(alt, 2), "yaw": round(math.degrees(yaw) % 360, 2),
                            "pitch": round(math.degrees(pitch), 2), "roll": round(math.degrees(roll), 2),
                            **{k: float(v) for k, v in zip("wxyz", self.sensors.quaternion(self))},
@@ -979,12 +994,16 @@ class Simulator:
     def _sdk_QYCameraWorkModeManage__get_work_mode(self, camera_flag): return ok(self.camera.work_mode)
 
     def _sdk_QYCameraActionManage__start_record(self, camera_flag="MAIN_CAMERA"):
+        if not self.camera_powered:
+            return err(STRINGS["camera_off"])
         if self.camera.recording_since is not None:
             return err("Recording already")
         self._start_record()
         return ok()
 
     def _sdk_QYCameraActionManage__stop_record(self, camera_flag="MAIN_CAMERA"):
+        if not self.camera_powered:
+            return err(STRINGS["camera_off"])
         self._stop_record()
         return ok()
 
@@ -994,10 +1013,14 @@ class Simulator:
         return ok(f"Recorded duration: {int(self.t - self.camera.recording_since)}s")
 
     def _sdk_QYCameraActionManage__take_photo_normal(self, camera_flag="MAIN_CAMERA"):
+        if not self.camera_powered:
+            return err(STRINGS["camera_off"])
         self._take_photo()
         return ok()
 
     def _sdk_QYCameraActionManage__take_photo_during_recording(self, camera_flag="MAIN_CAMERA"):
+        if not self.camera_powered:
+            return err(STRINGS["camera_off"])
         if self.camera.recording_since is None:
             return err("Non recording status")
         self._take_photo()

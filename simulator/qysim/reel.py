@@ -19,6 +19,7 @@ kinetic friction; the tender or motor is a velocity servo with force limits.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -73,6 +74,9 @@ class Reel:
     def command(self, mode: str) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown reel command: {mode}")
+        if mode == self.mode and self.target is None:
+            # Repeated packets while the control is held do not restart the motor.
+            return
         self.mode = mode
         self.target = None
         self.stalled = False
@@ -149,19 +153,27 @@ class Reel:
         state[REEL_STATIC] = static + p.deck_drag_n
         state[REEL_KINETIC] = kinetic + p.deck_drag_n
         state[REEL_VISCOUS] = viscous
-        lower_limit = MIN_LENGTH_M if self.target is None else max(MIN_LENGTH_M, min(self.target, current_length))
-        upper_limit = self.max_length if self.target is None else max(self.target, current_length)
-        state[REEL_ROOM_OUT] = upper_limit - current_length
-        state[REEL_ROOM_IN] = current_length - lower_limit
+        # Stop at the requested length in the commanded direction only. The line can
+        # still back-drive the motor during haul-in, or coast in during a feed reversal.
+        # Clamping both sides to the last tick's length acts like an infinite ratchet.
+        state[REEL_ROOM_OUT] = wound
+        state[REEL_ROOM_IN] = max(current_length - MIN_LENGTH_M, 0.0)
+        if self.target is not None:
+            if self.target > current_length:
+                state[REEL_ROOM_OUT] = self.target - current_length
+            else:
+                state[REEL_ROOM_IN] = current_length - self.target
         self._set_speed = set_speed
         return state
 
     def finish(self, dt: float, t_now: float) -> None:
         """Load-cell filter for the controller and stall detection after the solver ran."""
-        blend = min(1.0, dt / TENSION_FILTER_S)
+        blend = -math.expm1(-dt / TENSION_FILTER_S)
         self.filtered_tension += (self.tension - self.filtered_tension) * blend
         hauling = self._set_speed is not None and self._set_speed < 0.0
-        if hauling and self.speed > -self.p.stall_speed:
+        # A travel stop or a turning drum slipping out under load is not a jam.
+        can_retract = self.state[REEL_ROOM_IN] > 1e-9
+        if hauling and can_retract and abs(self.speed) < self.p.stall_speed:
             self._stall_clock += dt
         else:
             self._stall_clock = 0.0

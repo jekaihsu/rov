@@ -18,7 +18,7 @@ Sensor models (realistic path, the default):
             obstacles, false returns from fish schools and vegetation
   DVL       four-beam bottom lock with altitude window, slope limit, vegetation, soft mud, aeration, silt,
             pool reverberation, coast/re-acquire hysteresis, scale error and noise; dead reckoning integrates
-            DVL velocity with the estimated heading and freezes when the lock is lost
+            DVL velocity with the attitude at each ping and freezes when the lock is lost
 
 Every number is provisional. Tags: [datasheet] primary spec of a comparable sensor (not X1), [vendor] QYSEA
 claim, [forum] field report, [assumption] chosen here. Sources are listed in
@@ -38,7 +38,7 @@ import numpy as np
 from .navigation import wrap_pi
 from .silt import seabed_type_for
 from .thermal import water_temperature
-from .physics import G, KNOT, cross3, q_to_euler, q_from_axis_angle, q_mul, q_rot
+from .physics import G, KNOT, RHO, cross3, q_to_euler, q_from_axis_angle, q_mul, q_rot
 
 STRINGS = {
     "realigned": "航向估計重新對準（磁場異常）",
@@ -95,7 +95,7 @@ class SensorConfig:
     depth_noise_m: float = 0.003               # [assumption] 2-5 mm
     depth_quantum_m: float = 0.002             # [datasheet] Bar30 resolution 0.2 mbar
     depth_zero_sigma_m: float = 0.03           # surface zero error [assumption]; FIFISH FAQ: >1 m possible
-    water_setting: str | None = None           # "fresh"/"salt"; None = the site's own water
+    water_setting: str | None = None           # "fresh"/"salt"; None = the site's nominal water type
     # Provisional engineering assumptions; identify against temperature bath and manoeuvre logs.
     depth_reference_c: float = 26.0
     depth_temp_m_per_c: float = 0.0004
@@ -169,6 +169,27 @@ SENSOR_STREAMS = ("calibration", "gyro", "mag", "depth", "echo", "dvl")
 def sensor_streams(seed, vehicle_id: str) -> dict:
     base = stable_seed(seed, vehicle_id)
     return {name: np.random.default_rng(base + [k]) for k, name in enumerate(SENSOR_STREAMS)}
+
+
+def _dvl_altitude(ranges, reasons, beam_cos):
+    """Intersect the instrument Z axis with a locally planar reflector using at least three good beams.
+
+    For a plane n.x = h the inverse slant range is n.direction / h. Averaging opposite beams
+    cancels the horizontal terms, including on a tilted vehicle. With three beams only one
+    complete pair remains. See docs/reference/ph1-sensors.md.
+    """
+    if reasons.count(None) < 3:
+        return None
+    inverse_sum = 0.0
+    count = 0
+    for i in (0, 1):
+        if reasons[i] is None and reasons[i + 2] is None:
+            a, b = ranges[i], ranges[i + 2]
+            if a <= 0.0 or b <= 0.0:
+                return 0.0
+            inverse_sum += 1.0 / a + 1.0 / b
+            count += 2
+    return count * beam_cos / inverse_sum
 
 
 def raycast_many(world, origins: np.ndarray, directions: np.ndarray, max_range):
@@ -419,11 +440,15 @@ class SensorSuite:
         self.faults: dict[str, float] = {}
         self.fault_depth_offset = 0.0
         self.realigned_at: float | None = None
-        self._clock = {"mag": 0.0, "depth": 0.0, "echo": 0.0, "dvl": 1.0}   # the first step pings the DVL
+        # Fractional sample cycles. The DVL starts with a ping on the very first step.
+        self._clock = {"mag": 0.0, "depth": 0.0, "echo": 0.0, "dvl": None}
+        self._next_ping_time = 0.0
         self.time = 0.0
         site = getattr(sim.scenario, "water", "salt")
         setting = cfg.water_setting or site
-        self.density_ratio = WATER_DENSITY.get(site, 1029.0) / WATER_DENSITY.get(setting, 1029.0)
+        self._site_density = WATER_DENSITY.get(site, 1029.0)
+        self._calibration_density = WATER_DENSITY.get(setting, 1029.0)
+        self.density_ratio = self._site_density / self._calibration_density
         bed = seabed_type_for(sim.world.biome, getattr(sim.scenario, "seabed_type", None))
         self.seabed_type = "pool" if getattr(sim.scenario, "enclosed", False) else DVL_SEABED.get(bed, "sand")
         self._vegetation(sim.world)
@@ -492,6 +517,11 @@ class SensorSuite:
 
     def _depth_reading(self, sim, noise: bool = True) -> float:
         cfg = self.config
+        # A deck trim can be fitted after reset. A kit at the reference density alone must
+        # not change the nominal pressure model or the instrument's fixed density setting.
+        load = sim.vehicle.trim_load
+        density = self._site_density if load is None or load.density == RHO else load.density
+        self.density_ratio = density / self._calibration_density
         value = float(sim.vehicle.s.pos[2]) * self.density_ratio + self.zero_offset + self.fault_depth_offset
         value += cfg.depth_temp_m_per_c * (water_temperature(sim.depth) - cfg.depth_reference_c)
         if noise:
@@ -499,11 +529,16 @@ class SensorSuite:
         return round(value / cfg.depth_quantum_m) * cfg.depth_quantum_m
 
     def _due(self, name: str, dt: float, hz: float) -> bool:
-        self._clock[name] += dt
-        if self._clock[name] + 1e-9 >= 1.0 / hz:
+        phase = self._clock[name]
+        if phase is None:
             self._clock[name] = 0.0
             return True
-        return False
+        # Preserve a partial cycle across ticks and rate changes. At 100 Hz, a 15 Hz instrument
+        # must alternate six- and seven-step intervals rather than always waiting seven.
+        phase += dt * hz
+        cycles = math.floor(phase + 1e-9)
+        self._clock[name] = max(0.0, phase - cycles)
+        return cycles > 0
 
     # ── per-step update ──────────────────────────────────────────────────
     def step(self, dt: float, sim) -> SensorFrame | None:
@@ -557,10 +592,17 @@ class SensorSuite:
             f.depth = sample
         if self._due("echo", dt, cfg.echo_rate_hz):
             self._sample_echo(sim)
-        altitude = f.dvl_altitude if f.dvl_altitude is not None else 10.0
-        rate = float(np.interp(altitude, (1.0, 50.0), cfg.dvl_rate_hz[::-1]))
-        if self._due("dvl", dt, rate):
+        slow, fast = cfg.dvl_rate_hz
+        if slow == fast:
+            if self._due("dvl", dt, fast):
+                self._ping_dvl(sim)
+        elif self.time + 1e-9 >= self._next_ping_time:
+            # In adaptive ranging, the last observation sets a minimum listening interval.
+            # Carrying overshoot into it can trigger the next ping before that interval ends.
             self._ping_dvl(sim)
+            altitude = f.dvl_altitude if f.dvl_altitude is not None else 10.0
+            rate = float(np.interp(altitude, (1.0, 50.0), (fast, slow)))
+            self._next_ping_time = self.time + 1.0 / rate
         self._update_lock(sim)
         self._dead_reckon(sim, dt)
         return f
@@ -656,7 +698,7 @@ class SensorSuite:
         depth = float(s.pos[2])
         aeration = min(0.9, 1.5 * load * max(0.0, 1.0 - depth / cfg.aeration_depth_m))
         silt_here = sim.world.silt_at(s.pos)
-        reasons, ranges, altitudes = [], [], []
+        reasons, ranges = [], []
         vegetated = False
         for k in range(4):
             if not hit[k]:
@@ -666,7 +708,9 @@ class SensorSuite:
             r = float(t[k])
             alt = r * math.cos(beam)
             ranges.append(r)
-            altitudes.append(alt)
+            if alt > cfg.dvl_max_alt_m:
+                reasons.append("too_high")
+                continue
             if index[k] >= 0 and sim.world.obstacles[index[k]].kind == "pen_net":
                 reasons.append("net")
                 continue
@@ -697,19 +741,18 @@ class SensorSuite:
             else:
                 reasons.append(max(causes, key=causes.get))
         f.beams = [None if r is None else round(r, 2) for r in ranges]
-        f.dvl_altitude = float(np.mean(altitudes)) if altitudes else None
-        valid = sum(r is None for r in reasons)
+        f.dvl_altitude = _dvl_altitude(ranges, reasons, math.cos(beam))
         reason = None
         if "dvl" in self.faults:
             reason = "fault"
         elif down[2] < math.cos(math.radians(cfg.dvl_max_tilt_deg)):
             reason = "tilt"
-        elif f.dvl_altitude is None or f.dvl_altitude > cfg.dvl_max_alt_m:
+        elif f.dvl_altitude is None:
+            reason = max((r for r in reasons if r), key=reasons.count)
+        elif f.dvl_altitude > cfg.dvl_max_alt_m:
             reason = "too_high"
         elif f.dvl_altitude < cfg.dvl_min_alt_m:
             reason = "too_low"
-        elif valid < 3:
-            reason = max((r for r in reasons if r), key=reasons.count)
         self._ping_reason = reason
         if reason is not None:
             return
@@ -719,6 +762,9 @@ class SensorSuite:
         sigma += 0.05 * aeration + (0.03 * load if vegetated else 0.0)
         noise = self.streams["dvl"].normal(0.0, sigma, 3) if not initial else np.zeros(3)
         f.dvl_vel = s.vel * (1.0 + self.dvl_scale) + noise
+        # The body sample and attitude belong to the same instant. Turning between pings
+        # must not rotate the last observed ground track or leak truth through a dropout.
+        f.vel_world = q_rot(f.q, f.dvl_vel)
         self._dvl_last_valid = self.time
         self._dvl_ping_ok = True
 
@@ -729,6 +775,8 @@ class SensorSuite:
         self._dvl_ping_ok = False
         previous = f.dvl_status
         if "dvl" in self.faults:
+            # A fault between pings must also invalidate any run of successful fixes.
+            self._dvl_good = 0
             f.dvl_status, f.dvl_reason = "lost", "fault"
         elif f.dvl_status == "lost":
             if fresh:
@@ -738,6 +786,8 @@ class SensorSuite:
                     f.dvl_status, f.dvl_reason, self._dvl_low = "locked", None, False
             elif reason is not None:
                 self._dvl_good = 0
+                if reason == "too_low":
+                    self._dvl_low = True
                 f.dvl_reason = reason
         elif fresh:
             f.dvl_status, f.dvl_reason = "locked", None
@@ -759,7 +809,6 @@ class SensorSuite:
         if f.dvl_status == "lost":
             f.vel_world = np.zeros(3)
         else:
-            f.vel_world = q_rot(f.q, f.dvl_vel)
             f.pos[:2] += f.vel_world[:2] * dt
         if s.pos[2] < 0.3:
             f.pos[:2] = s.pos[:2]                 # GPS fix at the surface resets dead reckoning [assumption]
