@@ -26,6 +26,8 @@ def run(page):
     box.check()
     page.locator('#engineering > button').first.click()
     page.wait_for_function('window.__viewer.S.rc.station_lock === true')
+    page.wait_for_function('document.querySelector("#flightAssistStatus").title.length > 0')
+    assert not page.locator('#recoveryPanel[open]').count()
     print('PASS: operator toggle sent to simulator.', flush=True)
     if page.evaluate('window.__viewer.S.locked'):
         page.keyboard.press('Space')
