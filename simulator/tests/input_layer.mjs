@@ -23,6 +23,18 @@ test("automatic resume respects radial dead zones, trigger travel and rebound fl
   assert.equal(centeredForResume(snapshot, BINDINGS, 0.08, 0.08), false, "masked stick is still held");
 });
 
+test("opposing inputs cannot cancel each other to resume flight", () => {
+  const snapshot = { axes: [0, 0, 0, 0], buttons: Array(8).fill(0) };
+  snapshot.buttons[6] = snapshot.buttons[7] = 0.08;
+  assert.equal(centeredForResume(snapshot, BINDINGS, 0.08, 0.08), false);
+  snapshot.buttons.fill(0);
+  snapshot.axes.push(1, 1);
+  const rebound = [{ axis: true, pad: ["a4", "a5"] }];
+  assert.equal(centeredForResume(snapshot, rebound, 0.08, 0.08), false);
+  snapshot.axes.fill(0);
+  assert.equal(centeredForResume(snapshot, rebound, 0.08, 0.08), true);
+});
+
 test("radial deadzone preserves direction and saturates diagonally", () => {
   assert.deepEqual(radial(0.02, 0.03), [0, 0]);
   const [x, y] = radial(1, 1);

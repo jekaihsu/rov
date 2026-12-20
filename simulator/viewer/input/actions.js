@@ -57,7 +57,7 @@ export function centeredForResume(snapshot, rows, leftInner, rightInner) {
   const [lx = 0, ly = 0, rx = 0, ry = 0] = axes;
   if (!(Math.hypot(lx, ly) <= leftInner && Math.hypot(rx, ry) <= rightInner)) return false;
   const centered = {axes: axes.map((value, index) => index < 4 ? 0 : value), buttons: snapshot.buttons};
-  return rows.every(row => !row.axis || bindingValue(row.pad, centered) === 0);
+  return rows.every(row => !row.axis || [row.pad].flat().every(part => bindingValue(part, centered) === 0));
 }
 
 // Capability is advertised by telemetry, never inferred from the client defaults.
