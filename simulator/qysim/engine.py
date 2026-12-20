@@ -434,11 +434,14 @@ class Simulator:
             advance_support_vessel(self.world, (self,), dt)
         # Opt-in deployment procedure: on deck or on the recovery line the hull is supported, not flown.
         self.procedure.step(dt)
+        lifted_from = s.pos.copy() if self.procedure.in_sling else None
         if self.procedure.deck_step(dt):
             if self.procedure.in_sling:
                 # The lifting strop supports the ROV. Its umbilical remains in the water.
                 self.sensors.step(dt, self)
-                self.tether.step(dt, self.t - dt, s.pos, s.q, v.world_velocity(), s.omega,
+                # Both ends must traverse exactly this tick, including on release.
+                travel = (s.pos - lifted_from) / dt
+                self.tether.step(dt, self.t - dt, lifted_from, s.q, travel, s.omega,
                                  fairlead_end=self.vessel.spool)
             elif self.vessel is not None:
                 self._follow_support()

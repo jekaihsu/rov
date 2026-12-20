@@ -9,6 +9,7 @@ from .world import Box, ContactEvent, Cylinder
 
 STRINGS = {"vessel": "工作船"}
 VESSEL_ID = -2  # Terrain is -1 and the static obstacle indices start at zero.
+CABLE_SAMPLE_M = .03  # Resolve a 46 mm rudder even when both end nodes miss it.
 
 # cad/build_support_vessel.py section(t), FRD metres. Each row gives forward station,
 # keel depth, chine half-beam/depth and sheer half-beam/depth. Include the deepest section.
@@ -167,7 +168,7 @@ def fairlead_drop(ship, cable, length, radius):
     if first[0] < .15 - radius:
         return None
     root = (cable[0] - ship.pos) @ rotation
-    count = 1 + math.ceil(np.linalg.norm(first) / .03)
+    count = 1 + math.ceil(np.linalg.norm(first) / CABLE_SAMPLE_M)
     points = np.linspace(root, root + first, count)
     if _clearance(points, np.full(count, radius))[0].min() >= 0.:
         return None
@@ -206,7 +207,7 @@ def vessel_cable_contact(line, dt, ms, ma):
     # Denser than static cable samples to catch the 46 mm rudder blade. Include
     # every free node exactly once, including the free cut end on both offcuts.
     length = np.linalg.norm(local[spans + 1] - local[spans], axis=1)
-    counts = np.maximum(1, np.ceil(length / .03).astype(int))
+    counts = np.maximum(1, np.ceil(length / CABLE_SAMPLE_M).astype(int))
     seg = np.repeat(spans, counts)
     s = (np.arange(len(seg)) - np.repeat(counts.cumsum() - counts, counts)) / np.repeat(counts, counts)
     if line.broken and spans[-1] == len(local) - 2:
@@ -279,12 +280,13 @@ class _CablePlanes:
                 direction = tangent / slip
                 coupling = (direction @ kn) / (kn @ n)
                 drag = direction - coupling * n
-                kt = drag @ compliance @ drag
+                kt = max(1e-12, drag @ compliance @ drag)
                 # An oblique correction can return some energy while closing a positive gap.
                 work_speed = max(0., slip - coupling * limit[k])
                 friction = min(slip / kt, work_speed / kt, mu * pulse / max(1e-12, 1. - mu * coupling))
                 impulse -= friction * drag
-                line.chafe[j] += friction * (work_speed - .5 * friction * kt)
+                if not line._settling:
+                    line.chafe[j] += friction * (work_speed - .5 * friction * kt)
             for node, weight, inverse in ((j, a, ma), (j + 1, b, mb)):
                 dv = weight * (inverse @ impulse)
                 relative[node] += dv

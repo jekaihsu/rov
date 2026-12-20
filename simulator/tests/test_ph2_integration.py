@@ -106,6 +106,21 @@ class LaunchTests(unittest.TestCase):
             self.assertLess(np.linalg.norm(sim.vehicle.s.pos - pos), .02)
             self.assertTrue(sim._spawn_framing_released)
 
+    def test_releasing_into_three_knot_flow_does_not_advance_the_gland_twice(self):
+        sim = Simulator("incident_current", seed=0, support_vessel=True)
+        proc = sim.procedure
+        proc.action(dict(action="begin", flow="deck", checks="crew"))
+        proc.action(dict(action="tender"))
+        proc.action(dict(action="lower", point="upstream"))
+        for _ in range(600):
+            sim.step()
+        tension = sim.tether.tension_rov
+        self.assertGreater(tension, 1.)
+        proc.action(dict(action="water_confirm"))
+        sim.step()
+        # The vehicle is still locked, and position and velocity are continuous on release.
+        self.assertLess(abs(sim.tether.tension_rov - tension), .1 * tension)
+
     def test_no_preflight_impact_while_waiting_for_the_crew(self):
         sim = Simulator("wreck_survey", seed=0, support_vessel=True)
         proc = sim.procedure
@@ -118,6 +133,8 @@ class LaunchTests(unittest.TestCase):
         self.assertFalse(sim.tether.broken)
         self.assertFalse(proc.can_unlock)
         np.testing.assert_allclose(sim.vehicle.s.pos, sim.vessel.spool + q_rot(sim.vessel.q, (-1., 0., .5)))
+        gland = sim.vehicle.s.pos + q_rot(sim.vehicle.s.q, sim.tether.gland_body)
+        np.testing.assert_allclose(sim.tether.x[-1], gland, atol=1e-10)
         proc.action(dict(action="water_confirm"))
         self.assertTrue(proc.can_unlock)
         self.assertFalse(proc.supported)

@@ -112,7 +112,7 @@ export function surfacePlan(world, centre = new THREE.Vector3()) {
 
 // Walkway, pool and submerged spools stay fixed. Older hosts may lack the fixed_spool flag.
 export function launchesFromBoat(world) {
-  return Boolean(world?.spool) && !world.fixed_spool && world.scenario?.key !== 'aquaculture_pen_inside' &&
+  return Boolean(world?.spool) && !world.fixed_spool &&
     Math.abs(world.spool[2] ?? 0) <= 1e-6 &&
     !world.scenario?.enclosed && surfacePlan(world).kind !== 'indoor';
 }

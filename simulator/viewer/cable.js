@@ -3,7 +3,7 @@
 //
 //   const cable = new Cable(material, { radius: 0.0065, segments: 240, radial: 8, colors: true });
 //   scene.add(cable.mesh);
-//   each frame: cable.update(points /* Vector3[] */, (s, colour) => { … })   // s = 0..1 along the cable
+//   each frame: cable.update(points /* Vector3[] */, (s, colour, position) => { … })   // position is read-only
 //
 // fadeNearCamera dissolves the tube where it passes through the lens. The radius stays the real few
 // millimetres; a segment that crosses the near plane would otherwise fill the frame as a cone.
@@ -106,7 +106,7 @@ export class Cable {
       if (N.lengthSq() < 1e-12) N.set(T.z, 0, -T.x);
       N.normalize();
       B.crossVectors(T, N);
-      if (colorAt && this.col) colorAt(i / S, this._c);
+      if (colorAt && this.col) colorAt(i / S, this._c, P[i]);
       for (let j = 0; j <= R; j++, k++) {
         const a = (j / R) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
         const nx = N.x * c + B.x * s, ny = N.y * c + B.y * s, nz = N.z * c + B.z * s;

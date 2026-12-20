@@ -21,6 +21,7 @@ import {launchesFromBoat} from './surface_set.js';
 import {hiddenByWater, localBoundingSphere} from './water_cull.js';
 import {validVesselPose} from './state_buffer.js';
 import {createDeckLead} from './tether/deck_lead.js';
+import {stowLiftPendant} from './launch_rig.js';
 
 const LABEL_LIFT = 1.2;
 
@@ -127,8 +128,8 @@ export class SpoolStation {
       });
     } else if (assets.human) {
       this.crew = new Humanoid(assets.human, {shirt: 0x2b3f55, pants: 0x2a2f36, vest: 0xff6a13, helmet: 0xf4f4ef});
-      this.crew.root.position.set(-.92, ud.deckY, ud.sternZ + .85);
-      this.crew.root.rotation.y = 1.2;
+      this.crew.root.position.set(-0.62, ud.deckY, ud.sternZ + 1.1);
+      this.crew.root.rotation.y = Math.PI * 0.85;
       this.crew.play('Idle', {at: 0.7});
       boat.add(this.crew.root);
     }
@@ -182,10 +183,12 @@ export class SpoolStation {
       const [w, x, y, z] = vessel.q;
       this.boat.position.set(-east, -down, north);
       this.boat.quaternion.set(-y, -z, x, w).normalize();
-      this.deckLead ??= createDeckLead(this.boat);
+      if (!this.deckLead) {
+        this.deckLead = createDeckLead(this.boat);
+        this.pendant = stowLiftPendant(this.boat);
+      }
     } else if (this.deckLead) {
-      this.deckLead.dispose();
-      this.deckLead = null;
+      this.clearRig();
       this.boat.position.copy(this.launchPosition);
       this.boat.rotation.copy(this.launchRotation);
     }
@@ -199,6 +202,7 @@ export class SpoolStation {
       return;
     }
     const submerged = !!camera && camera.position.y < -0.5;
+    if (this.pendant) this.pendant.visible = !submerged;
     if (submerged !== this.submerged) {
       if (this.detailLevels) {
         this.detailLevels[1].distance = submerged ? this.closeDistances[0] : 2;
@@ -214,8 +218,12 @@ export class SpoolStation {
       this.boat.rotation.x = Math.sin(this.t * 0.7 + 1) * 0.012;
       this.boat.position.y = Math.sin(this.t * 0.8) * 0.05;
     }
-    if (!submerged && this.crew) this.crew.update(dt, driven ? actionPose('cable', this.t).pose : undefined);
-    this.distanceCrew?.update(dt, this.t, camera, !submerged);
+    // A paused or frozen feed holds the gloves and the lead along with the hull.
+    const time = driven && Number.isFinite(state.t) ? state.t : this.t;
+    const step = driven && (state.paused || time === this.crewTime) ? 0 : dt;
+    this.crewTime = time;
+    if (!submerged && this.crew) this.crew.update(step, driven ? actionPose('cable', time).pose : undefined);
+    this.distanceCrew?.update(step, time, camera, !submerged);
     this.deckLead?.update(state.tether, submerged ? null : this.distanceCrew?.cableTender || this.crew);
   }
 
@@ -229,9 +237,18 @@ export class SpoolStation {
     return new THREE.Vector3(-s[1], -s[2], s[0]).add(new THREE.Vector3(0, LABEL_LIFT, 0));
   }
 
-  clear() {
+  clearRig() {
     this.deckLead?.dispose();
     this.deckLead = null;
+    this.pendant?.removeFromParent();
+    this.pendant?.geometry.dispose();
+    this.pendant?.material.dispose();
+    this.pendant = null;
+  }
+
+  clear() {
+    this.clearRig();
+    this.crewTime = null;
     this.distanceCrew?.dispose();
     this.distanceCrew = null;
     this.deckMeshes = [];

@@ -6,6 +6,7 @@ import {getFidelity} from './fidelity.js';
 import { updateTetherOperations } from './tether/operations.js';
 import { tensionColor, warnLoad, gaugePercent, CABLE_TUBE_SHADE, CABLE_TUBE_ROUGHNESS } from './tether/tension.js';
 import { cableTensionColor } from './tether/snag_focus.js';
+import { updateWetTube } from './tether/deck_lead.js';
 import { installProcedure } from './procedure/index.js';
 import { rotorRate } from './procedure/deck_flow.js';
 import { createSonar } from './sonar/panel.js';
@@ -1101,7 +1102,7 @@ function renderTether(dt) {
   }
   // Thick tube rebuild is the expensive part; the thin polyline above stays every frame for snag readability.
   if (!cableTube.shouldRebuild(performance.now()) && cable.mesh.visible) return cable.pinStart(tetherDisp[0]);
-  cable.update(tetherDisp, (s, out) => cableTensionColor(t, s, tetherDisp, out));
+  updateWetTube(cable, tetherDisp, t, renderState.state?.vessel, camera);
 }
 
 /* ═════════════════════════ deploy intro + pilot PiP ═════════════════════════ */
