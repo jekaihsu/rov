@@ -1,5 +1,5 @@
 // Own keyboard, touch and gamepad input; app retains transport and simulator authority guards.
-import { CHANNELS as CH, shapeStick, curve } from "./actions.js";
+import { CHANNELS as CH, centeredForResume, shapeStick, curve } from "./actions.js";
 import {
   actionKey,
   axisChannel,
@@ -474,6 +474,8 @@ export function installInput({ blocked, camera, tick, preferred, gain, setMode, 
     hudState,
     registerActions,
     padSnapshot: () => frame.snapshot,
+    padCentered: () => centeredForResume(frame.snapshot, rows, fidelity.get("leftDeadzone"),
+      fidelity.get("rightDeadzone")),
     observeController(listener) {
       connectionObserver = listener;
     },

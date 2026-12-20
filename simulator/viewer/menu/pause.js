@@ -357,9 +357,7 @@ export function installPauseMenu({input, send, state, replay = false, extraActio
     if (resumePending && state()?.paused === false) resumePending = false;
     if (replay || selection === 'keyboard') return;
     if (disconnectedPad !== null) {
-      if (frame.pad?.id === disconnectedPad && !document.hidden &&
-          (frame.snapshot.rawAxes || frame.snapshot.axes).slice(0, 4).every(v => Math.abs(v) < 0.15) &&
-          frame.snapshot.buttons.every(v => v < 0.1)) hide();
+      if (frame.pad?.id === disconnectedPad && !document.hidden && input.padCentered()) hide();
       return;
     }
     if (!previous || open || !state() || state().controller) return;

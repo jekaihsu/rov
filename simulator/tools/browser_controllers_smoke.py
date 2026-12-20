@@ -30,6 +30,21 @@ def press(page, index):
     }""", index)
 
 
+def check_reconnect(page):
+    # Same standard report would produce 1533 PWM in flight. Neither this deflection,
+    # diagonal drift beyond the radial dead zone nor partial trigger travel is neutral.
+    for x, y, trigger in [(0, -0.14, 0), (0.075, -0.075, 0), (0, 0, 0.08)]:
+        page.evaluate("""async ([x, y, trigger]) => {
+          pad.axes[2] = x;
+          pad.axes[3] = y;
+          pad.buttons[7].value = trigger;
+          const {RC_TIMING} = await import('./input/rc_scheduler.js');
+          await new Promise(done => setTimeout(done, 3 * RC_TIMING.sampleMs));
+        }""", [x, y, trigger])
+        assert page.locator('#pauseResume').is_visible(), (x, y, trigger)
+    page.evaluate('pad.buttons[7].value = 0')
+
+
 def check(page, profile, number):
     name, mapping, family, accept, back, axis, label = profile
     page.goto(f'{http_base(8092)}/?ws={ws_base(8792)}&room=x2{number}&quality=performance&play=1&nointro')
@@ -40,7 +55,9 @@ def check(page, profile, number):
       if (id.includes('Vendor:')) Object.defineProperty(navigator, 'platform', {value: 'Win32'});
       window.pad = {id, mapping, connected: true, index: 0, axes: Array(10).fill(0),
         buttons: Array.from({length: 20}, () => ({value: 0, pressed: false}))};
-      Object.defineProperty(navigator, 'getGamepads', {value: () => pad.connected ? [pad] : []});
+      Object.defineProperty(navigator, 'getGamepads', {
+        value: () => [pad.connected ? pad : null, window.spare || null]
+      });
     }""", [name, mapping])
     assert page.evaluate("async () => (await import('./input/glyphs.js')).deviceFamily(pad.id)") == family
     page.evaluate('i => pad.axes[i] = 0.9', axis)
@@ -61,12 +78,28 @@ def check(page, profile, number):
     press(page, back)
     page.wait_for_selector('#pauseMenu', state='hidden')
     page.wait_for_function('!window.__viewer.S.paused')
+    if number == 0:
+        # Pin the primary pad, then attach another one. Rebuilding the list must not revert to auto.
+        page.evaluate("""() => {
+          window.chooser = document.querySelector('#inputSettings select');
+          chooser.selectedIndex = 1;
+          window.spare = {...pad, index: 1, id: 'Spare', axes: [0, 0, 0, 1]};
+        }""")
+        page.wait_for_function('chooser.options.length === 3')
+        assert page.evaluate('chooser.selectedOptions[0].textContent === pad.id')
+        page.evaluate('pad.axes[3] = -0.14')
+        page.wait_for_function('window.__viewer.S.rc.right_ud === 1533')
+        page.evaluate('pad.axes[3] = 0')
+        page.wait_for_function('window.__viewer.S.rc.right_ud === 1500')
     page.evaluate('pad.connected = false')
     page.wait_for_selector('#pauseResume:visible')
     page.wait_for_function('window.__viewer.S.paused')
     page.evaluate('i => { pad.axes[i] = 1; pad.connected = true; }', axis)
     press(page, accept)
     assert page.locator('#pauseResume').is_visible(), 'reconnected while the stick was deflected'
+    if number == 0:
+        assert page.evaluate('chooser.selectedOptions[0].textContent === pad.id')
+        check_reconnect(page)
     page.evaluate('i => pad.axes[i] = 0', axis)
     page.wait_for_function('!window.__viewer.S.paused && document.querySelector("#pauseMenu").hidden')
     print(name, 'passed', flush=True)
