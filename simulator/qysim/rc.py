@@ -63,6 +63,8 @@ class RCState:
     left_switch: int = 0       # 0 A, 1 S, 2 C
     right_switch: int = 0      # LED 0 off, 1, 2
 
+    station_lock: bool = False  # opt-in local horizontal lock, never inherited from an old viewer
+
     def set_channel(self, name: str, value) -> None:
         if name not in CHANNELS:
             raise KeyError(name)
@@ -73,7 +75,11 @@ class RCState:
             setattr(self, c, 1500)
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        values = asdict(self)
+        # A bridge sending a complete physical sample must not clear the viewer's optional mode.
+        if not self.station_lock:
+            del values["station_lock"]
+        return values
 
 
 @dataclass

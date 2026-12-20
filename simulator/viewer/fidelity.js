@@ -2,6 +2,7 @@
 // Every feature that exceeds real-vehicle capability registers an item here and defaults to off in `real`.
 // The module owns presets, per-item values, persistence, URL overrides and change notification.
 // It never touches physics or protocol; consumers read values and react to changes.
+import { STRINGS as stationLockLabels } from './input/station_lock.js';
 import { fidelityStore } from './saves/registry.js';
 
 const STRINGS = {
@@ -117,6 +118,10 @@ function readStored(storage) {
 export function createFidelity({storage = null, search = '', edition = null} = {}) {
   const params = new URLSearchParams(search);
   const stored = readStored(storage);
+  // Exam launches must stay manual even if the operator stored a custom inspection setup.
+  function disabled(id) {
+    return id === 'stationLock' && params.get('exam') === '1';
+  }
   const urlPreset = PRESET_NAMES.includes(params.get('fidelity')) ? params.get('fidelity') : null;
   const storedBase = PRESET_NAMES.includes(stored.base) ? stored.base : null;
   const listeners = new Set();
@@ -135,6 +140,7 @@ export function createFidelity({storage = null, search = '', edition = null} = {
     return value === undefined ? item.defaults[base] : value;
   }
   function valueOf(item) {
+    if (disabled(item.id)) return item.defaults.real;
     const fromUrl = urlValue(item);
     return fromUrl === undefined ? storedValue(item) : fromUrl;
   }
@@ -175,7 +181,7 @@ export function createFidelity({storage = null, search = '', edition = null} = {
   }
   function applyOverride(id, value, {persistChange = true} = {}) {
     const item = registry.get(id);
-    if (!item) return false;
+    if (!item || disabled(id)) return false;
     const next = normalizeFidelityValue(item, value);
     if (next === undefined) return false;
     if (valueOf(item) === next) return true;
@@ -230,7 +236,7 @@ export function createFidelity({storage = null, search = '', edition = null} = {
     get base() {
       return base;
     },
-    get, set, setSession, setPreset, snapshot, subscribe, exceeds, fromUrl, dispose,
+    get, set, setSession, setPreset, snapshot, subscribe, exceeds, fromUrl, disabled, dispose,
     items: fidelityItems
   };
 }
@@ -291,6 +297,10 @@ registerFidelityItem({
   ],
   defaults: {real: 0, assisted: 2}, exceedsReal: true, exceeds: isAssistOn
 });
+registerFidelityItem({
+  id: 'stationLock', descriptionKey: 'stationLockHelp', type: 'toggle',
+  defaults: {real: false, assisted: false}, exceedsReal: false
+}, stationLockLabels);
 registerFidelityItem({
   id: 'flightProfile', descriptionKey: 'flightProfileHelp', type: 'choice',
   options: [
