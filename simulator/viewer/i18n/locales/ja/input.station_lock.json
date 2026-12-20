@@ -1,0 +1,15 @@
+{
+  "stationLock": "DVL 水平位置保持",
+  "stationLockHelp": "手動操縦時に前後・左右のスティックを中立に戻すと、減速して水平位置を保持します。深度と方位は調整できます。DVL の底面ロックを失った場合は手動で位置を保ってください。",
+  "stationStatus": {
+    "off": "DVL 位置保持オフ",
+    "waiting": "DVL 更新待ち · 手動操縦",
+    "pilot": "手動推進 · 中立で位置保持",
+    "holding": "DVL 位置制御中",
+    "limited": "DVL 位置保持 · 推力不足",
+    "lost": "DVL ロック喪失 · 手動操縦",
+    "unsupported": "このサーバーは DVL 位置保持に非対応",
+    "remote": "SDK 操作中 · 位置保持停止",
+    "locked": "ロック解除後に DVL 位置保持を有効化"
+  }
+}

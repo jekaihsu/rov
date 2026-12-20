@@ -30,9 +30,9 @@ const ISLANDS = [
   {x: 1310, y: 720, rx: 120, ry: 40, angle: 0.3, seed: 11, nation: 'sekava'},
 ];
 export const PLACES = Object.freeze({
-  harbour: [668, 452],
-  farm: [800, 330],
-  strait: [1010, 500],
+  harbour: [668, 500],
+  farm: [825, 278],
+  strait: [1012, 508],
   outerEdge: [1120, 300],
 });
 
@@ -56,6 +56,9 @@ function outline(island, grow = 0) {
   }
   return points;
 }
+
+// Reuse the same contour polygons for relief, the coastline and the chart clearance checks.
+export const SHORELINES = ISLANDS.map(island => outline(island));
 
 function trace(ctx, points) {
   ctx.beginPath();
@@ -119,8 +122,8 @@ function shoals(ctx) {
 }
 
 function land(ctx) {
-  for (const island of ISLANDS) {
-    const points = outline(island);
+  for (const [i, island] of ISLANDS.entries()) {
+    const points = SHORELINES[i];
     ctx.save();
     ctx.shadowColor = 'rgba(0, 10, 18, 0.55)';
     ctx.shadowBlur = 18;
@@ -155,17 +158,26 @@ function land(ctx) {
   }
 }
 
-function farm(ctx) {
+// Keep the entire array on the shelf north of the middle island, including the last two rows.
+export function farmSites() {
   const [cx, cy] = PLACES.farm;
-  ctx.fillStyle = 'rgba(238, 243, 234, 0.85)';
+  const points = [];
   for (let row = -2; row <= 2; row++) {
     for (let column = -3; column <= 3; column++) {
       const x = cx + column * 17 + row * 6;
       const y = cy + row * 15 - column * 4;
-      ctx.beginPath();
-      ctx.arc(x, y, 2.3, 0, Math.PI * 2);
-      ctx.fill();
+      points.push([x, y]);
     }
+  }
+  return points;
+}
+
+function farm(ctx) {
+  ctx.fillStyle = 'rgba(238, 243, 234, 0.85)';
+  for (const [x, y] of farmSites()) {
+    ctx.beginPath();
+    ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -186,7 +198,7 @@ function names(ctx) {
   text(ctx, STRINGS.mapWuting, 470, 560, {size: 26, spacing: 0.3});
   text(ctx, STRINGS.mapSekava, 1360, 420, {size: 24, spacing: 0.3, align: 'center'});
   text(ctx, STRINGS.mapStrait, 1010, 250, {size: 20, colour: '#bfe3e8', spacing: 0.4, align: 'center', weight: 500});
-  text(ctx, STRINGS.mapHarbour, PLACES.harbour[0] + 14, PLACES.harbour[1] + 30, {size: 17});
+  text(ctx, STRINGS.mapHarbour, PLACES.harbour[0] + 14, PLACES.harbour[1] - 22, {size: 17});
   text(ctx, STRINGS.mapFarm, PLACES.farm[0], PLACES.farm[1] - 46, {size: 16, align: 'center', weight: 500});
   ctx.fillStyle = INK;
   ctx.beginPath();
@@ -194,7 +206,7 @@ function names(ctx) {
   ctx.fill();
 }
 
-function bezierPoint([a, b, c], u) {
+export function bezierPoint([a, b, c], u) {
   const v = 1 - u;
   return [v * v * a[0] + 2 * v * u * b[0] + u * u * c[0], v * v * a[1] + 2 * v * u * b[1] + u * u * c[1]];
 }

@@ -29,11 +29,14 @@ const COLOURS = Object.freeze({
   topsideDark: '#5a6066'
 });
 
+// Both the landing geometry and the transfer vessel need the water-side face of these two vertical tubes.
+const MONOPILE_FENDER = Object.freeze({offset: 0.9, radius: 0.22});
+
 // Turbine classes. hub: hub height above sea; rotor: diameter; tipSpeed: m/s at rated rotation.
 export const TURBINE_TYPES = Object.freeze({
   // Current large offshore class on a monopile: tip bands for aviation marking.
   large: Object.freeze({
-    hub: 138, rotor: 222, tipSpeed: 86, towerBase: 7.8, towerTop: 5.0, foundation: 'monopile',
+    hub: 138, rotor: 222, tipSpeed: 86, towerBase: 7.8, towerTop: 5.0, foundation: 'monopile', fender: MONOPILE_FENDER,
     tpDiameter: 7.4, tpTop: 22, nacelle: Object.freeze([7.6, 7.8, 20]), spinner: 6.2, rootDiameter: 4.4,
     maxChord: 5.6, tipBands: true, tilt: 6
   }),
@@ -45,7 +48,7 @@ export const TURBINE_TYPES = Object.freeze({
   }),
   // Older 6 MW class on monopiles, used for farms seen from a distance.
   mid: Object.freeze({
-    hub: 102, rotor: 154, tipSpeed: 80, towerBase: 6.0, towerTop: 3.9, foundation: 'monopile',
+    hub: 102, rotor: 154, tipSpeed: 80, towerBase: 6.0, towerTop: 3.9, foundation: 'monopile', fender: MONOPILE_FENDER,
     tpDiameter: 6.0, tpTop: 19, nacelle: Object.freeze([5.6, 6.0, 13.5]), spinner: 4.4, rootDiameter: 3.2,
     maxChord: 4.1, tipBands: false, tilt: 5
   })
@@ -141,8 +144,11 @@ function monopileFoundation(type, detailed) {
   ];
   if (detailed) {
     // Boat landing (two vertical fender tubes) and the platform davit.
-    parts.push(member([-1.1, -2, r + 0.9], [-1.1, deckY - 3, r + 0.9], 0.22, 5, COLOURS.yellow));
-    parts.push(member([1.1, -2, r + 0.9], [1.1, deckY - 3, r + 0.9], 0.22, 5, COLOURS.yellow));
+    const fender = type.fender ?? MONOPILE_FENDER;
+    const z = r + fender.offset;
+    for (const x of [-1.1, 1.1]) {
+      parts.push(member([x, -2, z], [x, deckY - 3, z], fender.radius, 5, COLOURS.yellow));
+    }
     parts.push(member([r + 2.2, deckY, 0], [r + 2.2, deckY + 4.2, 0], 0.18, 5, COLOURS.yellow));
     parts.push(member([r + 2.2, deckY + 4.2, 0], [r + 2.2, deckY + 4.6, 2.6], 0.12, 4, COLOURS.yellow));
   }

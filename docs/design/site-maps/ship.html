@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- Local model inspection. Serve the repository root so imports resolve to the same ship the game loads. -->
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海纜維修船 · 3D 檢視</title>
+<style>
+  :root {color-scheme:dark; font:16px/1.55 system-ui,sans-serif; background:#071721; color:#edf7fa}
+  body {margin:0; height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr) auto}
+  header,footer,nav {display:flex; align-items:center; flex-wrap:wrap; gap:8px}
+  header,footer {padding:14px clamp(14px,3vw,46px); justify-content:space-between}
+  h1 {font-size:clamp(19px,2vw,27px); margin:0}
+  a,small {color:#74e1cf}
+  a {text-decoration:none}
+  small {font:600 12px monospace; letter-spacing:.1em}
+  main {position:relative; background:radial-gradient(ellipse at 52% 42%,#385668,#102838 66%,#0b1f2c)}
+  canvas {display:block; width:100%; height:100%; touch-action:none}
+  #status {position:absolute; inset:43% 5% auto; text-align:center}
+  button {font:inherit; background:#122938; color:inherit; border:1px solid #335160; border-radius:5px;
+    padding:6px clamp(8px,1.2vw,17px); cursor:pointer}
+  button[aria-pressed=true],button:hover {background:#164a51; border-color:#74e1cf}
+  footer {font-size:14px; color:#afc5cb}
+  @media(max-width:700px) {header,footer {padding:10px 12px} button {font-size:14px} nav {gap:5px}}
+</style>
+<header>
+  <div><small>ROV SOLUTION　/　MAP 01</small><h1>海纜維修船</h1></div>
+  <nav aria-label="檢視位置"></nav>
+  <a href="index.html">原版與新版對照 ↗</a>
+</header>
+<main><div role="status" id="status">正在載入船體與設備。請從儲存庫根目錄啟動本機 HTTP 服務。</div></main>
+<footer>
+  <span>拖曳旋轉 · 滾輪或雙指縮放 · 右鍵拖曳平移 · 點選視角復位</span>
+  <span>模型檢視燈光　｜　船體 78 × 15 m　｜　格線 5 m</span>
+</footer>
+<script type="importmap">
+  {"imports":{"three":"../../../simulator/viewer/vendor/three/build/three.module.js",
+    "three/addons/":"../../../simulator/viewer/vendor/three/examples/jsm/"}}
+</script>
+<script type="module">
+  import * as THREE from 'three';
+  import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+  import {buildCableShip} from '../../../simulator/viewer/story/cinematic/cable_ship.js';
+
+  const views = [
+    ['全船', [58, 44, -81], [0, 6, -4]],
+    ['俯視', [1, 79, 0], [0, 3, 0]],
+    ['船首', [27, 22, 50], [0, 9, 21]],
+    ['纜槽', [19, 24, -26], [0, 6, -10]],
+    ['張緊器', [7.4, 11.3, -35.4], [0, 6.4, -26.4]],
+    ['船尾', [-14, 12.5, -55], [0, 9, -36]],
+  ];
+  const host = document.querySelector('main');
+  const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  host.append(renderer.domElement);
+  const camera = new THREE.PerspectiveCamera(43, 1, .15, 750);
+  const orbit = new OrbitControls(camera, renderer.domElement);
+  orbit.minDistance = 3;
+  orbit.maxDistance = 440;
+  orbit.maxPolarAngle = Math.PI / 2;
+  const scene = new THREE.Scene();
+  const sky = new THREE.HemisphereLight(0xe1f3ff, 0x8093a1, 1.67);
+  const sun = new THREE.DirectionalLight(0xfff4da, 2.4);
+  sun.position.set(55, 63, -33);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048,2048);
+  Object.assign(sun.shadow.camera, {left:-45, right:45, top:45, bottom:-45, near:1, far:160});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -.00015;
+  sun.shadow.normalBias = .025;
+  const grid = new THREE.GridHelper(150, 30, 0x4f888e, 0x52747d);
+  grid.material.transparent = true;
+  grid.material.opacity = .38;
+  grid.position.y = -4.72;
+  const ship = buildCableShip();
+  scene.add(ship.group, sky, sun, grid);
+  const buttons = [];
+  let active = 0;
+  let pending = false;
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function render() {
+      pending = false;
+      renderer.render(scene, camera);
+      document.querySelector('#status').hidden = true;
+    });
+  }
+  function choose(i) {
+    active = i;
+    const [, eye, centre] = views[i];
+    orbit.target.fromArray(centre);
+    camera.position.fromArray(eye).sub(orbit.target).multiplyScalar(Math.max(1, 1.55 / camera.aspect));
+    camera.position.add(orbit.target);
+    orbit.update();
+    buttons.forEach((button, j) => button.setAttribute('aria-pressed', String(i === j)));
+    schedule();
+  }
+  views.forEach(function addView([name], i) {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.addEventListener('click', () => choose(i));
+    document.querySelector('nav').append(button);
+    buttons.push(button);
+  });
+  orbit.addEventListener('change', schedule);
+  new ResizeObserver(function resize() {
+    const {clientWidth:w, clientHeight:h} = host;
+    if (!w || !h) return;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w,h,false);
+    choose(active);
+  }).observe(host);
+</script>
+</html>

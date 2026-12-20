@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .station import StationLock
 from .physics import Vehicle, q_conj, q_mul, q_rot, q_from_euler, q_to_euler
 
 ACTIVE = 0.02
@@ -54,6 +55,7 @@ class ControllerGains:
 class FlightController:
     def __init__(self, vehicle: Vehicle, gains: ControllerGains | None = None):
         self.v = vehicle
+        self.station = StationLock()
         self.g = gains or ControllerGains()
         self.q_hold = vehicle.s.q.copy()
         self.depth_hold: float | None = None
@@ -61,6 +63,10 @@ class FlightController:
         self.reset_assist()
 
     def reset_assist(self) -> None:
+        self.station.reset()
+        self._reset_velocity_assist()
+
+    def _reset_velocity_assist(self) -> None:
         self.assist_level = 0
         self.profile = "normal"
         self.velocity_target = np.zeros(3)
@@ -173,7 +179,7 @@ class FlightController:
 
     def update(self, dt: float, cmd: dict, mode: str, locked: bool, keep_depth: bool,
                heading_target: float | None = None, assist: int = 0, profile: str = "normal",
-               dvl_valid: bool = True, measured=None) -> np.ndarray:
+               dvl_valid: bool = True, measured=None, station_lock=False) -> np.ndarray:
         """Return thruster commands in [-1, 1]. ``cmd`` holds surge/sway/heave/roll/pitch/yaw.
 
         ``measured`` is the sensor layer's frame. Heading, depth and position hold then servo on estimates,
@@ -181,6 +187,7 @@ class FlightController:
         """
         s = self.v.s
         q_now = s.q if measured is None else measured.q
+        station_lock = station_lock and not assist
         if not dvl_valid:
             assist = 0
         if locked:
@@ -194,7 +201,7 @@ class FlightController:
         self.assist_level = assist
         self.profile = profile if profile in PROFILES else "normal"
         if not assist:
-            self.reset_assist()
+            self._reset_velocity_assist()
             self.profile = profile if profile in PROFILES else "normal"
         roll, pitch, yaw = q_to_euler(q_now)
         c = {k: float(cmd.get(k, 0.0)) for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
@@ -278,6 +285,11 @@ class FlightController:
             self.limited = bool(np.max(np.abs(motors)) > 1.0)
             if self.limited:
                 self.velocity_integral = old_integral
+        if station_lock:
+            force = self.station.act(dt, self.v, measured, dvl_valid, c, force, torque)
+            self.limited = self.station.status == "limited"
+        elif self.station.status != "off":
+            self.station.reset()
         wrench = np.clip(np.concatenate([force, torque]), -1.5, 1.5)
         self.last_wrench = wrench
         return self.v.allocate(wrench)

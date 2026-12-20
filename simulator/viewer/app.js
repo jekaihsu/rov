@@ -37,8 +37,11 @@ import {installVoice} from './audio/voice.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DeployIntro } from './deploy_intro.js';
 import { SpoolStation } from './spool_station.js';
+import {launchesFromBoat} from './surface_set.js';
 import { placeSceneModel } from './scene_models.js';
 import { Cable } from './cable.js';
+import {createFracture} from './tether/fracture.js';
+import {createTetherOutlet} from './tether/outlet.js';
 import { buildDiveEnvironment, createFallbackSeabed } from './environment.js';
 import {updatePenNet} from './aquaculture.js';
 import { buildStructures, structureDetail } from './structures.js';
@@ -321,9 +324,7 @@ const tetherLine = new THREE.Line(new THREE.BufferGeometry()
   .setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXN * 3), 3)),
 new THREE.LineBasicMaterial({ vertexColors: true }));
 tetherLine.frustumCulled = false; scene.add(tetherLine);
-const brokenLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXN * 3), 3)),
-  new THREE.LineDashedMaterial({ color: 0xff4757, dashSize: .35, gapSize: .25 }));
-brokenLine.frustumCulled = false; brokenLine.visible = false; scene.add(brokenLine);
+let fracture;
 const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: CABLE_TUBE_ROUGHNESS, metalness: 0 });
 tubeMat.color.setScalar(CABLE_TUBE_SHADE);
 const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
@@ -354,14 +355,8 @@ function updateTether(t) {
   tetherLine.geometry.setDrawRange(0, n);
   tetherLine.geometry.attributes.position.needsUpdate = true; tetherLine.geometry.attributes.color.needsUpdate = true;
   tetherLine.visible = !t.broken;
-  // broken: dashed red
-  brokenLine.visible = !!t.broken;
-  if (t.broken) {
-    const bp = brokenLine.geometry.attributes.position.array;
-    for (let i = 0; i < n; i++) { bp[i * 3] = pts[i].x; bp[i * 3 + 1] = pts[i].y; bp[i * 3 + 2] = pts[i].z; }
-    brokenLine.geometry.setDrawRange(0, n); brokenLine.geometry.attributes.position.needsUpdate = true;
-    brokenLine.computeLineDistances();
-  }
+  if (fracture) fracture.group.visible = false;
+  if (tetherInfo?.broken !== t.broken) cable.hide();
   // cable: updated in place every frame from smoothed nodes (see renderTether)
   tetherTarget = pts; tetherInfo = t;
   if (tetherDisp.length !== pts.length) tetherDisp = pts.map((p) => p.clone());
@@ -472,7 +467,11 @@ const vision = installVision({send,canvas:renderer.domElement,getContext:()=>({r
 let photoFeedback=null;
 const photoClient=installExpeditionClient({send,getState:()=>S,getWorld:()=>W,getSession:()=>session,readOnly:!!REPLAY,
   freeDive: () => freeDive,
-  onShutter:()=>{results.photo(S?.t);photoFeedback?.shutter();careerDive.photo();},
+  onShutter(state, shot) {
+    results.photo(state?.t);
+    photoFeedback?.shutter();
+    careerDive.photo(state, shot);
+  },
   notify:text=>{cockpit.message({message:text});expeditionPanel.notify(text);},
   capture:()=>new Promise((resolve,reject)=>{
     vision.assertPhoto();
@@ -508,7 +507,7 @@ let launchLamps=null;
 installDisplayPrefs();
 const skipFrame = createFrameGate();
 const careerDive = installCareerDive({send, getWorld: () => W, getCamMode: () => camMode, readOnly: !!REPLAY,
-  showResult: outcome => results.show(outcome)});
+  getVehicle: () => activeModel, showResult: outcome => results.show(outcome)});
 const objectiveCard = installObjectiveCard({send, getSession: () => session, readOnly: !!REPLAY, career: careerDive});
 const results = installResults({send, getState: () => S, getWorld: () => W, getSession: () => session,
   readOnly: !!REPLAY, onContracts: () => objectiveCard.showContracts(), onVisible: open => music.showResults(open),
@@ -727,6 +726,7 @@ installSpawnLoadPause({
 });
 const onboarding = installOnboarding({input, readOnly: !!REPLAY});
 const pauseMenu = installPauseMenu({input, send, state: () => S, replay: !!REPLAY, tutorial: onboarding, studio,
+  currentJob: () => careerDive.contract,
   extraActions: () => [...(freeDive?.pauseActions() ?? procedurePanel.pauseActions()), ...careerDive.pauseActions(), ...results.pauseActions()]});
 installFeedbackReport({
   input,
@@ -1039,7 +1039,7 @@ function updateUI() {
   $('timeFill').style.width = lim ? clamp(100 * (sc.elapsed || 0) / lim, 0, 100) + '%' : '0%';
   $('timeFill').style.background = lim && sc.elapsed > lim * .85 ? C('--warn') : C('--jet');
   const objs = sc.objectives || [];
-  setTxt('scoreState', scoreSummary(s));
+  setTxt('scoreState', scoreSummary(s, careerDive.contract));
   setHTML('objs', objs.map((o, i) => {
     const cls = o.done ? 'done' : i === sc.current_index ? 'cur' : '';
     return `<li class="${cls}"><span class="ic">${o.done ? '✓' : i === sc.current_index ? '▶' : '○'}</span><span>${esc(o.label)}${o.hold_s ? `<span class="hint"> · 停留 ${o.hold_s}s</span>` : ''}</span><span></span><div class="track"><div class="fill" style="width:${(o.done ? 1 : o.progress || 0) * 100}%"></div></div></li>`;
@@ -1084,20 +1084,22 @@ function resize() {
   camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix();
 }
 
-// Smooth the cable like the ROV pose (states arrive at 30 Hz), pin its end to the rendered gland
-// so it never detaches from the vehicle, and draw it as a real-thickness (9.5 mm) cable.
-const _gl = new THREE.Vector3();
+// Keep the line, tube and any vehicle-side remnant on the same rendered connection.
+const pinTether = createTetherOutlet();
 function renderTether(dt) {
   const t = tetherInfo, n = tetherDisp.length;
   if (!t || n < 2) { cable.hide(); return; }
   for (let i = 0; i < n; i++) tetherDisp[i].copy(tetherTarget[i]);
-  if (!t.broken && target.init) { rovG.updateMatrixWorld(); tetherDisp[n - 1].copy(rovG.localToWorld(_gl.copy(GLAND_LOCAL))); }
+  const outlet = target.init ? pinTether(activeModel, tetherDisp, t, rovG, GLAND_LOCAL) : null;
   const lp = tetherLine.geometry.attributes.position.array;
   for (let i = 0; i < n; i++) { lp[i * 3] = tetherDisp[i].x; lp[i * 3 + 1] = tetherDisp[i].y; lp[i * 3 + 2] = tetherDisp[i].z; }
   tetherLine.geometry.attributes.position.needsUpdate = true;
-  if (t.broken) { cable.hide(); return; }
+  if (t.broken) {
+    fracture ??= createFracture(scene, cable);
+    fracture.update(tetherDisp, t, outlet);
+  }
   // Thick tube rebuild is the expensive part; the thin polyline above stays every frame for snag readability.
-  if (!cableTube.shouldRebuild(performance.now())) return;
+  if (!cableTube.shouldRebuild(performance.now()) && cable.mesh.visible) return;
   cable.update(tetherDisp, (s, out) => cableTensionColor(t, s, tetherDisp, out));
 }
 
@@ -1107,14 +1109,15 @@ const loadIntroAssets = () => (introAssetsP ||= DeployIntro.loadAssets('models/'
 function introActive() { return !!(intro && intro.playing); }
 function endIntroUI() {
   vp.classList.remove('intro'); $('skipIntro').hidden = true;
-  tetherLine.visible = true;
+  tetherLine.visible = !tetherInfo?.broken;
 }
 // held: open on the aft deck and wait; the returned function starts the launch (deployment procedure).
 async function startIntro(held = false) {
   if (params.get('chapter') === 'prologue') return null;
-  if (!W || !$('optIntro').checked || params.has('nointro')) return null;
+  if (!launchesFromBoat(W) || !$('optIntro').checked || params.has('nointro')) return null;
   if (MOVIE && movie.introDone) return;
   const assets = await loadIntroAssets();
+  if (!launchesFromBoat(W) || resultsOpen()) return null;
   introStarts++;
   if (intro) { intro.dispose(); intro = null; }
   intro = new DeployIntro(scene, { spool: W.spool || [-4, 0, 0], start: startPresentation.introStart(W, S?.pos || [0, 0, 3]), seabed: W.seabed_depth || 30, assets });
@@ -1346,7 +1349,12 @@ function renderFrame(now) {
   else if (target.init) {
     renderState.update(S, rep);
   }
-  if (!inIntro) renderTether(dt); else { cable.hide(); tetherLine.visible = false; }
+  if (!inIntro) renderTether(dt);
+  else {
+    cable.hide();
+    tetherLine.visible = false;
+    if (fracture) fracture.group.visible = false;
+  }
   // rotors
   if (S && rotorOf.length) {
     rotorOf.forEach((r, j) => {

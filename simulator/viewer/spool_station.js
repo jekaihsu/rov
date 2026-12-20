@@ -21,7 +21,7 @@ import {releaseLodQuality} from './model_lod.js';
 import {shotById} from './crew/stage.js';
 import {DistanceCrew, crewDetailAllowed} from './crew/distance.js';
 import {placeWorkBoat} from './deploy_intro.js';
-import {surfacePlan} from './surface_set.js';
+import {launchesFromBoat} from './surface_set.js';
 import {hiddenByWater, localBoundingSphere} from './water_cull.js';
 
 const LABEL_LIFT = 1.2;
@@ -111,7 +111,7 @@ export class SpoolStation {
     this.clear();
     const generation = ++this.generation;
     // An indoor pool is worked from its edge, not from a boat.
-    if (!world?.spool || surfacePlan(world).kind === 'indoor') return;
+    if (!launchesFromBoat(world)) return;
     const assets = await this.loadAssets().catch(() => ({}));
     if (generation !== this.generation) return;
     const boat = placeWorkBoat(assets, world.spool, start);

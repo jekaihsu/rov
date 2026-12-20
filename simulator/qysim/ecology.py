@@ -59,6 +59,9 @@ def create_habitat(world, biome: str, seed: int, keep_clear=(), placed=None, pat
     rng = np.random.default_rng(np.random.SeedSequence([seed, 8271]))
     entities = []
     schools = []
+    # An indoor tank has only its authored training fixtures. Skip marine colliders as well as visuals.
+    if biome == "pool":
+        return entities, schools
     if biome == "aquaculture":
         for k in range(8):
             phase = k * math.tau / 8
@@ -200,21 +203,59 @@ def _escape_hole(world):
     return np.asarray(hole, float)
 
 
+def line_avoidance(centres, vehicles):
+    """Local escape velocity from the nearest passing span, not from a chord across a broken line.
+
+    A slow longitudinal feed is quiet. A transverse sweep displaces more water and is more salient.
+    The 2.4 m perception radius and response are provisional visual behaviour, not fish telemetry.
+    """
+    dodge = np.zeros_like(centres, dtype=float)
+    for vehicle in vehicles:
+        for key in ("tether", "tail"):
+            line = vehicle.get(key)
+            if line is None or len(line[0]) < 2:
+                continue
+            x, v = np.asarray(line[0], float), np.asarray(line[1], float)
+            # Most schools are far from the length of cable in the water.
+            mask = np.all((centres > x.min(axis=0) - 2.4) & (centres < x.max(axis=0) + 2.4), axis=1)
+            if not mask.any():
+                continue
+            span = np.diff(x, axis=0)
+            lengths = np.maximum(1e-9, np.einsum("ij,ij->i", span, span))
+            delta = centres[mask, None, :] - x[:-1]
+            u = np.clip(np.einsum("ijk,jk->ij", delta, span) / lengths, 0., 1.)
+            away = delta - u[:, :, None] * span
+            distance = np.linalg.norm(away, axis=2)
+            velocity = v[:-1] + u[:, :, None] * np.diff(v, axis=0)
+            parallel = np.einsum("ijk,jk->ij", velocity, span) / lengths
+            sweep = velocity - parallel[:, :, None] * span
+            speed = np.linalg.norm(sweep, axis=2)
+            response = np.clip((speed - .1) * 1.8, 0., 1.) * np.maximum(0., 1. - distance / 2.4)
+            i = np.arange(len(away))
+            j = response.argmax(axis=1)
+            direction = away[i, j] + .15 * sweep[i, j]
+            dodge[mask] += direction * (response[i, j] / np.maximum(.05, np.linalg.norm(direction, axis=1)))[:, None]
+    return dodge
+
+
 def step_schools(world, dt, vehicles):
     escape = _escape_hole(world)
     schools = world.fish_schools
     if not schools:
         return
     positions = [np.asarray(school["pos"], float) for school in schools]
-    opening = world.sdf_pairs(np.stack(positions))
+    centres = np.stack(positions)
+    opening = world.sdf_pairs(centres)
+    avoidance = line_avoidance(centres, vehicles)
     draft = []
-    for school, p, surface in zip(schools, positions, opening):
+    for school, p, surface, dodge in zip(schools, positions, opening, avoidance):
         phase = school["phase"]
         angle = world.time * .06 + phase
         radius = 10 if school.get("pen") else 5
         target = school["home"] + np.array([math.cos(angle) * radius, math.sin(angle) * radius, math.sin(angle*.7)*.6])
         desired = (target - p) * .25
         desired += world.current_at(p, world.time) * .35
+        desired += dodge
         for vehicle in vehicles:
             away = p - np.asarray(vehicle["pos"], float)
             distance = np.linalg.norm(away)

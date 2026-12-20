@@ -20,5 +20,8 @@
   "angleDrift": "撮影角が参照からずれている",
   "measureSoft": "軟質付着 {cm} cm",
   "measureHard": "硬質付着 {cm} cm",
-  "measurePlain": "{cm} cm"
+  "measurePlain": "{cm} cm",
+  "obscured": "対象が隠れています。角度を変えて撮り直してください。",
+  "capture": "深度 {depth} m · 針路 {yaw}° · 潜航 {time} s",
+  "station": "先ほどの位置で静止して撮影してください。"
 }

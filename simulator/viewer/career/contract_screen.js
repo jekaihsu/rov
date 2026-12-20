@@ -18,9 +18,12 @@ import {
 import { MEDALS, medalLabel } from '../play/results_model.js';
 import { vehicleName } from '../fleet_names.js';
 import { moneyText } from './board.js';
+import { markings, nextOption, preferredMarking, vehicleFit } from './fitting.js';
 import {
   clientLabel, contractStatus, contractView, gradeFor, hasLicence, itemLabel, jobLabel,
 } from './rules.js';
+import { COPY } from './copy.js';
+import { incidentText, previousIncident } from './incidents.js';
 import { DELIVERABLE_KIND_LABELS } from './scoring.js';
 
 import { localize } from '../i18n/index.js';
@@ -43,6 +46,14 @@ const STRINGS = localize('career.contract_screen', {
   equipment: '{label}',
   equipmentFull: '裝備：{label}',
   vehicles: '可派載具',
+  cycleTool: '更換工具 · {label} ›',
+  noTool: '空載',
+  autoTool: '已自動安裝 · {label}',
+  cycleMark: '標記 · {label} ›',
+  none: '無',
+  hazard: '警示斜紋',
+  number: '巡檢編號',
+  dive: '潛水旗',
   medalsTitle: '獎章目標',
   medalItem: '{medal} {min} 分',
   repeat: '已完成過：再接可領 {rate}% 報酬。',
@@ -97,12 +108,55 @@ export function buildContractScreen(ctx) {
   back.addEventListener('click', function goBack() {
     ctx.back();
   });
-  hero.chips.after(vehicles);
+  const fittings = element('div', 'menu-stickers');
+  const tool = element('button', 'menu-chip');
+  const marking = element('button', 'menu-chip');
+  tool.type = marking.type = 'button';
+  tool.id = 'contractTool';
+  marking.id = 'contractMarking';
+  hero.chips.after(vehicles, fittings);
   hero.actions.append(accept, detailButton('contractDetails', sheet), back);
   root.append(summary, hero.element);
   let contract = null;
   let model = 'x1';
   let confirming = false;
+  let fit = null;
+  let options = [];
+  let preset = 'none';
+
+  function renderFittings() {
+    const { save, data } = career;
+    fit = vehicleFit(save, data, contract, model);
+    options = markings(save, data, model, ctx.steamEdition);
+    preset = preferredMarking(save, model, options, ctx.choice.sticker);
+    const cosmetic = data.items.find(item => item.sticker === preset);
+    const label = cosmetic ? itemLabel(data, cosmetic.id) : STRINGS[preset];
+    marking.textContent = STRINGS.cycleMark.replace('{label}', label);
+    const current = fit.mounted[0];
+    const controls = [];
+    if (!fit.required.length && fit.tools.length) {
+      tool.textContent = STRINGS.cycleTool.replace('{label}', current ? itemLabel(data, current) : STRINGS.noTool);
+      controls.push(tool);
+    }
+    fittings.replaceChildren(...controls, marking);
+    ctx.stage.setTools(model, fit.mounted);
+    ctx.stage.setSticker(preset);
+  }
+  function refreshFit(button) {
+    career.commit();
+    renderFittings();
+    button.focus({ preventScroll: true });
+  }
+  tool.addEventListener('click', function changeTool() {
+    const next = nextOption(['', ...fit.tools], fit.mounted[0] || '');
+    if (next) career.save.vehicles[model].tool = next;
+    else delete career.save.vehicles[model].tool;
+    refreshFit(tool);
+  });
+  marking.addEventListener('click', function changeMarking() {
+    career.save.vehicles[model].marking = nextOption(options, preset);
+    refreshFit(marking);
+  });
 
   function renderVehicles() {
     vehicles.replaceChildren(...contract.vehicles.map(function vehicleChip(id) {
@@ -113,7 +167,7 @@ export function buildContractScreen(ctx) {
       button.addEventListener('click', function chooseVehicle() {
         model = id;
         ctx.selectModel(id);
-        renderVehicles();
+        render();
         vehicles.querySelector(`[data-vehicle="${id}"]`)?.focus({ preventScroll: true });
       });
       return button;
@@ -128,11 +182,12 @@ export function buildContractScreen(ctx) {
       short: STRINGS.licence.replace('{label}', grade),
       full: STRINGS.licenceFull.replace('{label}', grade),
     }];
-    for (const id of contract.equipment || []) {
+    for (const id of fit.required) {
       const label = itemLabel(data, id);
+      const mounted = fit.mounted.includes(id);
       list.push({
-        ok: save.owned.includes(id),
-        short: STRINGS.equipment.replace('{label}', label),
+        ok: mounted,
+        short: (mounted ? STRINGS.autoTool : STRINGS.equipment).replace('{label}', label),
         full: STRINGS.equipmentFull.replace('{label}', label),
       });
     }
@@ -180,6 +235,8 @@ export function buildContractScreen(ctx) {
     if (contract.provisional) notes.push(STRINGS.provisional);
     const client = `${clientLabel(data, contract.client)}｜${contract.clientName}`;
     sheet.section(STRINGS.client, paragraph(client));
+    const report = incidentText(previousIncident(career.save, contract.id));
+    if (report) sheet.section(COPY.tetherIncident.tag, paragraph(report));
     sheet.section(STRINGS.brief, paragraph(contract.brief), paragraph(notes.filter(Boolean).join(' ')));
     if (facts) {
       sheet.section(STRINGS.site, paragraph(STRINGS.siteLine.replace('{depth}', fixed(facts.deep))
@@ -219,16 +276,18 @@ export function buildContractScreen(ctx) {
     hero.setTitle(contract.title);
     const scene = career.sceneFor(contract.scenario);
     const facts = scene ? siteFacts(scene) : null;
+    if (!contract.vehicles.includes(model)) model = contract.vehicles[0];
+    if (ctx.choice.model !== model) ctx.selectModel(model);
+    renderFittings();
     const needs = requirements(status);
     renderStats(facts);
     renderChips(needs);
     renderSheet(status, needs, facts);
-    if (!contract.vehicles.includes(model)) model = contract.vehicles[0];
     renderVehicles();
-    accept.disabled = !status.available;
+    accept.disabled = !status.available || !fit.ready;
     let label = contract.exam ? STRINGS.acceptExam : STRINGS.accept;
     if (confirming) label = STRINGS.confirmExam;
-    if (!status.available) label = STRINGS.locked;
+    if (accept.disabled) label = STRINGS.locked;
     acceptText.textContent = label;
     accept.dataset.confirming = String(confirming);
   }
@@ -239,19 +298,24 @@ export function buildContractScreen(ctx) {
       render();
       return;
     }
+    ctx.selectSticker(preset);
     ctx.launchContract(contract, model);
   });
   return {
     element: root,
-    pose: 'briefing',
+    pose: 'fitting',
     // The site the 3D stage shows behind the work order.
     sceneKey() {
       return contract?.scenario || '';
     },
     show(next) {
-      contract = next ? contractView(next) : null;
+      contract = next ? contractView(next, career.save) : null;
       confirming = false;
       model = ctx.choice.model;
+    },
+    leave() {
+      ctx.stage.setTools(model, []);
+      ctx.stage.setSticker(ctx.choice.sticker);
     },
     enter() {
       confirming = false;

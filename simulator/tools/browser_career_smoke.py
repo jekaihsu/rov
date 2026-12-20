@@ -106,6 +106,7 @@ def run():
         assert page.locator('#resultsLicence').is_visible()
         assert '開放水域熟悉' in page.locator('#resultsUnlocks').inner_text()
         page.wait_for_function('document.activeElement?.id === "resultsNext"', timeout=timeout(5000))
+        assert not page.evaluate('window.__intro?.()?.playing'), 'a pool job cannot launch from an offshore vessel'
         shot(page, 'results-pay')
         page.click('#resultsNext')
         page.wait_for_function('window.__menu?.ready && window.__menu.screen === "board"', timeout=timeout(90000))

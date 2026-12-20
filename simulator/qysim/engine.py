@@ -83,6 +83,35 @@ def _body_to_world(q: np.ndarray) -> np.ndarray:
                      [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
 
+def bundle_vehicle_flows(world, vehicles) -> None:
+    """One flow sample for every tether, hull, loose object and school this tick.
+
+    The tether sample uses the nodes as they stand. If ``Tether.step`` then seats a jumped
+    gland, it drops this block and samples the moved nodes itself.
+    """
+    bundle = getattr(world, "bundle_currents", None)
+    if bundle is None:
+        return
+    arrays = []
+    for sim in vehicles:
+        tether = getattr(sim, "tether", None)
+        query = getattr(sim, "flow_query_points", None)
+        if tether is None or not callable(query):
+            continue
+        arrays.append(tether.x)
+        if getattr(tether, "tail", None) is not None:
+            arrays.append(tether.tail.x)
+        arrays.append(query())
+    for ob in getattr(world, "work_objects", {}).values():
+        if ob["held_by"] is not None or ob.get("anchored"):
+            continue
+        arrays.append(ob["pos"])
+    for school in getattr(world, "fish_schools", []):
+        arrays.append(school["pos"])
+    if arrays:
+        bundle(arrays)
+
+
 def vehicle_world_source(sim) -> dict:
     """A vehicle as seen by ``World.step``: pose, mean thrust and per-thruster jets for the silt model."""
     v, s = sim.vehicle, sim.vehicle.s
@@ -105,6 +134,8 @@ def vehicle_world_source(sim) -> dict:
     tether = getattr(sim, "tether", None)
     if tether is not None:
         source["tether"] = (tether.x, tether.v, tether.p.node_radius)
+        if getattr(tether, "tail", None) is not None:
+            source["tail"] = (tether.tail.x, tether.tail.v, tether.p.node_radius)
     return source
 
 
@@ -400,6 +431,7 @@ class Simulator:
         self.last_pilot = pilot                    # final command (pilot or autopilot), for recordings
         if update_world:
             self.world.current.step_gust(dt, self.current_rng)
+            bundle_vehicle_flows(self.world, (self,))
         v.current_ned = self._sample_flow(s)
         v.current_accel_ned = self._flow_accel.update(v.current_ned, dt)
         operation_wrench = self.operations.step(dt)
@@ -410,8 +442,11 @@ class Simulator:
         dvl_valid = bool(0.1 <= altitude <= 100.0 and np.all(np.isfinite(v.world_velocity())))
         if measured is not None:
             dvl_valid = measured.dvl_valid
+        station = (rc.station_lock and measured is not None and not self.remote_control and not self.input_latched and
+                   failsafe is None and self.nav.mode == "IDLE" and self.nav.hold is None)
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured, station_lock=station)
+        thr = thr * self.health
         thr = self.power.apply(self, thr * self.thermal.thrust_scale, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity(), s.omega)
         n_events = len(self.world.events)
@@ -1098,6 +1133,10 @@ class Simulator:
             "thermal": self.thermal.state(),
             "leak": {"detected": bool(self.leak)},
         }
+        # This mode requires actual DVL feedback. Ideal telemetry keeps its original schema.
+        if not self.sensors.ideal:
+            state["rc"]["station_lock"] = rc.station_lock
+            state["assist"].update(station_lock_supported=True, station_lock=self.controller.station.status)
         # Optional: only a vehicle that opted into the deployment procedure reports it (PROTOCOL.md).
         if self.procedure.active:
             state["procedure"] = self.procedure.state()
@@ -1153,6 +1192,8 @@ class Simulator:
     # ── viewer commands ───────────────────────────────────────────────────
     def apply_viewer_rc(self, msg: dict, *, partial: bool = False) -> None:
         # Each packet must opt in, so old clients retain manual semantics.
+        if not partial or "station_lock" in msg:
+            self.rc_physical.station_lock = msg.get("station_lock") is True and not self.sensors.ideal
         default_assist = self.rc_physical.assist if partial else 0
         default_profile = self.rc_physical.profile if partial else "normal"
         assist = msg.get("assist", default_assist)

@@ -48,6 +48,21 @@
       "title": "第二章 · 養殖場",
       "summary": "青灣箱網：網衣巡檢、死魚回收，與破網逃魚緊急處理。需要二級駕駛員執照。",
       "scenario": "aquaculture_pen"
+    },
+    {
+      "id": "ch3",
+      "title": "第三章 · 平潮窗口",
+      "summary": "八月，風場回傳斷續。兩張工單要各自留存原片。"
+    },
+    {
+      "id": "ch4",
+      "title": "第四章 · 紙上的斷點",
+      "summary": "九月，礫環海峽。從一張底片追到畫面外的物件。"
+    },
+    {
+      "id": "ch5",
+      "title": "第五章 · 接通以後",
+      "summary": "十月，吊班喊停。再次放行時，把修復段帶回岸台。"
     }
   ],
   "contracts": [
@@ -2247,6 +2262,873 @@
             1
           ],
           "radius": 3.5
+        }
+      ]
+    },
+    {
+      "id": "c3_window",
+      "chapter": "ch3",
+      "order": 10,
+      "client": "marine_works",
+      "job": "gvi",
+      "scenario": "wind_set",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "falcon"
+      ],
+      "licence": "grade2",
+      "pay": 2600,
+      "reputation": 3,
+      "title": "平潮的三秒",
+      "clientName": "風場維運班",
+      "summary": "穩住機身，留下 C 腿陽極原片。",
+      "brief": "在 C 腿西南側朝東北，深度 12 m。穩住三秒，拍齊陽極兩端。向南退離鋼架，再向東南回艇。",
+      "radio": {
+        "speaker": "周楷",
+        "start": "東流會送你過去，別急著加推。",
+        "done": "原片時間我抄好了。北邊還有一張單。",
+        "partial": "沒看清的格子先留白。",
+        "lines": [
+          {
+            "when": "steady",
+            "speaker": "周楷",
+            "text": "深度穩了。看著上下兩端，別讓橫流帶走。"
+          },
+          {
+            "when": "anode",
+            "speaker": "方晴",
+            "text": "時間記下來了。向南退開，再往東南回艇。"
+          },
+          {
+            "when": "licence",
+            "speaker": "林岑",
+            "text": "這張留給明年比對。一級考核通過。"
+          }
+        ]
+      },
+      "requires": [
+        "c2_escape_event"
+      ],
+      "deliverables": [
+        {
+          "id": "steady",
+          "kind": "station_keep",
+          "point": [
+            -7.15,
+            -8.4,
+            12
+          ],
+          "hold_s": 3,
+          "radius": 1.25,
+          "label": "在 C 腿外穩住三秒",
+          "continuous": true
+        },
+        {
+          "id": "anode",
+          "kind": "photo",
+          "point": [
+            -5.936,
+            -5.936,
+            11.96
+          ],
+          "standoff": [
+            1.5,
+            4.5
+          ],
+          "label": "拍 C 腿陽極",
+          "after": "steady",
+          "frame": [
+            [
+              -5.9074,
+              -5.9074,
+              11.1086
+            ],
+            [
+              -5.964,
+              -5.964,
+              12.8067
+            ]
+          ]
+        },
+        {
+          "id": "withdraw",
+          "kind": "checkpoint",
+          "point": [
+            -18,
+            4,
+            8
+          ],
+          "radius": 4,
+          "label": "從鋼架南面繞往東南，升至 8 m",
+          "after": "anode"
+        },
+        {
+          "id": "return",
+          "kind": "surface",
+          "point": [
+            -26,
+            20,
+            0.8
+          ],
+          "radius": 3.5,
+          "label": "回東南側艇邊上浮至 1 m 內",
+          "after": "withdraw",
+          "depth_range": [
+            0,
+            1
+          ]
+        }
+      ],
+      "exam": {
+        "grants": "grade1"
+      }
+    },
+    {
+      "id": "c3_handoff",
+      "chapter": "ch3",
+      "order": 20,
+      "client": "marine_works",
+      "job": "gvi",
+      "scenario": "wind_shadow",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "falcon"
+      ],
+      "licence": "grade1",
+      "pay": 3200,
+      "reputation": 3,
+      "title": "兩份班簿",
+      "clientName": "風場維運班",
+      "summary": "繞過立管取得 B 腿側照，完成資深考核。",
+      "brief": "朝南拍立管和托架，從北側橫移向東。在 B 腿北面 12 m 穩住三秒，朝西南拍齊陽極兩端，再回西北側小艇。",
+      "radio": {
+        "speaker": "林岑",
+        "start": "那根是風場立管，別把外海電信單混進來。",
+        "done": "兩張分開存。外海那張，明早跟船去。",
+        "partial": "交已查區，剩下交給下一班。",
+        "lines": [
+          {
+            "when": "pipe",
+            "speaker": "馬力",
+            "text": "托架看清了。從北面走，慢慢往東移。"
+          },
+          {
+            "when": "clear",
+            "speaker": "周楷",
+            "text": "向西南看。只拍陽極，別鑽進鋼架。"
+          },
+          {
+            "when": "licence",
+            "speaker": "林岑",
+            "text": "資深考核通過。明早那張電信單，你主駕。"
+          }
+        ]
+      },
+      "requires": [
+        "c3_window"
+      ],
+      "deliverables": [
+        {
+          "id": "pipe",
+          "kind": "photo",
+          "point": [
+            7.3,
+            -7.4,
+            12
+          ],
+          "standoff": [
+            1.5,
+            4
+          ],
+          "label": "拍立管與托架",
+          "frame": [
+            [
+              7.3,
+              -7.4,
+              11.3
+            ],
+            [
+              6.85,
+              -6.92,
+              11.3
+            ]
+          ]
+        },
+        {
+          "id": "clear",
+          "kind": "station_keep",
+          "point": [
+            8.1,
+            -4.85,
+            12
+          ],
+          "hold_s": 3,
+          "radius": 1.25,
+          "label": "停在 B 腿外三秒",
+          "after": "pipe",
+          "continuous": true
+        },
+        {
+          "id": "brace",
+          "kind": "photo",
+          "point": [
+            5.936,
+            -5.936,
+            11.96
+          ],
+          "standoff": [
+            1.3,
+            3.8
+          ],
+          "label": "拍 B 腿陽極",
+          "after": "clear",
+          "frame": [
+            [
+              5.9074,
+              -5.9074,
+              11.1086
+            ],
+            [
+              5.964,
+              -5.964,
+              12.8067
+            ]
+          ]
+        },
+        {
+          "id": "withdraw",
+          "kind": "checkpoint",
+          "point": [
+            16,
+            -11,
+            8
+          ],
+          "radius": 4,
+          "label": "向西北退出鋼架，升至 8 m",
+          "after": "brace"
+        },
+        {
+          "id": "return",
+          "kind": "surface",
+          "point": [
+            24,
+            -18,
+            0.8
+          ],
+          "radius": 3.5,
+          "label": "回西北側艇邊上浮至 1 m 內",
+          "after": "withdraw",
+          "depth_range": [
+            0,
+            1
+          ]
+        }
+      ],
+      "exam": {
+        "grants": "senior"
+      }
+    },
+    {
+      "id": "c4_negative",
+      "chapter": "ch4",
+      "order": 10,
+      "client": "marine_works",
+      "job": "gvi",
+      "scenario": "cable_survey",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "falcon"
+      ],
+      "licence": "senior",
+      "pay": 4200,
+      "reputation": 3,
+      "title": "兩頁底片",
+      "clientName": "海纜修復班",
+      "summary": "把斷端與拖痕放進同一張照片，再近拍外皮。",
+      "brief": "在斷端 4 m 外確認隔離放行，向北俯拍。把兩個斷端和拖痕同框，再靠近東端外皮。離底留餘裕，水濁就退。",
+      "radio": {
+        "speaker": "谷弦",
+        "start": "風場那頁抽開。今天只看電信纜。",
+        "done": "原片收到了。右邊那塊硬殼，請再補一張。",
+        "partial": "現有原片照收，缺頁交補班。",
+        "lines": [
+          {
+            "when": "permit",
+            "speaker": "谷弦",
+            "text": "兩端都要留在畫面裡，旁邊那道泥脊也要。"
+          },
+          {
+            "when": "frame",
+            "speaker": "谷弦",
+            "text": "現在靠近東端。只拍外皮，別攪底。"
+          }
+        ]
+      },
+      "requires": [
+        "c3_handoff"
+      ],
+      "deliverables": [
+        {
+          "id": "permit",
+          "kind": "confirm",
+          "label": "確認隔離與放行"
+        },
+        {
+          "id": "frame",
+          "kind": "photo",
+          "point": [
+            10.43,
+            0,
+            23.5
+          ],
+          "standoff": [
+            2.1,
+            4
+          ],
+          "label": "斷端與拖痕同框",
+          "after": "permit",
+          "frame": [
+            [
+              10.43,
+              -0.43,
+              24.88
+            ],
+            [
+              10.43,
+              0.43,
+              24.88
+            ],
+            [
+              9.5,
+              -0.74,
+              24.96
+            ],
+            [
+              11.7,
+              0.75,
+              24.95
+            ]
+          ],
+          "face": [
+            10.43,
+            0,
+            24.88
+          ]
+        },
+        {
+          "id": "end",
+          "kind": "photo",
+          "point": [
+            10.43,
+            0.43,
+            24.05
+          ],
+          "standoff": [
+            0.68,
+            1.65
+          ],
+          "label": "東側外皮近照",
+          "after": "frame",
+          "frame": [
+            [
+              10.29,
+              0.74,
+              24.904
+            ]
+          ],
+          "face": [
+            10.43,
+            0.43,
+            24.88
+          ]
+        },
+        {
+          "id": "withdraw",
+          "kind": "checkpoint",
+          "point": [
+            4,
+            -1,
+            12
+          ],
+          "radius": 4,
+          "label": "沿來路升至艇側 12 m 回收區",
+          "after": "end"
+        },
+        {
+          "id": "return",
+          "kind": "surface",
+          "point": [
+            1,
+            -2,
+            0.8
+          ],
+          "radius": 3.5,
+          "label": "退回小艇上浮",
+          "after": "withdraw",
+          "depth_range": [
+            0,
+            1
+          ]
+        }
+      ],
+      "hazards": [
+        {
+          "id": "frame",
+          "point": [
+            10.43,
+            0,
+            24.88
+          ],
+          "label": "未確認隔離放行就進入斷端區",
+          "radius": 4,
+          "until": "permit",
+          "points": 20
+        }
+      ]
+    },
+    {
+      "id": "c4_perimeter",
+      "chapter": "ch4",
+      "order": 20,
+      "client": "marine_works",
+      "job": "gvi",
+      "scenario": "cable_survey",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "falcon"
+      ],
+      "licence": "senior",
+      "pay": 3900,
+      "reputation": 3,
+      "title": "框外",
+      "clientName": "海纜修復班",
+      "summary": "用岩面作參照，記下硬殼的相對位置。",
+      "brief": "先拍東側岩面，再保持至少 1.8 m 距離把硬殼拍進去。留在原處，定位跳動時不能填精確船位。",
+      "radio": {
+        "speaker": "林岑",
+        "start": "先找前班拍過的岩面。",
+        "done": "用途待查。收纜班另核了海事紀錄，九月這段是錨拖斷的。",
+        "partial": "缺少參照，留下原片，不推算船位。",
+        "lines": [
+          {
+            "when": "rock",
+            "speaker": "周楷",
+            "text": "船位又跳了。把岩面留在框內，鏡頭移向左邊的硬殼。"
+          },
+          {
+            "when": "case",
+            "speaker": "林岑",
+            "text": "位置只記相對岩面。用途待查，東西留在原處。"
+          }
+        ]
+      },
+      "requires": [
+        "c4_negative"
+      ],
+      "deliverables": [
+        {
+          "id": "rock",
+          "kind": "photo",
+          "point": [
+            11,
+            3,
+            23.5
+          ],
+          "standoff": [
+            2.1,
+            4
+          ],
+          "label": "拍東側岩面",
+          "frame": [
+            [
+              11.3,
+              3.3,
+              24.68
+            ]
+          ],
+          "face": [
+            11,
+            3,
+            24.6
+          ]
+        },
+        {
+          "id": "case",
+          "kind": "photo",
+          "point": [
+            11.1,
+            2.31,
+            23.6
+          ],
+          "standoff": [
+            1.8,
+            3.6
+          ],
+          "label": "拍硬殼與岩面",
+          "after": "rock",
+          "frame": [
+            [
+              11.35,
+              2.29,
+              24.92
+            ],
+            [
+              11,
+              3,
+              24.6
+            ]
+          ],
+          "face": [
+            11.1,
+            2.31,
+            24.9
+          ]
+        },
+        {
+          "id": "hold",
+          "kind": "confirm",
+          "label": "標記用途待查，原位留置",
+          "after": "case"
+        },
+        {
+          "id": "withdraw",
+          "kind": "checkpoint",
+          "point": [
+            4,
+            -1,
+            12
+          ],
+          "radius": 4,
+          "label": "沿來路升至艇側 12 m 回收區",
+          "after": "hold"
+        },
+        {
+          "id": "return",
+          "kind": "surface",
+          "point": [
+            1,
+            -2,
+            0.8
+          ],
+          "radius": 3.5,
+          "label": "回艇上浮",
+          "after": "withdraw",
+          "depth_range": [
+            0,
+            1
+          ]
+        }
+      ],
+      "hazards": [
+        {
+          "id": "case",
+          "point": [
+            11.1,
+            2.31,
+            24.9
+          ],
+          "label": "進入硬殼周圍 1.8 m 留置區",
+          "radius": 1.8,
+          "until": "return",
+          "points": 20
+        }
+      ]
+    },
+    {
+      "id": "c5_suspend",
+      "chapter": "ch5",
+      "order": 10,
+      "client": "marine_works",
+      "job": "gvi",
+      "scenario": "cable_survey",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "falcon"
+      ],
+      "licence": "senior",
+      "pay": 3000,
+      "reputation": 3,
+      "title": "吊班暫停",
+      "clientName": "修纜船值班桌",
+      "summary": "從回收通道外取景，收到停工令就撤回。",
+      "brief": "岸台確認民用海纜遇襲。從通道南側向下拍近段，查有無舊網。留在站位等甲板通報，別跨過海纜。",
+      "radio": {
+        "speaker": "方晴",
+        "start": "岸上只剩備援，診所又在抄名單。",
+        "done": "吊具停妥。只簽近段，遠段留給下一班。",
+        "partial": "我在艇邊接你。",
+        "lines": [
+          {
+            "when": "lane",
+            "speaker": "谷弦",
+            "text": "外船逼近，船長下令停工。吊具已停。請覆誦。"
+          },
+          {
+            "when": "stop",
+            "speaker": "方晴",
+            "text": "停工時間記好了。艇邊可以回收，沿來路退。"
+          }
+        ]
+      },
+      "requires": [
+        "c4_perimeter"
+      ],
+      "deliverables": [
+        {
+          "id": "outside",
+          "kind": "station_keep",
+          "point": [
+            7.5,
+            -1,
+            23.6
+          ],
+          "hold_s": 3,
+          "radius": 1.25,
+          "label": "停在通道外",
+          "continuous": true
+        },
+        {
+          "id": "lane",
+          "kind": "photo",
+          "point": [
+            10,
+            -1.4,
+            23.6
+          ],
+          "standoff": [
+            2.1,
+            4
+          ],
+          "label": "回拍近端",
+          "after": "outside",
+          "frame": [
+            [
+              10,
+              -2.2,
+              24.956
+            ],
+            [
+              10.3,
+              -0.72,
+              24.902
+            ]
+          ],
+          "face": [
+            10,
+            -1.4,
+            24.954
+          ]
+        },
+        {
+          "id": "stop",
+          "kind": "confirm",
+          "label": "覆誦停工令，標記遠段未查",
+          "after": "lane"
+        },
+        {
+          "id": "withdraw",
+          "kind": "checkpoint",
+          "point": [
+            4,
+            -1,
+            12
+          ],
+          "radius": 4,
+          "label": "沿來路升至艇側 12 m 回收區",
+          "after": "stop"
+        },
+        {
+          "id": "return",
+          "kind": "surface",
+          "point": [
+            1,
+            -2,
+            0.8
+          ],
+          "radius": 3.5,
+          "label": "退出工作區並上浮",
+          "after": "withdraw",
+          "depth_range": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c5_callback",
+      "chapter": "ch5",
+      "order": 20,
+      "client": "marine_works",
+      "job": "gvi",
+      "scenario": "cable_recheck",
+      "runtime": "deliverables",
+      "vehicles": [
+        "x1",
+        "falcon"
+      ],
+      "licence": "senior",
+      "pay": 5400,
+      "reputation": 3,
+      "title": "第一通回電",
+      "clientName": "海纜修復班",
+      "summary": "複查接續前後的支承，記下能見範圍。",
+      "brief": "船方重新放行。由西向東拍支承和套管，避開泥霧。岸端測試由值班台另做。",
+      "radio": {
+        "speaker": "方晴",
+        "start": "接續段放回去了。用上次那張地貌照找路。",
+        "done": "岸測通了，診所先接。家裡那則留言，晚了三個鐘頭才到。",
+        "partial": "能看清的先交。我請馬力帶補班。",
+        "lines": [
+          {
+            "when": "west",
+            "speaker": "谷弦",
+            "text": "往東平移，套管兩頭都要拍到。"
+          },
+          {
+            "when": "east",
+            "speaker": "余禾",
+            "text": "只簽看得清的地方。線路我從岸上測。"
+          }
+        ]
+      },
+      "requires": [
+        "c5_suspend"
+      ],
+      "deliverables": [
+        {
+          "id": "west",
+          "kind": "photo",
+          "point": [
+            10,
+            -1.4,
+            23.9
+          ],
+          "standoff": [
+            1.0,
+            3.5
+          ],
+          "label": "拍西側支承",
+          "frame": [
+            [
+              10,
+              -1.95,
+              24.955
+            ],
+            [
+              10,
+              -0.9,
+              24.94
+            ]
+          ],
+          "face": [
+            10,
+            -1.4,
+            24.954
+          ]
+        },
+        {
+          "id": "sleeve",
+          "kind": "photo",
+          "point": [
+            10,
+            0,
+            23.9
+          ],
+          "standoff": [
+            0.8,
+            2.5
+          ],
+          "label": "拍接續套管",
+          "after": "west",
+          "frame": [
+            [
+              10,
+              -0.61,
+              24.93
+            ],
+            [
+              10,
+              0.61,
+              24.93
+            ]
+          ],
+          "face": [
+            10,
+            0,
+            24.93
+          ]
+        },
+        {
+          "id": "east",
+          "kind": "photo",
+          "point": [
+            10,
+            1.4,
+            23.9
+          ],
+          "standoff": [
+            1.0,
+            3.5
+          ],
+          "label": "拍東側支承",
+          "after": "sleeve",
+          "frame": [
+            [
+              10,
+              0.9,
+              24.94
+            ],
+            [
+              10,
+              1.95,
+              24.955
+            ]
+          ],
+          "face": [
+            10,
+            1.4,
+            24.954
+          ]
+        },
+        {
+          "id": "scope",
+          "kind": "confirm",
+          "label": "僅簽可見外觀，泥覆區留白",
+          "after": "east"
+        },
+        {
+          "id": "withdraw",
+          "kind": "checkpoint",
+          "point": [
+            4,
+            -1,
+            12
+          ],
+          "radius": 4,
+          "label": "沿來路升至艇側 12 m 回收區",
+          "after": "scope"
+        },
+        {
+          "id": "return",
+          "kind": "surface",
+          "point": [
+            1,
+            -2,
+            0.8
+          ],
+          "radius": 3.5,
+          "label": "回小艇上浮",
+          "after": "withdraw",
+          "depth_range": [
+            0,
+            1
+          ]
         }
       ]
     }

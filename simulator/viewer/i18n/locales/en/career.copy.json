@@ -43,6 +43,18 @@
     "ch2": {
       "title": "Chapter 2 · Fish farms",
       "summary": "Qingwan pens: net inspection, mort recovery and a torn-net escape emergency. Requires a Class II pilot licence."
+    },
+    "ch3": {
+      "title": "Chapter 3 · Slack water",
+      "summary": "August. Wind farm telemetry falters. Keep the original files separate."
+    },
+    "ch4": {
+      "title": "Chapter 4 · The break on paper",
+      "summary": "September. A shape at the edge of a frame calls for a second dive."
+    },
+    "ch5": {
+      "title": "Chapter 5 · Back on the line",
+      "summary": "October. Lifting stops. Return when cleared to inspect the joint."
     }
   },
   "contracts": {
@@ -345,6 +357,194 @@
         "south_far": "South-west mark",
         "south_west": "Outside the south-west mooring"
       }
+    },
+    "c3_window": {
+      "title": "Three seconds of slack",
+      "clientName": "Wind farm crew",
+      "summary": "Hold steady for the original photograph of leg C.",
+      "brief": "Face northeast from southwest of leg C at 12 m. Hold for 3 s and frame both tips of the anode. Back south clear of the frame and return southeast.",
+      "radio": {
+        "speaker": "Zhou Kai",
+        "start": "Let the eastward current carry you in.",
+        "done": "I logged the time. One more order to the north.",
+        "partial": "Leave missing views blank.",
+        "lines": {
+          "steady": {
+            "speaker": "Zhou Kai",
+            "text": "Depth steady. Keep both tips in view against the cross-current."
+          },
+          "anode": {
+            "speaker": "Fang Qing",
+            "text": "Time logged. Back south clear of the steel, then southeast to us."
+          },
+          "licence": {
+            "speaker": "Lin Cen",
+            "text": "Keep that for next year’s comparison. You passed grade one."
+          }
+        }
+      },
+      "deliverables": {
+        "steady": "Hold outside leg C for 3 s",
+        "anode": "Photograph the anode",
+        "withdraw": "Pass south of the frame, then southeast at 8 m",
+        "return": "Ascend to 1 m by the boat to the southeast"
+      }
+    },
+    "c3_handoff": {
+      "title": "Two logs",
+      "clientName": "Wind farm crew",
+      "summary": "Pass the riser and photograph leg B for the senior exam.",
+      "brief": "Look south at the riser and bracket. Slide east along its north side. Hold north of B at 12 m for 3 s. Face southwest to frame both anode tips. Return northwest.",
+      "radio": {
+        "speaker": "Lin Cen",
+        "start": "That riser belongs to the farm. Keep the telecom order separate.",
+        "done": "Two files saved. You sail tomorrow on the other order.",
+        "partial": "Pass the gaps to the next watch.",
+        "lines": {
+          "pipe": {
+            "speaker": "Ma Li",
+            "text": "Bracket in view. Stay north of it and slide east slowly."
+          },
+          "clear": {
+            "speaker": "Zhou Kai",
+            "text": "Look southwest. Photograph the anode from outside the frame."
+          },
+          "licence": {
+            "speaker": "Lin Cen",
+            "text": "Senior exam passed. You’re lead pilot on tomorrow’s telecom job."
+          }
+        }
+      },
+      "deliverables": {
+        "pipe": "Photograph riser and bracket",
+        "clear": "Hold by B for 3 s",
+        "brace": "Photograph the anode",
+        "withdraw": "Withdraw northwest clear of the steel at 8 m",
+        "return": "Ascend to 1 m by the boat to the northwest"
+      }
+    },
+    "c4_negative": {
+      "title": "Two negatives",
+      "clientName": "Cable team",
+      "summary": "Frame the ends and scar together, then photograph the jacket.",
+      "brief": "Confirm isolation and clearance outside 4 m. Look north and pitch down. Frame both broken ends and the drag scar, then close on the east jacket. Keep off the bottom and back away if visibility falls.",
+      "radio": {
+        "speaker": "Gu Xian",
+        "start": "Put the wind farm file aside. Today we inspect the telecom cable.",
+        "done": "I see a hard case on the right. Get a second view.",
+        "partial": "Send the originals. Another watch can fill the gaps.",
+        "lines": {
+          "permit": {
+            "speaker": "Gu Xian",
+            "text": "Keep both ends and the ridge of silt beside them in the same frame."
+          },
+          "frame": {
+            "speaker": "Gu Xian",
+            "text": "Close on the east end now. Just the jacket. Keep the silt down."
+          }
+        }
+      },
+      "deliverables": {
+        "permit": "Confirm isolation and clearance",
+        "frame": "Both ends and scar",
+        "end": "East jacket detail",
+        "withdraw": "Retrace to the boat-side recovery area at 12 m",
+        "return": "Return and surface"
+      },
+      "hazards": {
+        "frame": "Entered the break area before confirming isolation and clearance"
+      }
+    },
+    "c4_perimeter": {
+      "title": "Outside the frame",
+      "clientName": "Cable team",
+      "summary": "Locate the case relative to the outcrop.",
+      "brief": "Photograph the east outcrop. Include it with the case from at least 1.8 m. Leave everything in place. Position fixes are drifting.",
+      "radio": {
+        "speaker": "Lin Cen",
+        "start": "Find the rock in the previous photograph.",
+        "done": "Purpose unknown. Deck records and the recovered span confirm anchor drag in September.",
+        "partial": "Keep the originals. No position estimate.",
+        "lines": {
+          "rock": {
+            "speaker": "Zhou Kai",
+            "text": "Another jump in the position fix. Pan left to the case with the rock still in view."
+          },
+          "case": {
+            "speaker": "Lin Cen",
+            "text": "Log the position relative to the rock. Purpose unknown. Leave it where it is."
+          }
+        }
+      },
+      "deliverables": {
+        "rock": "Photograph the east outcrop",
+        "case": "Case and outcrop together",
+        "hold": "Mark purpose unknown and leave in place",
+        "withdraw": "Retrace to the boat-side recovery area at 12 m",
+        "return": "Return and surface"
+      },
+      "hazards": {
+        "case": "Entered the 1.8 m exclusion area around the case"
+      }
+    },
+    "c5_suspend": {
+      "title": "Lifting suspended",
+      "clientName": "Vessel watch",
+      "summary": "Record the near lane from outside and withdraw on the stop call.",
+      "brief": "Shore confirms an attack on civilian cables. From the south station, look down the near lane for old netting. Hold for the deck call. Stay this side of the cable.",
+      "radio": {
+        "speaker": "Fang Qing",
+        "start": "Backup service only. The clinic is back to paper.",
+        "done": "Gear secured. Sign off the near end only.",
+        "partial": "I will meet you at the boat.",
+        "lines": {
+          "lane": {
+            "speaker": "Gu Xian",
+            "text": "Vessel closing in. Captain orders a stop. Hoist stopped. Read back."
+          },
+          "stop": {
+            "speaker": "Fang Qing",
+            "text": "Stop time logged. We can recover now. Back out along your approach."
+          }
+        }
+      },
+      "deliverables": {
+        "outside": "Hold outside the lane",
+        "lane": "Near lane photograph",
+        "stop": "Acknowledge the stop and mark the far lane unchecked",
+        "withdraw": "Retrace to the boat-side recovery area at 12 m",
+        "return": "Withdraw and surface"
+      }
+    },
+    "c5_callback": {
+      "title": "First call back",
+      "clientName": "Cable team",
+      "summary": "Check support either side of the repaired joint.",
+      "brief": "Cleared to return. Work west to east outside the silt. The shore team tests the link.",
+      "radio": {
+        "speaker": "Fang Qing",
+        "start": "The joint is down. Use your last photo to find the spot.",
+        "done": "Shore test passed. The clinic got through first. My family message took three hours.",
+        "partial": "Send the clear views. Ma Li will take the next watch.",
+        "lines": {
+          "west": {
+            "speaker": "Gu Xian",
+            "text": "Slide east. Keep both ends of the sleeve in view."
+          },
+          "east": {
+            "speaker": "Yu He",
+            "text": "Sign off only what you can see. I’ll test the link from shore."
+          }
+        }
+      },
+      "deliverables": {
+        "west": "West support",
+        "sleeve": "Splice sleeve",
+        "east": "East support",
+        "scope": "Sign for visible surfaces only",
+        "withdraw": "Retrace to the boat-side recovery area at 12 m",
+        "return": "Return and surface"
+      }
     }
   },
   "grades": {
@@ -366,12 +566,12 @@
     "grade1": {
       "label": "Class I pilot",
       "short": "Class I",
-      "opens": "SAR, reservoirs, offshore wind (later chapters)"
+      "opens": "Offshore wind leg B inspection and senior exam"
     },
     "senior": {
       "label": "Senior pilot",
       "short": "Senior",
-      "opens": "Subsea cable, night ops, multi-vehicle (later chapters)"
+      "opens": "Cable break survey, recovery lane inspection and post-splice check"
     },
     "supervisor": {
       "label": "Supervisor",
@@ -418,5 +618,26 @@
       "label": "YX orange-white livery stripe",
       "use": "Company fleet orange-white diagonal stripe—easier to spot in murky water."
     }
+  },
+  "cableHandover": {
+    "readBack": "The last watch read back the stop order. They filed a near-lane photo. The far end remained unchecked.",
+    "noReadBack": "A near-lane photo was filed. The stop readback is blank. No inspection was logged for the far end.",
+    "noLane": "No near-lane report is available. Identify the west support again.",
+    "rock": "The east outcrop in September’s photo is a second landmark.",
+    "unlogged": "No camera attitude was logged. Frame a new view.",
+    "lastPose": "Before repair · Depth {depth} m · Heading {heading}° · Pitch {pitch}°",
+    "resume": "Your last near-lane shot faced {heading}°. Check the west support again.",
+    "reacquire": "The joint is back on the seabed. Find the west support first."
+  },
+  "tetherIncident": {
+    "tag": "Previous tether break",
+    "unknown": "Tether break",
+    "gland": "Break at vehicle termination",
+    "chafe": "Tether chafe failure",
+    "cable": "Break along the tether",
+    "distance": "{m} m from drum",
+    "load": "Tension at break {n} N",
+    "reputation": "Reputation change {delta}",
+    "pending": "Inspection pending. No estimate or charge."
   }
 }

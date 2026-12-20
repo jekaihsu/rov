@@ -280,11 +280,13 @@ class SnagTracker:
             # wound past the release angle frees as soon as it is straight and unloaded.
             backed_out = (hook.approach is None or not hook.wound
                           or np.dot(x[-1] - hook.target, hook.approach) < -tether.p.diameter)
-            if backed_out and unwound and hook.tension_n < 0.5 * hook.hold_n:
+            # A loose tip is free to unthread from either side, without the vehicle retracing
+            # its entry. A break elsewhere cannot instantly release a loaded or wound hook.
+            if (backed_out or tether.broken) and unwound and hook.tension_n < 0.5 * hook.hold_n:
                 hook.slack_clock += dt
             else:
                 hook.slack_clock = 0.0
-            if hook.slack_clock >= p.release_s or tether.broken:
+            if hook.slack_clock >= p.release_s:
                 self.cooldown[hook.name] = t_now + p.cooldown_s
                 self.events.append({"t": round(t_now, 2), "type": "tether_snag_released", "obstacle": hook.name})
                 continue

@@ -7,7 +7,7 @@ const { createSteam } = require('./steam_service.cjs');
 const { createSteam: createBridge } = require('./steam_bridge.cjs');
 const catalog = require('./steam/achievements.json');
 const { cloudPaths, INCLUDE, EXCLUDE } = require('./steam/cloud_paths.cjs');
-const { resolveEdition, editionConfig } = require('./steam/edition.cjs');
+const { resolveEdition, editionConfig, viewerQuery } = require('./steam/edition.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rov-steam-'));
 try {
@@ -15,6 +15,13 @@ try {
   assert.equal(resolveEdition({ ROV_BUILD_EDITION: 'internal' }), 'internal');
   assert.equal(editionConfig({ ROV_BUILD_EDITION: 'steam' }).showAchievements, true);
   assert.equal(editionConfig({ ROV_BUILD_EDITION: 'internal' }).showAchievements, false);
+
+  const settings = { ws: 'ws://localhost:8765', model: 'x1', quality: 'medium' };
+  const retail = viewerQuery(editionConfig({ ROV_BUILD_EDITION: 'steam' }).id, settings);
+  const training = viewerQuery(editionConfig({ ROV_BUILD_EDITION: 'internal' }).id, settings);
+  assert.deepEqual(Object.fromEntries(retail), { ...settings, assets: 'generic' });
+  assert.deepEqual(Object.fromEntries(training), settings);
+  assert.equal(training.toString(), 'ws=ws%3A%2F%2Flocalhost%3A8765&model=x1&quality=medium');
 
   // Requiring forge.config must not rewrite the tracked bake file (dirty worktree).
   const bakePath = path.join(__dirname, 'steam', 'build_edition.json');

@@ -1,4 +1,6 @@
 // Orthographic plan and oblique projections share one NED placement plane at the selected depth.
+import {planLines} from '../site_plan.js';
+
 export function drawPreview(canvas, world, cfg, active, oblique, move) {
   const ctx = canvas.getContext('2d');
   const size = 480;
@@ -38,46 +40,37 @@ export function drawPreview(canvas, world, cfg, active, oblique, move) {
     ctx.font = '16px system-ui';
     ctx.fillText(label, x + 8, y - 4);
   }
-  function outline(origin, lo, hi, yaw = 0) {
-    const a = (yaw * Math.PI) / 180;
-    const points = Array.from({length: 8}, (_, i) => {
-      const n = (i & 1 ? hi : lo)[0];
-      const e = (i & 2 ? hi : lo)[1];
-      return [
-        origin[0] + n * Math.cos(a) - e * Math.sin(a),
-        origin[1] + e * Math.cos(a) + n * Math.sin(a),
-        (origin[2] || 0) + (i & 4 ? hi : lo)[2],
-      ];
-    });
-    points.forEach((p, i) => {
-      for (const mask of [1, 2, 4]) if (!(i & mask)) line(p, points[i | mask], '#65898b', 1.5);
-    });
+  function outline(ob) {
+    let top = ob.top ?? 0;
+    let bottom = world.seabed_depth;
+    if (ob.bounds_local) {
+      // Local field Z points up, while depth in the editor points down.
+      top = ob.origin[2] - ob.bounds_local[1][2];
+      bottom = ob.origin[2] - ob.bounds_local[0][2];
+    } else if (ob.half) {
+      top = ob.center[2] - ob.half[2];
+      bottom = ob.center[2] + ob.half[2];
+    } else if (ob.type === 'ship_hull') {
+      top += ob.center[2];
+      bottom = ob.center[2] + ob.draft;
+    }
+    const color = '#65898b';
+    for (const path of planLines(ob)) {
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1];
+        const b = path[i];
+        line([...a, top], [...b, top], color, 1.5);
+        if (!oblique) continue;
+        line([...a, bottom], [...b, bottom], color);
+        if (path.length <= 5 || i % 8 === 1) line([...a, top], [...a, bottom], color);
+        if (path.length === 2) line([...b, top], [...b, bottom], color);
+      }
+    }
   }
   for (const o of world.obstacles) {
     if (o.p0) line(o.p0, o.p1, '#69878b', Math.max(2, 2 * o.radius * scale));
-    else if (o.half)
-      outline(
-        o.center,
-        o.half.map((x) => -x),
-        o.half,
-        o.yaw_deg,
-      );
-    else if (o.bounds_local) outline(o.origin, ...o.bounds_local, o.heading_deg);
-    else if (o.type === 'wall') {
-      outline(
-        [o.point[0], o.point[1], 0],
-        [0, -o.width / 2, o.top],
-        [0, o.width / 2, world.seabed_depth],
-        o.normal_deg,
-      );
-    } else if (o.type === 'ship_hull') {
-      outline(
-        o.center,
-        [-o.length / 2, -o.beam / 2, o.top],
-        [o.length / 2, o.beam / 2, o.top + o.draft],
-        o.yaw_deg,
-      );
-    } else marker(o.point, '#647f81', '');
+    else if (o.type === 'snag') marker(o.point, '#647f81', '');
+    else outline(o);
   }
   line(cfg.spool_pos, cfg.start_pos, '#9fb6b9');
   marker(cfg.spool_pos, '#c1d5e1', 'S');

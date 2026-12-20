@@ -33,7 +33,10 @@ def scene_previews():
     scenes = []
     for item in catalogue():
         sim = Simulator(item['key'], 42)
-        scenes.append({**item, 'world': sim.world_description()})
+        world = sim.world_description()
+        # Offline consumers already have the surrounding list. Avoid nesting every site inside every site.
+        world.pop('catalogue', None)
+        scenes.append({**item, 'world': world})
     return scenes
 
 
