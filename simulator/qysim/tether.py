@@ -797,7 +797,7 @@ class Tether:
         # The first k contact points are nodes 1..k. Interior span samples follow them and
         # contribute to snag detection, but never to the count of touching nodes.
         k = contacts.node_count
-        self.contact_nodes = np.count_nonzero(touch[:k])
+        self.contact_nodes = int(np.count_nonzero(touch[:k]))
         self.snag_names = sorted({self.world.obstacles[i].name for i in contacts.obstacle[touch] if i >= 0})
         if contacts is not self._wrap_contacts:
             # Cylinders can be wound without a touch, but empty candidate sets cannot report wraps.

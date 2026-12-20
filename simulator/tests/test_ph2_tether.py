@@ -1,4 +1,5 @@
 """Moving fairlead force, timing, reel and fracture checks against analytic cases and the NumPy solver."""
+import json
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +25,15 @@ def cable(accelerated, segments=1, **kwargs):
 
 
 class FairleadTest(unittest.TestCase):
+    def test_contact_counts_round_trip_through_standard_json(self):
+        for accelerated in (False, True):
+            for depth, expected in ((20., 0), (5., 15)):
+                line = cable(accelerated, segments=16)
+                line.world.seabed_depth = depth
+                line.step(DT, 0., GLAND, Q, ZERO, fairlead_end=ORIGIN)
+                state = json.loads(json.dumps(line.state(), allow_nan=False))
+                self.assertEqual(state["contact_nodes"], expected)
+
     def test_braked_single_link_load_matches_axial_strain_and_rate(self):
         # With no free masses the force is k * extension + damping * separation rate.
         for accelerated in (False, True):
