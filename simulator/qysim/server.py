@@ -622,6 +622,8 @@ class SimHost:
         return reply
 
     async def _viewer_sender(self, ws):
+        from websockets.exceptions import ConnectionClosedOK
+
         seen_version = self.world_version
         sonar_time = 0.0
         sonar_frame = None
@@ -671,6 +673,9 @@ class SimHost:
                 await ws.send(payload)
             except asyncio.CancelledError:
                 raise
+            except ConnectionClosedOK:
+                # The browser can close a tab between taking a snapshot and sending it.
+                break
             except Exception:
                 # A single encode/send fault must not leave the receive loop without state forever.
                 traceback.print_exc()

@@ -40,12 +40,8 @@ USB 手把 / 鍵盤 ──▶ 3D 畫面（瀏覽器）──WebSocket──┐
 
 ## 快速開始（Windows）
 
-1. 安裝 Python 3.10 以上（勾選 Add Python to PATH）。
-2. 雙擊 `START_SIM.bat`（第一次會自動安裝 `numpy`、`websockets`、`opencv-python`）。
-   指定情境：`START_SIM.bat jacket_inspection`。
-3. 瀏覽器開 <http://127.0.0.1:8080/>，插上 USB 手把（Xbox/PS 相容）即可。
-
-命令列：
+試玩請用儲存庫最上層的 [PLAY.cmd](../PLAY.cmd)，詳見[試玩指南](../docs/playtest/README.md)。
+它會在本機遊戲準備好後開啟瀏覽器。需要連接 SDK、指定情境或啟動開發服務時，請用以下命令。
 
 ```bash
 cd simulator
