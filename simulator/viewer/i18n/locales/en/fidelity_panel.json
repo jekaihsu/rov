@@ -1,0 +1,43 @@
+{
+  "title": "Realism settings",
+  "intro": "Realistic mode simulates operating the actual ROV. Adjust each assist separately. A highlighted badge marks settings that exceed the vehicle’s capabilities.",
+  "presets": {
+    "real": "Realistic",
+    "assisted": "Assisted",
+    "custom": "Custom"
+  },
+  "presetGroup": "Realism presets",
+  "exceeds": "Beyond spec",
+  "exceedsHint": "When highlighted, this setting exceeds the real vehicle’s capabilities.",
+  "fromUrl": "Set by URL",
+  "fields": {
+    "keyboardLayout": "Keyboard layout",
+    "keyboardLayoutHelp": "Controller layout maps keys to the selected stick layout. Game layout uses W/S for forward and reverse, A/D to strafe, Space/C to rise and dive, Q/E to turn and T to arm. Rebind keys in Controls.",
+    "keyboardConsole": "Controller layout",
+    "keyboardGame": "Game (WASD)",
+    "padHaptics": "Controller vibration",
+    "padHapticsHelp": "Supported controllers vibrate on impact, tether strain or snags, photo capture, arming and disarming.",
+    "externalFov": "External camera FOV",
+    "externalFovHelp": "Sets the field of view for chase, orbit and overhead cameras. The onboard lens stays unchanged.",
+    "motionComfort": "Reduce motion",
+    "motionComfortHelp": "Stops the chase camera pulling back or widening at speed. Disables external camera shake and reduces vibration and interface motion.",
+    "nearStart": "Start near work site",
+    "nearStartHelp": "On the next scene load, start a few metres from the first work site. Turn off to dive from the surface.",
+    "depthHoldStart": "Start with depth hold",
+    "depthHoldStartHelp": "Engages depth hold on each dive so the ROV stays at depth when you release the stick. Press the depth hold control to cancel.",
+    "cameraLook": "Onboard camera effects",
+    "cameraLookHelp": "Simulates lens distortion, gain-dependent noise and mild compression. Values are provisional. Disabled at low quality.",
+    "siltVisibilityFloor": "Minimum visibility in silt",
+    "siltVisibilityFloorHelp": "Retains 25% of normal visibility in dense silt. Real cameras can lose visibility completely.",
+    "waterBeautify": "Underwater visual effects",
+    "waterBeautifyHelp": "Adds shallow-water light shafts, caustics and a vignette beyond the real camera feed.",
+    "underwaterAudio": "Underwater audio",
+    "underwaterAudioHelp": "Plays thruster, impact and ambient sounds. The actual ROV has no hydrophone, so the surface crew cannot hear them.",
+    "diveMusic": "Dive music",
+    "diveMusicHelp": "Plays music during dives and raises tension in emergencies. Real operations have no score. Menu and results music follow the volume setting only.",
+    "autoPayout": "Automatic tether reel",
+    "autoPayoutHelp": "Models a constant-tension reel that pays out under load and slowly takes up slack. This is an estimate. A crew member handles the real tether manually. Off by default.",
+    "snagFocus": "Highlight tether snags",
+    "snagFocusHelp": "Highlights tether tension near a snag. Real operators rely on tension readings and radio calls from the tether tender. Off by default."
+  }
+}

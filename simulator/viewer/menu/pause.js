@@ -12,6 +12,7 @@ import { mountPreferenceRows } from '../fidelity_panel.js';
 import { mountDisplaySettings } from './display_settings.js';
 import { onboardingSettings } from '../play/onboarding_settings.js';
 import { fitTitle, primaryButton } from './big_picture.js';
+import { menuGlyph } from './console_marks.js';
 import {
   createSettingsPanel,
   element,
@@ -221,11 +222,11 @@ export function installPauseMenu({input, send, state, replay = false, extraActio
   let resumePending = false;
   let navigator = null;
   let restartArmed = false;
-  function entry(id, label, handler) {
+  function entry(id, icon, label, handler) {
     const button = element('button', 'menu-entry');
     button.type = 'button';
     button.id = id;
-    button.append(element('span', 'menu-entry-label', label));
+    button.append(menuGlyph(icon), element('span', 'menu-entry-label', label));
     button.addEventListener('click', handler);
     list.append(button);
     return button;
@@ -241,6 +242,7 @@ export function installPauseMenu({input, send, state, replay = false, extraActio
     view = 'list';
     main.hidden = true;
     prompts();
+    side.scrollTop = 0;
     resume.focus({ preventScroll: true });
   }
   function host(current) {
@@ -318,6 +320,7 @@ export function installPauseMenu({input, send, state, replay = false, extraActio
     settings.element.hidden = false;
     if (tutorialPane) tutorialPane.hidden = true;
     main.hidden = false;
+    main.scrollTop = 0;
     prompts();
     requestAnimationFrame(function focusTabs() {
       navigator?.focusFirst(main);
@@ -383,7 +386,7 @@ export function installPauseMenu({input, send, state, replay = false, extraActio
   const { button: resume } = primaryButton('pauseResume', STRINGS.resume, { cap: false });
   resume.addEventListener('click', hide);
   list.append(resume);
-  const restart = entry('pauseRestart', STRINGS.restart, function restartPressed() {
+  const restart = entry('pauseRestart', 'restart', STRINGS.restart, function restartPressed() {
     if (!restartArmed) {
       restartArmed = true;
       restartLabel.textContent = STRINGS.restartConfirm;
@@ -411,22 +414,26 @@ export function installPauseMenu({input, send, state, replay = false, extraActio
     if (settings) settings.element.hidden = true;
     tutorialPane.hidden = false;
     main.hidden = false;
+    main.scrollTop = 0;
     prompts();
-    tutorialPane.focus({ preventScroll: true });
+    // Keep the D-pad on the instructions and let it scroll through each step.
+    const steps = tutorialPane.querySelectorAll('.onboarding-tutorial li');
+    for (const step of steps) step.tabIndex = 0;
+    (steps[0] || tutorialPane).focus({ preventScroll: true });
   }
-  if (tutorial && !replay) entry('pauseTutorial', tutorial.tutorialLabel, showTutorial);
-  entry('pauseSettings', STRINGS.settings, showSettings);
-  entry('pauseReport', STRINGS.report, function report() {
+  if (tutorial && !replay) entry('pauseTutorial', 'training', tutorial.tutorialLabel, showTutorial);
+  entry('pauseSettings', 'settings', STRINGS.settings, showSettings);
+  entry('pauseReport', 'report', STRINGS.report, function report() {
     openFeedbackReport();
   });
   if (canOpenReportsFolder()) {
-    entry('pauseReportsFolder', STRINGS.openReports, function openFolder() {
+    entry('pauseReportsFolder', 'folder', STRINGS.openReports, function openFolder() {
       openReportsFolder().catch(function failed(error) {
         note.textContent = error?.message || STRINGS.openReports;
       });
     });
   }
-  entry('pauseHome', STRINGS.home, function home() {
+  entry('pauseHome', 'exit', STRINGS.home, function home() {
     hide();
     byId('returnMenu')?.click();
   });
@@ -448,7 +455,7 @@ export function installPauseMenu({input, send, state, replay = false, extraActio
       handlers: {
         blockPad: () => disconnectedPad !== null,
         scope() {
-          return view === 'settings' ? main : side;
+          return view === 'list' ? side : main;
         },
         back() {
           if (view !== 'list') showList();

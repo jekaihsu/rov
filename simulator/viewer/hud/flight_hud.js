@@ -9,7 +9,7 @@ import { drawDepthLadder } from './depth_ladder.js';
 import { drawMinimap } from './minimap.js';
 import { installOsd, updateOsd } from './osd.js';
 import { resolveHudStyle } from './hud_style.js';
-import { getFidelity, fidelityText } from '../fidelity.js';
+import { getFidelity } from '../fidelity.js';
 import { installFidelityPanel } from '../fidelity_panel.js';
 import { installSteamDevPanel } from '../play/steam_dev_panel.js';
 import { BINDINGS, actionKey, keyRow, hintText, layoutLabel, pilotAxisKeys } from '../input/bindings.js';
@@ -36,7 +36,8 @@ const STRINGS = localize('hud.flight_hud', {
   danger: '危險：纜線斷裂', warn: '注意：纜線張力', near: '注意：接近海床',
   obstacleDanger: '危險：障礙距離不足', lowBattery: '提示：電量偏低',
   forward: '前方估距', controller: 'USB 控制器已連線', dvlLost: '注意：DVL 失去底鎖',
-  fidelity: {real: 'presetReal', assisted: 'presetAssisted', custom: 'presetCustom'},
+  speed: '速度', mode: '{mode} 模式', hold: '定深 {depth}', holdOn: '開', holdOff: '關', paused: '已暫停',
+  fidelity: {real: '真實', assisted: '輔助', custom: '自訂'},
 });
 let inputFamily = 'keyboard';
 if (typeof document !== 'undefined') {
@@ -121,8 +122,19 @@ function showFidelity() {
   const chip = $('flightFidelity');
   if (!chip) return;
   const preset = getFidelity().preset;
-  chip.textContent = fidelityText(STRINGS.fidelity[preset]);
+  chip.textContent = STRINGS.fidelity[preset];
   chip.dataset.preset = preset;
+}
+// These switches reflect live control state, independent of the camera feed's latency.
+export function updateControlChips(s) {
+  const mode = $('hMode');
+  const hold = $('hHold');
+  const depth = !s.keep_depth ? STRINGS.holdOff
+    : s.depth_hold == null ? STRINGS.holdOn : `${s.depth_hold.toFixed(1)} m`;
+  setText(mode, STRINGS.mode.replace('{mode}', s.ctrl_mode));
+  setText(hold, STRINGS.hold.replace('{depth}', depth));
+  mode.className = 'chip ' + (s.ctrl_mode === 'A' ? '' : s.ctrl_mode === 'S' ? 'on' : 'warn');
+  hold.className = 'chip ' + (s.keep_depth ? 'on' : 'dim');
 }
 // The pill states what the pilot selected; the status chip says when the simulator is not flying it.
 function showAssist(s) {
@@ -298,6 +310,8 @@ function applyStyle() {
   document.body.dataset.hudStyle = next;
 }
 function addReadouts() {
+  setText($('rSpd').parentElement.querySelector('i'), STRINGS.speed);
+  setText($('hPaused'), STRINGS.paused);
   document.querySelector('.readout').insertAdjacentHTML('beforeend',
     `<span><i>${STRINGS.cable}</i><b id="flightCable"></b><u data-unit="length"></u></span>`
     + `<span><i>${STRINGS.tension}</i><b id="flightTension"></b>N</span>`

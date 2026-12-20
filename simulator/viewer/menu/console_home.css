@@ -1,0 +1,321 @@
+/* Desktop launch screens. The selected vessel stays live in the right half of the scene. */
+:root {
+  --ui-sea: #80e2ce;
+  --ui-signal: var(--color-accent, #ff7a2f);
+  --ui-ink: #061720;
+}
+html[data-accent-ink=light] { --ui-ink: #fff; }
+.launch-menu {
+  --ui-gutter: max(var(--safe), 4.6vw);
+  --bp-accent: var(--ui-signal);
+  --ui-rule: 1px solid #c7e5ee32;
+}
+.launch-menu:is([data-screen=main], [data-screen=title]) {
+  --ui-gutter: max(var(--safe), 6.2vw);
+}
+.launch-menu:is([data-screen=title], [data-screen=main]) .menu-shade {
+  background:
+    linear-gradient(90deg, #021019f7 0%, #061823e6 21%, #04182585 39%, transparent 62%),
+    linear-gradient(0deg, #020d17fa, #00132099 15%, transparent 36%),
+    radial-gradient(ellipse at 69% 40%, transparent 32%, #00131e73 70%, #020b15);
+}
+/* Light falling through surface chop. A single masked layer, no full-screen filter pass. */
+.launch-menu:is([data-screen=title], [data-screen=main]) .menu-shade::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 38% 76% at 72% -12%, #8ee7ed70, #3bafb633 49%, transparent),
+    linear-gradient(118deg, transparent 40%, #91f9f910 42%, transparent 46%, #bafffc1c 49%,
+      transparent 50%, #a4fbff1c 51%, transparent 54%, #81e1df27 57%, transparent 61%),
+    linear-gradient(104deg, transparent 68%, #ccffff1f 69%, transparent 72%, #7ee8ec18 74%, transparent 76%);
+  mask-image: linear-gradient(black, #0006 38%, transparent 78%);
+}
+.launch-menu[data-screen=title] .menu-shade::before { background-color: #16808d46; }
+.launch-menu .menu-header, .launch-menu .menu-footer, .launch-menu .menu-screen {
+  left: var(--ui-gutter);
+  right: var(--ui-gutter);
+}
+.launch-menu .menu-header .menu-brand {
+  font-weight: 750;
+  font-size: max(14px, 1.75vmin);
+  text-transform: uppercase;
+  letter-spacing: .19em;
+  color: #e2eff2;
+}
+.launch-menu .menu-header .menu-brand .yx-mark {
+  width: 2.05em;
+  height: auto;
+  padding-right: .9em;
+  border-right: var(--ui-rule);
+  box-sizing: content-box;
+}
+.launch-menu .menu-footer {
+  color: #c0d3d9;
+  padding-top: 1.45vmin;
+  border-top: var(--ui-rule);
+  font-size: max(13px, 1.68vmin);
+  font-weight: 500;
+  letter-spacing: .035em;
+}
+.launch-menu .menu-footer .menu-prompts { gap: 6px 2em; }
+.launch-menu .menu-prompt { gap: .58em; }
+.launch-menu :is(.menu-footer, .menu-tab-cap) .menu-cap:not(.menu-cap-glyph) {
+  border: 1px solid #d4eef859;
+  border-bottom-width: 2px;
+  background: #aacbdf0f;
+  color: #ebf4f6;
+  border-radius: 4px;
+  padding-inline: .5em;
+  height: 1.8em;
+  letter-spacing: .02em;
+}
+.launch-menu .menu-title-block { inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center; }
+.launch-menu .menu-title-block .brand-lockup {
+  position: absolute;
+  top: -38px;
+  height: max(60px, 7.9vmin);
+}
+.launch-menu .menu-title-block .menu-kicker {
+  margin: 0 0 3.2vmin;
+  color: #c8e0e5;
+  display: flex;
+  align-items: center;
+  gap: .86em;
+  font-size: max(13px, 1.84vmin);
+  letter-spacing: .2em;
+}
+.launch-menu .menu-title-block .menu-kicker::before {
+  content: "";
+  width: 2.25em;
+  height: 3px;
+  background: var(--ui-signal);
+}
+.launch-menu .menu-title-block .menu-title {
+  background: url(../brand/solution.svg) left center/contain no-repeat;
+  color: transparent;
+  text-shadow: none;
+  font-size: 0;
+  width: min(33vw, 58vh);
+  aspect-ratio: 350/142;
+  margin: 0 0 7.5vmin;
+}
+.launch-menu .menu-version { bottom: -44px; color: #b7cdd3; }
+html .launch-menu #titleStart.menu-press,
+.launch-menu .bp-primary.menu-start:enabled:not([data-confirming=true]) {
+  background: var(--ui-signal);
+  color: var(--ui-ink);
+  border-radius: 2px;
+  font-weight: 800;
+}
+html .launch-menu #titleStart.menu-press {
+  padding: 0 1.05em;
+  gap: .85em;
+  min-width: min(35vh, 36vw);
+  min-height: max(44px, 6.8vmin);
+  font-size: max(19px, 2.5vmin);
+  letter-spacing: .12em;
+}
+html .launch-menu #titleStart::after {
+  content: "";
+  width: .43em;
+  height: .43em;
+  border: solid currentColor;
+  border-width: .11em .11em 0 0;
+  transform: rotate(45deg);
+  margin-left: auto;
+}
+html .launch-menu #titleStart .menu-cap { color: var(--ui-ink); font-size: .72em; letter-spacing: 0; }
+html .launch-menu #titleStart.menu-press:hover,
+.launch-menu .bp-primary.menu-start:enabled:not([data-confirming=true]):hover {
+  background: color-mix(in srgb, var(--ui-signal) 88%, var(--ui-ink));
+}
+.launch-menu .menu-screen.field-home {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: safe center;
+}
+.field-home .console-glyph {
+  flex: none;
+  width: 1.18em;
+  height: 1.18em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.field-location, .field-progress, .field-hull {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  gap: .72em;
+  color: #c1dce3;
+  font-size: max(15px, 2.05vmin);
+  line-height: 1.35;
+  letter-spacing: .06em;
+}
+.field-location {
+  color: var(--ui-sea);
+  font-weight: 700;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  font-size: max(14px, 1.9vmin);
+}
+.field-title {
+  max-width: 44vw;
+  margin: 1.5vmin 0 1.95vmin;
+  font-weight: 850;
+  font-size: max(32px, 6.9vmin);
+  line-height: 1.15;
+  letter-spacing: .035em;
+  color: #f6fafa;
+  text-wrap: balance;
+}
+.field-title:lang(en) { font-size: max(30px, 6.2vmin); letter-spacing: -.028em; }
+.field-title[data-long] { font-size: max(26px, 4.8vmin); }
+.field-progress { gap: 1em; font-weight: 500; }
+.field-progress[hidden], .field-hull:empty { display: none; }
+.field-count {
+  font-family: var(--brand-mono);
+  font-size: .88em;
+  color: #c1d5dd;
+  white-space: nowrap;
+}
+.field-marks { display: flex; gap: 4px; }
+.field-marks i { width: 1.1em; height: .32em; transform: skew(-15deg); background: #e3f2ff38; }
+.field-marks i[data-done] { background: var(--ui-sea); }
+.field-marks i[data-current] { background: var(--ui-signal); }
+.field-actions {
+  width: clamp(274px, 25vw, 51vh);
+  margin-top: 5.5vmin;
+  display: grid;
+}
+.field-action {
+  width: 100%;
+  display: flex;
+  gap: 1em;
+  align-items: center;
+  text-align: left;
+  padding: 0 1.18em;
+  min-height: max(40px, 6.86vmin);
+  color: #e7f2f5;
+  border-bottom: var(--ui-rule);
+  font-size: max(18px, 2.55vmin);
+  letter-spacing: .1em;
+  font-weight: 650;
+}
+.field-action:lang(en) { letter-spacing: .01em; }
+.field-action .console-glyph:first-child { opacity: .82; }
+#entry-resume .console-glyph:first-child { fill: currentColor; }
+.field-action .console-glyph:last-child { margin-left: auto; opacity: 0; }
+html:not([data-menu-input=pointer]) .field-action:focus,
+.field-actions:not(:has(:enabled:hover)) .field-action:focus,
+.field-actions:not(:has(:focus, :enabled:hover)) .field-action:first-child:enabled,
+html[data-menu-input=pointer] .field-action:enabled:hover {
+  background: var(--ui-signal);
+  color: var(--ui-ink);
+  font-weight: 800;
+  border-radius: 2px;
+  --arrow-opacity: 1;
+}
+.field-action .console-glyph:last-child { opacity: var(--arrow-opacity, 0); }
+html .launch-menu .field-home .field-action:focus, html .launch-menu #titleStart.menu-press:focus {
+  outline: none;
+}
+.field-hull {
+  position: absolute;
+  bottom: 1.2vmin;
+  right: 0;
+  font-size: max(14px, 1.8vmin);
+  color: #e0eef0;
+  font-weight: 650;
+}
+.field-hull svg { height: 2.6em; width: auto; color: var(--ui-sea); }
+.launch-menu .menu-screen:not([data-screen=settings]) .menu-heading {
+  margin-bottom: 1.9vmin;
+  font-size: max(30px, 4.65vmin);
+  letter-spacing: .055em;
+}
+.launch-menu .menu-screen:not([data-screen=settings]) .menu-tabs {
+  border-bottom: var(--ui-rule);
+  gap: 3.1vmin;
+}
+.launch-menu .menu-screen:not([data-screen=settings]) .menu-tab {
+  color: #bfd1da;
+  font-size: max(16px, 2.16vmin);
+  font-weight: 650;
+  padding-bottom: .5em;
+}
+.launch-menu .menu-screen:not([data-screen=settings]) .menu-tabs .menu-tab[aria-selected=true] {
+  color: #f2fafa;
+  border-bottom: 3px solid var(--ui-signal);
+}
+.launch-menu .menu-screen:not([data-screen=settings]) .menu-tab:is(:hover, :focus) { color: var(--ui-signal); }
+@media (prefers-reduced-motion: no-preference) {
+  .field-action, .field-action .console-glyph { transition: color .12s, background-color .12s, opacity .12s; }
+}
+@media (max-height: 580px), (max-aspect-ratio: 4/3) {
+  .launch-menu .menu-title-block .brand-lockup { top: -40px; height: 48px; }
+  .field-actions { margin-top: 3vmin; }
+  .field-title { max-width: 65vw; }
+  .field-hull { display: none; }
+  .launch-menu .menu-screen.field-home { overflow-y: auto; }
+}
+@media (forced-colors: active) {
+  .launch-menu .menu-title-block .menu-title { background: none; color: CanvasText; font-size: 6vmin; }
+  html .launch-menu .field-home .field-action:focus,
+  html .launch-menu #titleStart.menu-press:focus { outline: 3px solid Highlight; }
+}
+
+/* The training edition's internal launcher, vessel chooser and dive site selector. */
+.launch-menu[data-screen=internal] .menu-shade {
+  background: linear-gradient(90deg, #03131af7 2%, #03131acd 31%, transparent 65%),
+    linear-gradient(0deg, #021019fa, #00121c80 35%, transparent 70%);
+}
+.launch-menu [data-screen=internal] .menu-list { width: min(38vw, 59vh); gap: 0; }
+.launch-menu [data-screen=internal] .menu-entry {
+  width: 100%;
+  align-items: center;
+  padding: 0 1em;
+  min-height: max(35px, 5.85vmin);
+  border-bottom: var(--ui-rule);
+  color: #d4e4e9;
+  border-left-width: 3px;
+}
+.launch-menu [data-screen=internal] .menu-entry .menu-entry-label {
+  font-size: max(17px, 2.35vmin);
+  letter-spacing: .04em;
+  font-weight: 650;
+}
+.launch-menu [data-screen=internal] .menu-entry:is(:hover, :focus) {
+  border-left-color: var(--ui-signal);
+  background: linear-gradient(90deg, #1c444f, #16313d66);
+  color: white;
+}
+.launch-menu [data-screen=internal] .menu-entry:is(:hover, :focus)::after {
+  content: "";
+  width: .5em;
+  height: .5em;
+  transform: rotate(45deg);
+  border: solid var(--ui-signal);
+  border-width: 2px 2px 0 0;
+  margin-left: auto;
+}
+.launch-menu :is([data-screen=internal], [data-screen=hangar], [data-screen=modes], [data-screen=sites],
+  [data-screen=briefing]) .bp-kicker { color: var(--ui-sea); }
+.launch-menu :is([data-screen=modes], [data-screen=sites]) .bp-tile[data-current]::after {
+  border-color: var(--ui-signal);
+  border-width: 2px;
+}
+.launch-menu :is([data-screen=modes], [data-screen=sites]) .bp-tile:focus .bp-tile-name {
+  color: var(--ui-signal);
+}
+.launch-menu [data-screen=hangar] .menu-chip { border: 1px solid #aed9e330; background: #17333edb; color: #effbff; }
+.launch-menu [data-screen=hangar] .menu-chip[aria-pressed=true] { background: var(--ui-sea); color: #041a23; }
+.launch-menu [data-screen=hangar] .menu-chip:hover { border-color: var(--ui-signal); }

@@ -1,0 +1,362 @@
+/* Work orders and training share one focus treatment. Leave the full-screen story plates untouched. */
+.launch-menu[data-screen=story] .menu-shade {
+  background: linear-gradient(105deg, #031019f7, #051923cd 53%, #06192270),
+    linear-gradient(0deg, #020e17d9, transparent 60%);
+}
+.launch-menu :is(.field-story, .menu-screen[data-screen=training]) {
+  --order-ink: #f2f6f5;
+  --order-soft: #bfd1d8;
+  --order-detail: var(--ui-sea, #80e2ce);
+  --order-focus: var(--ui-signal, #ff994c);
+  --order-gap: clamp(16px, 2.1vmin, 32px);
+}
+.menu-screen[data-screen=training] .menu-settings {
+  width: min(100%, 170vh);
+}
+:is(.field-story, .menu-screen[data-screen=training]) .menu-tab-body {
+  padding: var(--order-gap) 10px 10px 0;
+  scroll-padding-block: 12px;
+  scrollbar-color: #77b3b677 #06151b66;
+}
+.field-story .field-grid,
+.menu-screen[data-screen=training] .menu-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--order-gap);
+  padding: 3px 4px 8px;
+}
+.launch-menu .field-story .field-order,
+.launch-menu .menu-card-grid .menu-play-card {
+  position: relative;
+  min-width: 0;
+  color: var(--order-ink);
+  background: #0d2430;
+  border-radius: 3px;
+  border: none;
+  text-align: start;
+  transform: none;
+  overflow: hidden;
+  scroll-margin: 10px;
+}
+html[data-menu-input] .launch-menu .menu-screen :is(.field-order, .menu-play-card):focus,
+.launch-menu .menu-screen :is(.field-order, .menu-play-card):is(:hover:not(:disabled), :focus-visible) {
+  outline: max(2px, .28vmin) solid var(--order-focus);
+  outline-offset: 1px;
+  box-shadow: 0 6px 20px #0003;
+  background: #143543;
+}
+
+/* Chapter plate. Keep the original number, drawing and mark as part of the image. */
+.field-story .field-order {
+  height: clamp(175px, 26vh, 360px);
+  aspect-ratio: auto;
+  max-height: none;
+}
+.field-order .brand-card {
+  grid-template-columns: 43% minmax(0, 1fr);
+  grid-template-rows: 100%;
+  font-family: var(--bp-font);
+  font-variant-numeric: tabular-nums;
+}
+.field-order .brand-card-photo { background: #09212a; }
+.field-order .brand-card-photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, #01121a66, transparent 54%),
+    linear-gradient(90deg, transparent 65%, #0d2430a8);
+}
+.field-order .brand-card-photo img { filter: saturate(.94) contrast(1.07); }
+.field-order .brand-card-paper {
+  position: static;
+  isolation: auto;
+  background: linear-gradient(110deg, #0f2a37, #091f2a);
+  padding: 10cqh 8cqh 9cqh 10cqh;
+  grid-template-rows: auto 1fr;
+  gap: 3cqh;
+  color: inherit;
+}
+.field-order .brand-card-paper::after { display: none; }
+.field-order:is(:focus, :hover) .brand-card-paper {
+  background: linear-gradient(110deg, #184252, #102b38);
+}
+.field-order .brand-card-head { display: block; }
+.field-order .brand-card .brand-caption {
+  font: 600 clamp(12px, 6.1cqh, 20px)/1.38 var(--bp-font);
+  letter-spacing: .05em;
+  color: var(--order-detail);
+}
+.field-order .brand-card .brand-card-number {
+  position: absolute;
+  top: 8cqh;
+  left: 8cqh;
+  padding: .35em .68em;
+  background: #05151eda;
+  color: var(--order-ink);
+  font: 700 clamp(13px, 7.2cqh, 24px)/1.2 var(--brand-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+}
+.field-order:not(.is-locked):is(:hover, :focus) .brand-card .brand-card-number {
+  background: var(--order-focus);
+  color: var(--ui-ink, #061922);
+}
+.field-order .brand-card-symbol {
+  position: absolute;
+  right: 0;
+  bottom: -19cqh;
+  opacity: .07;
+  filter: brightness(0) invert(1);
+  pointer-events: none;
+}
+.field-order .brand-card-symbol svg { height: 112cqh; }
+.field-order .brand-card-foot {
+  position: relative;
+  display: grid;
+  align-items: center;
+  grid-template-rows: 1fr auto;
+  gap: 3cqh;
+}
+.field-order .brand-card .brand-card-title {
+  margin: 0;
+  font-size: clamp(19px, min(11.5cqh, 4.5cqw), 44px);
+  line-height: 1.25;
+  letter-spacing: .005em;
+  font-weight: 750;
+  color: var(--order-ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.field-order .brand-card .brand-card-sub {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  font-size: clamp(13px, 6.7cqh, 23px);
+  font-weight: 500;
+  letter-spacing: .012em;
+  color: var(--order-soft);
+}
+.field-order .brand-card-sub::before {
+  content: "";
+  flex: none;
+  width: 1.4em;
+  height: 2px;
+  background: var(--order-detail);
+}
+.field-order[data-medal=gold] .brand-card .brand-card-sub { color: #ffda7f; }
+.field-order[data-medal=silver] .brand-card .brand-card-sub { color: #e0ecff; }
+.field-order[data-medal=bronze] .brand-card .brand-card-sub { color: #ffc49c; }
+.field-order[data-medal]:not([data-medal=none]) .brand-card-sub::before { background: currentColor; }
+
+/* Unavailable orders keep their labels and requirement readable over a blueprint. */
+.field-story .field-order.is-locked { cursor: not-allowed; }
+.field-story .field-order.is-locked .brand-card-paper { background: #0a1d27; }
+.field-order.is-locked .brand-card .brand-card-title { color: #c2d0d6; }
+.field-order.is-locked .brand-card .brand-card-client { color: #94b3c2; }
+.field-order.is-locked .brand-card .brand-card-sub { color: #ffd39d; }
+.field-order.is-locked .brand-card-sub::before {
+  width: .78em;
+  height: .6em;
+  background: currentColor;
+  border-radius: 1px;
+  margin-top: .22em;
+}
+.field-order.is-locked .brand-card-sub::after {
+  content: "";
+  position: absolute;
+  left: .11em;
+  top: calc(50% - .52em);
+  width: .56em;
+  height: .56em;
+  border: .12em solid currentColor;
+  border-radius: 50% 50% 0 0;
+  box-sizing: border-box;
+}
+.field-order.is-locked .brand-card-sub { position: relative; }
+.field-order.is-locked .brand-card-symbol { display: none; }
+.field-order.is-locked .brand-card .brand-card-photo {
+  background: radial-gradient(ellipse at 50% 38%, #234858, #0d2938);
+}
+.field-order.is-locked .brand-card .brand-card-drawing { filter: none; }
+.field-order.is-locked .brand-card-drawing svg {
+  height: 70cqh;
+  filter: brightness(0) invert(1);
+  opacity: .62;
+}
+
+.field-story .between-log {
+  max-width: 74em;
+  color: var(--order-soft);
+  font-size: clamp(14px, 1.85vmin, 26px);
+}
+.field-story .between-log p { margin: .4em 0 0; line-height: 1.5; }
+.field-story .between-log-empty,
+.field-story .between-log-row {
+  padding: 1.2em;
+  background: #0d2430;
+  border-inline-start: 3px solid var(--order-detail);
+}
+.field-story .between-log-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--order-gap);
+  margin-bottom: .75em;
+}
+.field-story .between-log-row:focus-within {
+  border-color: var(--order-focus);
+  background: #143543;
+}
+.field-story .between-log-row strong { color: var(--order-ink); font-size: 1.2em; }
+
+/* Training. Keep the entire card interactive and avoid cropping translated descriptions. */
+.menu-screen[data-screen=training] .menu-card-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.menu-screen[data-screen=training] .menu-help {
+  margin: 0 0 var(--order-gap);
+  max-width: none;
+  color: var(--order-soft);
+  font-size: clamp(13px, 1.7vmin, 21px);
+}
+.menu-card-grid .menu-play-card .menu-card-media {
+  width: 100%;
+  height: clamp(80px, 12vh, 188px);
+  aspect-ratio: auto;
+  background:
+    repeating-radial-gradient(circle at 67% 86%, #87dccc40 0 1px, transparent 1px 3.5vmin),
+    linear-gradient(90deg, #89daca19 1px, transparent 1px) 0 0 / 2vmin 2vmin,
+    linear-gradient(#89daca19 1px, transparent 1px) 0 0 / 2vmin 2vmin,
+    linear-gradient(105deg, #081e29, #1b5361);
+}
+.menu-play-card:not(:disabled) .menu-card-media img { filter: brightness(1.28) saturate(.98); }
+.menu-card-grid .menu-card-media:has(.menu-card-numeral:not(:empty))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(25deg, #03131cc9, transparent 52%);
+}
+.menu-card-grid .menu-play-card .menu-card-numeral {
+  inset: auto auto 14% 5%;
+  font-size: clamp(22px, 3.25vmin, 46px);
+  font-weight: 700;
+}
+.menu-card-grid .menu-play-card:focus .menu-card-numeral { color: var(--order-focus); }
+.menu-play-card .menu-site-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: clamp(6px, .9vmin, 14px);
+  width: 100%;
+  padding: clamp(12px, 1.75vmin, 28px) 5%;
+}
+.menu-card-grid .menu-play-card .menu-card-title {
+  font-size: clamp(16px, 2.2vmin, 31px);
+  line-height: 1.32;
+  font-weight: 700;
+  letter-spacing: .01em;
+  text-wrap: balance;
+}
+.menu-card-grid .menu-play-card :is(.menu-card-line, .menu-row-status, .menu-card-lock, .menu-medal, .menu-row-level) {
+  font-size: clamp(13px, 1.6vmin, 21px);
+  line-height: 1.5;
+  color: var(--order-soft);
+}
+.menu-card-grid .menu-play-card .menu-row-status { color: var(--order-detail); }
+.menu-card-grid .menu-play-card .menu-medal { color: #acbfca; }
+.menu-card-grid .menu-card-foot { margin-top: auto; }
+.menu-card-grid .menu-play-card:disabled { background: #0a1d27; opacity: 1; }
+.menu-card-grid .menu-play-card:disabled .menu-card-lock { color: #ffd39d; }
+.menu-card-grid .menu-site-numbers { margin-top: auto; gap: 10%; }
+.menu-card-grid .menu-site-numbers :is(.menu-label, small) {
+  color: var(--order-soft);
+  font-size: clamp(12px, 1.45vmin, 19px);
+  letter-spacing: .035em;
+}
+.menu-card-grid .menu-play-card .menu-site-numbers .menu-readout-value b {
+  font-size: clamp(17px, 2.3vmin, 29px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.menu-card-grid .menu-play-card .menu-row-level { display: flex; align-items: center; gap: 10px; }
+.menu-card-grid .menu-row-level small { font-size: inherit; }
+.menu-card-grid .menu-dots .on { background: var(--order-detail); }
+
+/* Internal course map. Keep objectives, passing criteria and the launch control together. */
+.menu-screen[data-screen=training] :is(.menu-link, .menu-primary) {
+  padding: .6em 1.15em;
+  background: #173c49;
+  color: var(--order-ink);
+  font-size: clamp(14px, 1.7vmin, 23px);
+  font-weight: 650;
+  border-radius: 2px;
+  scroll-margin-block: 14px;
+  text-align: center;
+}
+.menu-screen[data-screen=training] :is(.menu-link, .menu-primary):is(:focus, :hover):not(:disabled) {
+  background: var(--order-focus);
+  color: var(--ui-ink, #061922);
+  outline-offset: -2px;
+}
+.menu-screen[data-screen=training] :is(.training-map, [data-pane=courses]:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--order-gap);
+}
+.menu-screen[data-screen=training] [data-pane=courses] .menu-help { margin: 0; }
+.menu-screen[data-screen=training] :is(.training-group, .training-map-host) { grid-column: 1 / -1; }
+.menu-screen[data-screen=training] .training-group:empty { display: none; }
+.menu-screen[data-screen=training] .training-group-title {
+  color: var(--order-detail);
+  font-size: clamp(15px, 2vmin, 28px);
+}
+.training-lesson-grid .training-lesson {
+  background: #0d2430;
+  padding: clamp(14px, 2.2vmin, 32px);
+  gap: .85em;
+  font-size: clamp(13px, 1.65vmin, 22px);
+  border: none;
+  border-radius: 3px;
+  backdrop-filter: none;
+  transform: none;
+}
+.training-lesson-grid .training-lesson:focus-within {
+  background: #143543;
+  box-shadow: inset 3px 0 var(--order-focus);
+}
+.training-lesson-grid .training-lesson :is(h4, p) {
+  margin: 0;
+  color: var(--order-soft);
+  font-size: inherit;
+  line-height: 1.5;
+}
+.training-lesson-grid .training-lesson .menu-card-title {
+  color: var(--order-ink);
+  font-size: 1.21em;
+  letter-spacing: .015em;
+  font-weight: 700;
+}
+.training-lesson-grid .training-lesson :is(.training-record, .menu-card-meta) {
+  color: var(--order-detail);
+}
+.training-lesson-grid .menu-primary { margin-top: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.field-order, .menu-play-card) img { transition: transform .2s ease-out; }
+  :is(.field-order, .menu-play-card):not(:disabled):is(:hover, :focus) img { transform: scale(1.04); }
+}
+@media (max-height: 780px) {
+  [data-pane=drills] .menu-play-card .menu-card-media { height: 10vh; }
+  [data-pane=drills] .menu-play-card .menu-site-body { padding-block: 9px; gap: 5px; }
+}
+@media (max-width: 980px) {
+  .menu-screen[data-screen=training] .menu-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field-story .field-grid { grid-template-columns: minmax(0, 1fr); }
+  .menu-screen[data-screen=training] :is(.training-map, [data-pane=courses]:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 650px) {
+  .menu-screen[data-screen=training] .menu-card-grid { grid-template-columns: minmax(0, 1fr); }
+}

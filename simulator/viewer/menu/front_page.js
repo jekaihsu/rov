@@ -1,4 +1,6 @@
 // The field journal shares work orders, progress and medals with the career board and dive results.
+import { menuGlyph } from './console_marks.js';
+import { fleetSymbol, svgNode } from '../brand/marks.js';
 import { boardChapters, nextShift, recommendedContract } from '../career/rules.js';
 import { basePay } from '../career/scoring.js';
 import { moneyText } from '../career/board.js';
@@ -68,9 +70,17 @@ export function buildFrontPage(ctx) {
   const root = element('section', 'menu-screen field-home');
   root.dataset.screen = 'main';
   const place = element('p', 'field-location');
+  const site = element('span');
+  place.append(menuGlyph('pin'), site);
   const heading = element('h1', 'field-title');
   const count = element('p', 'field-progress');
+  const name = element('span');
+  const tally = element('span', 'field-count');
+  const marks = element('span', 'field-marks');
+  marks.setAttribute('aria-hidden', 'true');
+  count.append(name, marks, tally);
   const list = element('nav', 'field-actions');
+  const hull = element('div', 'field-hull');
   const actions = {
     resume() { ctx.openContract(assignment(ctx.career)); },
     story() { ctx.go('story'); },
@@ -82,12 +92,13 @@ export function buildFrontPage(ctx) {
     },
   };
   for (const [id, action] of Object.entries(actions)) {
-    const button = element('button', 'field-action', STRINGS[id]);
+    const button = element('button', 'field-action');
+    button.append(menuGlyph(id), element('span', '', STRINGS[id]), menuGlyph('arrow'));
     button.id = 'entry-' + id;
     button.addEventListener('click', action);
     list.append(button);
   }
-  root.append(place, heading, count, list);
+  root.append(place, heading, count, list, hull);
   function enter() {
     ctx.choice.multiplayer = false;
     ctx.choice.contract = '';
@@ -95,14 +106,40 @@ export function buildFrontPage(ctx) {
     const target = assignment(ctx.career);
     const chapter = journal(ctx.career).find(group => group.chapter.id === target?.chapter);
     const rows = chapter?.contracts || [];
-    const complete = rows.filter(row => ctx.career.save.contracts[row.contract.id]?.completed);
-    place.textContent = backdropLocation(ctx.career, target);
+    site.textContent = backdropLocation(ctx.career, target);
     heading.textContent = target?.title || STRINGS.story;
-    const tally = `${complete.length} / ${rows.length}`;
-    count.textContent = [chapter?.chapter.title, tally].filter(Boolean).join('   ·   ');
+    heading.toggleAttribute('data-long', heading.textContent.length > 20);
+    let complete = 0;
+    marks.replaceChildren();
+    for (const {contract} of rows) {
+      const tick = element('i');
+      if (ctx.career.save.contracts[contract.id]?.completed) {
+        tick.dataset.done = '';
+        complete++;
+      } else if (contract.id === target?.id) tick.dataset.current = '';
+      marks.append(tick);
+    }
+    count.hidden = !rows.length;
+    name.textContent = chapter?.chapter.title || '';
+    tally.textContent = `${complete} / ${rows.length}`;
+    const vehicle = ctx.data.vehicles.find(item => item.id === ctx.choice.model);
+    hull.replaceChildren();
+    if (vehicle) {
+      const icon = svgNode(fleetSymbol(vehicle.id, {size: 48}));
+      icon.setAttribute('aria-hidden', 'true');
+      hull.append(icon, element('span', '', vehicle.name));
+    }
     list.firstChild.disabled = !target;
   }
   return { element: root, pose: 'main', enter };
+}
+
+// Contract.order is a sorting key with gaps. Number work orders in their displayed order.
+function journalNumber(contract, index) {
+  const number = String(index + 1).padStart(2, '0');
+  if (contract.chapter === 'shifts') return number;
+  const prefix = contract.id.split('_')[0].toUpperCase();
+  return contract.chapter === 'prologue' ? prefix : `${prefix} / ${number}`;
 }
 
 export function buildStory(ctx) {
@@ -123,7 +160,7 @@ export function buildStory(ctx) {
           const practice = group.chapter.id === 'shifts';
           const suggestion = practice ? nextShift(current.contracts, ctx.career.save) : null;
           let focused = false;
-          for (const { contract, status } of current.contracts) {
+          for (const [index, { contract, status }] of current.contracts.entries()) {
             const button = element('button', 'field-order');
             button.dataset.order = contract.id;
             button.setAttribute('aria-disabled', String(!status.available));
@@ -142,7 +179,7 @@ export function buildStory(ctx) {
             const sub = practice ? pay.replace('{amount}', moneyText(basePay(contract, status.repeat)))
               : medalLabel(button.dataset.medal);
             button.append(titleCard({
-              number: practice ? String(contract.order / 10).padStart(2, '0') : contract.id.split('_')[0].toUpperCase(),
+              number: journalNumber(contract, index),
               client: group.chapter.title,
               title: contract.title,
               ...journalCard(contract, status, sub, STRINGS.locked),

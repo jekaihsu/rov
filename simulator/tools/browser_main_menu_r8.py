@@ -14,6 +14,42 @@ def choose_entry(page, entry):
     press(page, CROSS)
 
 
+def check_delayed_wreck(page):
+    """Hold back the model until the low-quality work-order view has stopped rendering."""
+    page.evaluate("""() => {
+      const fetch = window.fetch.bind(window);
+      const gate = new Promise(resolve => { window.releaseWreck = resolve; });
+      window.fetch = async function delayed(url, options) {
+        if (String(url).endsWith('wreck_chenjiao_lod1.glb')) await gate;
+        return fetch(url, options);
+      };
+      const renderer = window.__menu.renderer;
+      const render = renderer.render.bind(renderer);
+      renderer.render = function recordShot(scene, camera) {
+        render(scene, camera);
+        const wreck = scene.getObjectByName('Chenjiao');
+        if (wreck) window.renderedWreck = wreck.parent.parent.position.toArray();
+      };
+      window.__menu.configure({scenario: 'wreck_survey'});
+      window.__menu.pose('briefing');
+    }""")
+    page.wait_for_function("""async () => {
+      const render = window.__menu.renderer.info.render;
+      const frame = render.frame;
+      await new Promise(resolve => setTimeout(resolve, 300));
+      return frame === render.frame;
+    }""", timeout=timeout(10000))
+    assert not page.evaluate('window.renderedWreck')
+    page.evaluate('window.releaseWreck()')
+    page.wait_for_function('window.renderedWreck', timeout=timeout(15000))
+    origin = page.evaluate("""async () => {
+      const entries = await (await fetch('scene_previews.json')).json();
+      const world = entries.find(entry => entry.key === 'wreck_survey').world;
+      return world.obstacles.find(item => item.kind === 'wreck').origin;
+    }""")
+    assert page.evaluate('window.renderedWreck') == [-origin[1], -origin[2], origin[0]]
+
+
 def walk(browser, edition):
     page = browser.new_page(viewport={'width': 1366, 'height': 768})
     page.add_init_script(f"window.rovDesktop = {{edition: '{edition}', rememberModel() {{}}}}")
@@ -84,6 +120,7 @@ def walk(browser, edition):
         choose_entry(page, 'story')
         page.click('#journal-tab-ch2')
         assert page.locator('[data-order="c2_net_inspection"]').get_attribute('data-medal') == 'gold'
+        check_delayed_wreck(page)
     page.close()
 
 

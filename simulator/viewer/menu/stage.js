@@ -9,6 +9,7 @@ import { placeSceneModelLow } from '../scene_models.js';
 import { applyVehicleSticker } from '../vehicle_stickers.js';
 import { applyVehicleTools } from '../career/tool_models.js';
 import { automaticSceneDetail, configureRenderQuality, updateRenderQuality } from '../render_quality.js';
+import { createPortrait } from './portrait.js';
 import { createFrameGate } from '../prefs/display.js';
 import { Humanoid } from '../humanoid.js';
 import { loadCrewMember, spawnCrew } from '../crew/stage.js';
@@ -22,34 +23,31 @@ const POSES = {
   // Overview of the site itself: eye direction scaled by the site's extent, looking at its structures.
   sites: { eye: [-0.55, 0.42, 0.72], shift: 0, lift: -0.22, orbit: 0.02, site: true },
   preview: { eye: [-0.55, 0.42, 0.72], shift: 0, lift: 0, orbit: 0, site: true },
-  training: { eye: [2.4, 0.8, 2.6], shift: 1.2, lift: 0.1, orbit: 0 },
+  training: { eye: [1.45, .48, 1.86], shift: 1.03, lift: -.04, orbit: 0 },
   fitting: { eye: [1.18, 0.47, 1.16], shift: 0.49, lift: 0, orbit: 0 },
   briefing: { eye: [-1.3, 0.5, -1.9], shift: 0.8, lift: 0.05, orbit: 0 },
   multiplayer: { eye: [-2.6, 1.2, 3.2], shift: 1.4, lift: 0.1, orbit: 0 },
-  settings: { eye: [-3.0, 1.4, 3.8], shift: 1.7, lift: 0.1, orbit: 0 },
+  settings: { eye: [1.25, .44, 1.69], shift: .9, lift: -.08, orbit: 0 },
   shop: { eye: [0.9, 0.35, 1.5], shift: 0.42, lift: 0, orbit: 0 },
   launch: { eye: [-0.25, 0.12, -0.55], shift: 0, lift: -0.2, orbit: 0 },
 };
 const NARROW = 850;
-// The title and main menu backdrop: the vehicle with its lamps on beside a lit jacket structure, a darker and
-// more distant sea than the site previews. Anchor in NED metres; poses here replace the screen's own eye.
+// A clean water column for the vehicle showcase, at the depth and position of the jacket site.
+// The journal and work order screens each build their own dive site. Anchor in NED metres.
 export const SHOWCASE = {
   scene: 'jacket_inspection',
   anchor: [6.5, 1.0, 12.5],
   fog: ['#05202b', 4, 30],
   poses: {
-    title: { eye: [1.6, 0.4, -3.6], shift: 1.3, lift: 0.5, orbit: 0.012 },
-    main: { eye: [1.3, 0.3, -2.9], shift: 1.0, lift: 0.5, orbit: 0 },
+    title: { eye: [.88, .26, 1.10], shift: .36, lift: -.015, orbit: 0 },
+    main: { eye: [1.04, .31, 1.27], shift: .37, lift: -.04, orbit: 0 },
     // YX 裝備部: the vehicle close up, where the equipment goes.
     shop: { eye: [0.9, 0.3, -1.7], shift: 0.5, lift: 0.1, orbit: 0 },
   },
 };
 
-// Longest the first menu scene waits for its fish models before it reports ready (ms).
-const FIRST_FISH_WAIT_MS = 5000;
-
-const P = function nedToThree(p) {
-  return new THREE.Vector3(-p[1], -p[2], p[0]);
+const P = function nedToThree(p, out = new THREE.Vector3()) {
+  return out.set(-p[1], -p[2], p[0]);
 };
 
 // Reference half-diagonal of the vehicle the menu poses were framed for, in metres.
@@ -95,123 +93,8 @@ function journalWorld(world) {
   return {...world, obstacles, habitat};
 }
 
-// Journal main shot stays on the vehicle, a little higher so the cable and floor gear sit in frame.
-const JOURNAL_MAIN = { eye: [-2.7, 1.45, 3.15], shift: 1.15, lift: -0.72, orbit: 0.008 };
-const CABLE = 0xc99443;
-
-function cableMaterial() {
-  return new THREE.MeshStandardMaterial({color: CABLE, roughness: 0.84, metalness: 0.04});
-}
-
-function cableMesh(points) {
-  const curve = new THREE.CatmullRomCurve3(points);
-  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, points.length * 2, 0.009, 5, false), cableMaterial());
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-// Slack umbilical: a short catenary onto the floor, then a loose run lying on it.
-function drapePoints(from, floorY, touch, end, side) {
-  const points = [];
-  const fall = 14;
-  for (let i = 0; i <= fall; i += 1) {
-    const t = i / fall;
-    const ease = Math.sin(t * Math.PI / 2);
-    const point = from.clone().lerp(touch, t);
-    point.y = from.y + (floorY - from.y) * ease;
-    point.addScaledVector(side, Math.sin(t * Math.PI) * 0.38);
-    points.push(point);
-  }
-  const run = 10;
-  for (let i = 1; i <= run; i += 1) {
-    const t = i / run;
-    const point = touch.clone().lerp(end, t);
-    point.y = floorY + 0.012;
-    point.addScaledVector(side, Math.sin(t * Math.PI) * 0.22);
-    points.push(point);
-  }
-  return points;
-}
-
-function floorLoop(center, floorY, right, toward) {
-  const points = [];
-  const steps = 18;
-  for (let i = 0; i <= steps; i += 1) {
-    const angle = (i / steps) * Math.PI * 1.7;
-    const point = center.clone();
-    point.addScaledVector(right, Math.cos(angle) * 0.36);
-    point.addScaledVector(toward, Math.sin(angle) * 0.24);
-    point.y = floorY + 0.012;
-    points.push(point);
-  }
-  return points;
-}
-
-function shadeProp(object) {
-  object.traverse(function mark(child) {
-    if (!child.isMesh) return;
-    child.castShadow = true;
-    child.receiveShadow = true;
-  });
-  return object;
-}
-
-function cableReel(position) {
-  const group = new THREE.Group();
-  group.position.copy(position);
-  const steel = new THREE.MeshStandardMaterial({color: 0x6a726e, roughness: 0.55, metalness: 0.4});
-  const wound = new THREE.MeshStandardMaterial({color: CABLE, roughness: 0.8, metalness: 0.05});
-  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.32, 12), wound);
-  drum.rotation.z = Math.PI / 2;
-  const flange = new THREE.CylinderGeometry(0.36, 0.36, 0.03, 16);
-  const left = new THREE.Mesh(flange, steel);
-  left.rotation.z = Math.PI / 2;
-  left.position.x = -0.17;
-  const right = left.clone();
-  right.position.x = 0.17;
-  const legGeo = new THREE.BoxGeometry(0.06, 0.34, 0.06);
-  const legA = new THREE.Mesh(legGeo, steel);
-  legA.position.set(-0.17, -0.2, 0.16);
-  const legB = legA.clone();
-  legB.position.z = -0.16;
-  const legC = legA.clone();
-  legC.position.x = 0.17;
-  const legD = legB.clone();
-  legD.position.x = 0.17;
-  group.add(drum, left, right, legA, legB, legC, legD);
-  return shadeProp(group);
-}
-
-function toolBox(position) {
-  const group = new THREE.Group();
-  group.position.copy(position);
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(0.58, 0.26, 0.32),
-    new THREE.MeshStandardMaterial({color: 0xb4531f, roughness: 0.66, metalness: 0.08}),
-  );
-  const lid = new THREE.Mesh(
-    new THREE.BoxGeometry(0.58, 0.05, 0.32),
-    new THREE.MeshStandardMaterial({color: 0x8a3e16, roughness: 0.72, metalness: 0.06}),
-  );
-  lid.position.y = 0.155;
-  const handle = new THREE.Mesh(
-    new THREE.TorusGeometry(0.09, 0.012, 6, 10, Math.PI),
-    new THREE.MeshStandardMaterial({color: 0x24282a, roughness: 0.4, metalness: 0.55}),
-  );
-  handle.rotation.z = Math.PI;
-  handle.position.y = 0.22;
-  group.add(body, lid, handle);
-  return shadeProp(group);
-}
-
-function viewBasis() {
-  const toward = new THREE.Vector3(JOURNAL_MAIN.eye[0], 0, JOURNAL_MAIN.eye[2]);
-  if (toward.lengthSq() < 1e-6) toward.set(0, 0, 1);
-  toward.normalize();
-  const right = new THREE.Vector3(toward.z, 0, -toward.x);
-  return { toward, right };
-}
+// A close three-quarter view. Keep the pilot camera and the umbilical visible together.
+const JOURNAL_MAIN = { eye: [.86, .4, 1.02], shift: .345, lift: -.015, orbit: 0 };
 
 export function createStage(host, { quality = 'auto' } = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -269,6 +152,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
   let poseName = 'title';
   let snapped = false;
   let model = null;
+  let foreground = null;
   let environment = null;
   let modelTicket = 0;
   let sceneTicket = 0;
@@ -306,7 +190,9 @@ export function createStage(host, { quality = 'auto' } = {}) {
     state.modelId = id;
     state.modelReady = false;
     const ticket = ++modelTicket;
-    const next = await createVehicleModel(id);
+    // The medium menu budget covers the 80k hull. Reserve the close-up mesh for explicit high quality.
+    const detailed = qualityMode === 'high' || qualityMode === 'ultra';
+    const next = await createVehicleModel(id, { lod: detailed ? 0 : 1, coverDistance: detailed ? 1.4 : 4 });
     if (ticket !== modelTicket || disposed) {
       next.dispose();
       return;
@@ -315,6 +201,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
       next.dispose();
       throw next.loadError;
     }
+    foreground?.dispose();
     model?.root.removeFromParent();
     model?.dispose();
     model = next;
@@ -324,6 +211,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
       if (object.isMesh) object.castShadow = true;
     });
     modelScale = fitScale(model.root);
+    foreground = createPortrait(model, scene);
     model.root.position.copy(anchor);
     model.updateArm({ joints: [0, -15, 30, -15], grip: 0.7 });
     applyVehicleSticker(model, sticker);
@@ -457,37 +345,10 @@ export function createStage(host, { quality = 'auto' } = {}) {
     }
     disposeTree(dressing);
   }
-  // Spare umbilical, reel and toolbox on the floor behind the vehicle, where the main shot looks down.
-  function layWorksite(floorY) {
-    const { toward, right } = viewBasis();
-    const back = toward.clone().multiplyScalar(-1);
-    const gland = anchor.clone();
-    gland.y += 0.02;
-    gland.addScaledVector(back, 0.35);
-    const touch = anchor.clone();
-    touch.y = floorY;
-    touch.addScaledVector(back, 1.35);
-    touch.addScaledVector(right, 0.15);
-    const end = touch.clone().addScaledVector(back, 0.45).addScaledVector(right, 0.7);
-    dressing.add(cableMesh(drapePoints(gland, floorY, touch, end, right)));
-    dressing.add(cableMesh(floorLoop(end, floorY, right, back)));
-    const reelPos = touch.clone().addScaledVector(right, -0.85);
-    reelPos.y = floorY + 0.37;
-    const reel = cableReel(reelPos);
-    reel.rotation.y = Math.atan2(back.x, back.z);
-    dressing.add(reel);
-    const boxPos = end.clone().addScaledVector(right, 0.15).addScaledVector(back, 0.15);
-    boxPos.y = floorY + 0.13;
-    const box = toolBox(boxPos);
-    box.rotation.y = reel.rotation.y + 0.5;
-    dressing.add(box);
-  }
   function dressJournal(world) {
     clearDressing();
     const ticket = ++crewTicket;
     if (!journal) return;
-    const floorY = seabed + 0.03;
-    layWorksite(floorY);
     const deck = (world.obstacles || []).find(function jetty(obstacle) {
       return obstacle.kind === 'deck';
     });
@@ -504,6 +365,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
         if (disposed || ticket !== crewTicket || !lib) return;
         crewLib = lib;
         dressJournal(world);
+        refreshDressing();
       }).catch(function ignored() {});
     }
   }
@@ -513,16 +375,17 @@ export function createStage(host, { quality = 'auto' } = {}) {
     // A work order shares the journal's uncluttered foreground. Never centre its hull on a kelp blade.
     // Changing between this view and the full site must also invalidate the cached environment.
     const clear = Boolean(chapter || workOrder);
-    const reuse = state.sceneKey === entry.key && clear === clearForeground && !!chapter === !!journal;
-    if (reuse && hero === showcase && journal === chapter) return;
+    const reuse = state.sceneKey === entry.key && clear === clearForeground &&
+      hero === showcase && !!chapter === !!journal;
+    if (reuse && journal === chapter) return;
     clearForeground = clear;
     journal = chapter;
     still = false;
-    keyLight.color.set(journal === 'prologue' ? 0xffbf89 : journal === 'ch2' ? 0xb4cad4 : 0xffffff);
+    keyLight.color.set(journal === 'prologue' ? 0xd8f9ff : journal === 'ch2' ? 0xb4cad4 : 0xffffff);
     showcase = hero;
-    lamps.visible = hero;
+    lamps.visible = hero || !!journal;
     setPose(poseName);
-    const seas = {prologue: ['#3d5a62', 4, 26], ch1: ['#284a4b', 4, 34], ch2: ['#15383f', 2, 22]};
+    const seas = {prologue: ['#105365', .75, 7.5], ch1: ['#284a4b', 4, 34], ch2: ['#15383f', 2, 22]};
     setSea(seas[journal] || (hero ? SHOWCASE.fog : SEA));
     const source = clear ? journalWorld(entry.world) : entry.world;
     if (reuse) {
@@ -535,8 +398,19 @@ export function createStage(host, { quality = 'auto' } = {}) {
     state.sceneKey = entry.key;
     const ticket = ++sceneTicket;
     environment?.dispose();
-    environment = new Environment(scene, source, { detail: backdropDetail(hero) });
+    environment = null;
     disposeTree(structures);
+    // In the title portrait, the site meshes were entirely behind the blue fog but still drew
+    // and animated every frame. Do not construct them until we actually leave the showcase.
+    if (hero) {
+      placeAnchor(source);
+      clearDressing();
+      crewTicket++;
+      snapped = false;
+      state.sceneReady = true;
+      return;
+    }
+    environment = new Environment(scene, source, { detail: backdropDetail() });
     // Journal shots use medium structures so piles read as round concrete with fouling, not flat green plates.
     const structureDetail = journal ? 'medium' : 'low';
     const built = buildStructures(source, { detail: structureDetail });
@@ -551,39 +425,28 @@ export function createStage(host, { quality = 'auto' } = {}) {
         // Menu background loads one reduced authored LOD (scene_models.js placeSceneModelLow), never the full mesh.
         placeSceneModelLow(obstacle, structures, P, function current() {
           return ticket === sceneTicket && !disposed;
-        });
+        }, refreshDressing);
       }
     }
     placeAnchor(source);
     placeSiteFocus(source);
     dressJournal(source);
     snapped = false;
-    markSceneReady(ticket, environment.fishSchools?.ready);
+    state.sceneReady = true;
+    environment.fishSchools?.ready?.then(function settled() {
+      if (ticket === sceneTicket && !disposed) refreshDressing();
+    }).catch(function noModels() {});
   }
-  // The first scene counts as ready once its fish have their kit bodies (or FIRST_FISH_WAIT_MS passed), so the
-  // first frames after `ready` do not draw the procedural stand-in schools. Later scene switches stay ready.
-  function markSceneReady(ticket, fishReady) {
-    if (state.sceneReady || !fishReady) {
-      state.sceneReady = true;
-      return;
-    }
-    const waited = new Promise(function waitFirstFish(resolve) {
-      setTimeout(resolve, FIRST_FISH_WAIT_MS);
-    });
-    Promise.race([fishReady.catch(function fishFailed() {
-      return false;
-    }), waited]).then(function fishSettled() {
-      if (ticket === sceneTicket && !disposed) state.sceneReady = true;
-    });
+  // The low-quality journal takes one still with the loaded hull. Do not redraw it as
+  // background schools or distant deck crew stream in. They appear at the next user action.
+  function refreshDressing() {
+    if (pose !== JOURNAL_MAIN || backdropDetail() !== 'low') still = false;
   }
-  // Backdrop detail follows the quality setting: the low scene wherever the dive uses it (performance, or automatic
-  // quality on software / integrated / entry-level GPUs), medium for medium. Otherwise the title scene keeps its high
-  // detail (structure life: two instanced draws) and the site cards medium.
-  function backdropDetail(hero) {
+  // Follow the dive on low-power hardware and cap site previews at medium detail.
+  function backdropDetail() {
     if (qualityMode === 'performance' || qualityMode === 'low') return 'low';
     if (qualityMode === 'auto' && automaticSceneDetail(renderer) === 'low') return 'low';
-    if (qualityMode === 'medium') return 'medium';
-    return hero ? 'high' : 'medium';
+    return 'medium';
   }
   function setPose(name) {
     still = false;
@@ -594,6 +457,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
   }
   // value: −1..1 from the stick or a pointer drag; turns the turntable with a little momentum.
   function rotate(value, dt) {
+    if (value) still = false;
     spinVelocity = value * 2.4;
     spin += spinVelocity * dt;
   }
@@ -603,12 +467,22 @@ export function createStage(host, { quality = 'auto' } = {}) {
     const up = new THREE.Vector3(0, 1, 0);
     const offset = new THREE.Vector3(...pose.eye).applyAxisAngle(up, orbit);
     if (narrow) offset.multiplyScalar(1.3);
-    const fit = pose === POSES.hangar || pose === POSES.fitting ? modelScale : 1;
+    const portrait = pose === JOURNAL_MAIN || pose === SHOWCASE.poses.title || pose === POSES.settings ||
+      pose === POSES.training || pose === SHOWCASE.poses.main;
+    // The forward arm sits lower than the buoyancy blocks and reaches towards the camera.
+    const extended = portrait && model?.arm;
+    const housing = portrait && model?.cameraGimbal;
+    const framing = extended ? .92 : housing ? .83 : .77;
+    const fit = portrait ? Math.max(1, modelScale * framing) :
+      pose === POSES.hangar || pose === POSES.fitting ? modelScale : 1;
     offset.multiplyScalar(fit);
     const forward = offset.clone().negate().normalize();
     const right = new THREE.Vector3().crossVectors(forward, up).normalize();
-    const shift = narrow ? 0 : pose.shift * fit;
-    const lift = narrow ? pose.lift + 0.45 : pose.lift;
+    // Flexible horizontal coverage on ultrawide and 4:3 monitors. Keep the hull clear of the left text.
+    const aspect = camera.aspect / (16 / 9);
+    if (portrait && aspect < 1) offset.multiplyScalar(1 / aspect);
+    const shift = narrow ? 0 : pose.shift * fit * (portrait ? Math.max(1, aspect) : 1);
+    const lift = pose.lift + (narrow ? .45 : 0) - (extended ? .14 : housing ? .055 : 0);
     if (pose.site) {
       targetEye.copy(siteFocus).addScaledVector(offset, siteExtent);
       targetEye.y = Math.max(seabed + 1, Math.min(-1, targetEye.y));
@@ -633,15 +507,21 @@ export function createStage(host, { quality = 'auto' } = {}) {
     if (!reduced) elapsed += dt;
     if (model) {
       model.root.position.copy(anchor);
-      model.root.position.y += Math.sin(elapsed * 0.6) * 0.07;
+      model.root.position.y += Math.sin(elapsed * 0.6) * 0.03;
       if (!reduced && Math.abs(spinVelocity) < 0.01 && pose === POSES.hangar) spin += dt * 0.12;
       spinVelocity *= Math.exp(-dt * 4);
       // The showcase vehicle faces the camera three-quarters on, lamps towards the viewer and the jacket.
-      const facing = pose === POSES.fitting ? .25 : showcase ? Math.PI * -0.1 : spin;
-      model.root.rotation.y = facing + (pose === POSES.hangar ? 0 : Math.sin(elapsed * 0.18) * 0.18);
+      const portrait = pose === JOURNAL_MAIN || pose === SHOWCASE.poses.title;
+      const facing = portrait ? foreground.yaw : pose === POSES.fitting ? .25 : showcase ? Math.PI * -0.1 : spin;
+      model.root.rotation.z = portrait ? -.045 : 0;
+      foreground.update(portrait, anchor, elapsed);
+      model.root.rotation.y = facing + (pose === POSES.hangar ? 0 : Math.sin(elapsed * 0.18) * (portrait ? .085 : .18));
     }
     poseTargets();
-    const holdShot = journal && poseName === 'main' && backdropDetail(false) === 'low';
+    // Reduced motion and low quality only need another frame on a scene or input change.
+    // Keep the live turntable, launch and site inspection responsive.
+    const stationary = !pose.site && pose !== POSES.hangar && pose !== POSES.launch;
+    const holdShot = stationary && (reduced || backdropDetail() === 'low');
     if (!snapped || reduced || holdShot) {
       eye.copy(targetEye);
       look.copy(targetLook);
@@ -677,7 +557,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
     } else {
       renderer.render(scene, camera);
     }
-    still = holdShot && state.modelReady;
+    still = holdShot && state.modelReady && state.sceneReady;
   }
   function dispose() {
     if (disposed) return;
@@ -686,6 +566,7 @@ export function createStage(host, { quality = 'auto' } = {}) {
     removeEventListener('resize', resize);
     environment?.dispose();
     environment = null;
+    foreground?.dispose();
     model?.root.removeFromParent();
     model?.dispose();
     model = null;

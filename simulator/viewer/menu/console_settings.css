@@ -1,0 +1,427 @@
+/* Launch and pause share a settings surface. The reading column leaves the live vehicle in view. */
+.launch-menu[data-screen=settings] .menu-shade {
+  background:
+    linear-gradient(90deg, #05151ef5, #05151ee8 48%, #05151ec2 61%, transparent 80%),
+    linear-gradient(0deg, #05151ede, transparent 27%, transparent 80%, #05151e80);
+}
+.launch-menu .menu-screen[data-screen=settings] {
+  top: calc(var(--safe) + max(44px, 4.8vmin));
+  bottom: calc(var(--safe) + max(52px, 5.7vmin));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.launch-menu .menu-screen[data-screen=settings] .menu-heading {
+  margin: 0 0 .25em;
+  font-size: max(30px, 4.65vmin);
+  letter-spacing: .055em;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.launch-menu .console-settings {
+  position: static;
+  width: min(64%, 128vh);
+  flex: 1;
+}
+.pause-menu .console-settings { width: 100%; }
+.console-settings, .pause-menu {
+  --cs-sea: var(--ui-sea, #80e2ce);
+  --cs-signal: var(--ui-signal, #ff994c);
+  --cs-white: #f2f6f5;
+  --cs-muted: #b0c5cd;
+  --cs-line: #aecfda30;
+  --cs-glow: linear-gradient(90deg, #80e2ce1f, #80e2ce0a);
+  color: var(--cs-white);
+  font-variant-numeric: tabular-nums;
+}
+.console-settings {
+  container: preferences / inline-size;
+  min-height: 0;
+  font: 500 clamp(15px, 1.9vh, 27px)/1.45 var(--bp-font);
+  color-scheme: dark;
+}
+.console-settings .menu-tabs {
+  gap: clamp(5px, 1.4cqi, 24px);
+  flex: none;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--cs-line);
+}
+.console-settings .menu-tabs .menu-tab {
+  flex: none;
+  padding: .6em .4em;
+  font-size: clamp(15px, 1.92cqi, 1.2em);
+  font-weight: 650;
+  color: var(--cs-muted);
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+}
+:is(.launch-menu, .pause-menu) .console-settings .menu-tabs .menu-tab[aria-selected=true] {
+  border-color: var(--cs-signal);
+  color: var(--cs-white);
+}
+.console-settings .menu-tab-cap { font-size: .9em; color: var(--cs-muted); }
+.console-settings .menu-tabs .menu-tab:is(:hover, :focus) { color: white; background: #80e2ce10; }
+.console-settings .menu-tab-body {
+  min-height: 0;
+  padding: .9em .8em 1.65em 0;
+  overflow: hidden auto;
+  scroll-padding: .85em 0 1.65em;
+  mask-image: linear-gradient(black calc(100% - 1.5em), transparent);
+}
+.console-settings :is(.menu-tabs, .menu-tab-body), .pause-menu :is(.pause-side, .pause-main) {
+  scrollbar-color: #789fabb8 #d9fbff0a;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+html[data-menu-input] :is(.launch-menu, .pause-menu) .console-settings
+  :is(.menu-tab, .menu-choice, .fidelity-presets button, .menu-next, .menu-credits-block, tr):focus {
+  outline-offset: -3px;
+}
+
+/* Keep the same baseline and value column for simulator, interface and audio controls. */
+.console-settings .fidelity-panel { color: inherit; font: inherit; }
+.console-settings :is(.fidelity-help, .menu-help, .menu-toggle-text small, .menu-choice small) {
+  max-width: none;
+  font-size: max(13px, .83em);
+  line-height: 1.5;
+  font-weight: 450;
+  color: var(--cs-muted);
+  letter-spacing: .01em;
+}
+.console-settings .fidelity-panel > .fidelity-help { margin: 0 0 .9em; }
+.console-settings .fidelity-presets, .console-settings .menu-choices {
+  gap: 4px;
+  margin: 0 0 .8em;
+}
+.console-settings .fidelity-presets button, .console-settings .menu-choices .menu-choice {
+  text-align: center;
+  justify-items: center;
+  align-content: center;
+  padding: .65em;
+  border: none;
+  border-radius: 2px;
+  color: var(--cs-muted);
+  background: #709fad20;
+  font: inherit;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.console-settings .fidelity-presets button:enabled:hover,
+.console-settings .menu-choices .menu-choice:hover { background: #80e2ce26; color: white; }
+.console-settings .fidelity-presets button[aria-pressed=true],
+.console-settings .menu-choices .menu-choice[aria-pressed=true] {
+  color: #05151e;
+  background: var(--cs-sea);
+}
+.console-settings .fidelity-presets button:disabled[aria-pressed=true] {
+  color: var(--ui-ink, #05151e);
+  background: var(--cs-signal);
+}
+.console-settings .menu-choice strong { font-size: 1.08em; }
+.console-settings .menu-tab-pane :is(.fidelity-item, .menu-toggle, .menu-audio label, .menu-field) {
+  margin: 0;
+  padding: .68em .85em;
+  max-width: none;
+  border: none;
+  border-bottom: 1px solid var(--cs-line);
+  scroll-margin: .6em;
+}
+.console-settings :is(.fidelity-item, .menu-toggle, .menu-audio label, .menu-field):hover { background: #80e2ce0b; }
+.console-settings :is(.fidelity-item, .menu-toggle, .menu-audio label, .menu-field):focus-within {
+  box-shadow: inset 3px 0 var(--cs-sea);
+  background: var(--cs-glow);
+}
+.console-settings :is(.menu-label, .menu-toggle-text strong, .fidelity-head .fidelity-label) {
+  margin: 0;
+  font-size: 1em;
+  color: var(--cs-white);
+  font-weight: 650;
+  letter-spacing: .02em;
+}
+.console-settings .fidelity-label { flex: 0 1 auto; }
+.console-settings .fidelity-head > :last-child { margin-left: auto; max-width: 50%; }
+.console-settings .fidelity-item .fidelity-help { margin: .2em 0 0; }
+.console-settings :is(.fidelity-badge, .fidelity-source) {
+  border-radius: 2px;
+  border-color: var(--cs-line);
+  padding: .08em .5em;
+  font-size: max(11px, .71em);
+  color: var(--cs-muted);
+}
+.console-settings .fidelity-badge.active { color: var(--cs-signal); border-color: currentColor; }
+.console-settings .menu-tab-pane > .menu-toggles { margin: 0; }
+.console-settings .menu-field { grid-template-columns: minmax(0, 1fr) minmax(48%, auto); align-items: center; }
+.console-settings .menu-field > :is(.menu-help, :only-child) { grid-column: 1/-1; }
+.console-settings select {
+  margin: 0;
+  min-height: 2.2em;
+  padding: .3em .55em;
+  border: 1px solid var(--cs-line);
+  border-radius: 2px;
+  background: #102a35;
+  font: 550 .93em/1.3 var(--bp-font);
+  color: var(--cs-white);
+  max-width: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+.console-settings select:hover { border-color: var(--cs-sea); }
+.console-settings .menu-audio label {
+  grid-template-columns: 33% minmax(0, 1fr) 4em;
+  gap: 1em;
+}
+.console-settings .menu-audio label > :is(select, input[type=checkbox]) { grid-column: 2/-1; justify-self: end; }
+.console-settings input[type=range] {
+  width: 100%;
+  min-width: 0;
+  padding: .5em 0;
+  margin: 0;
+  accent-color: var(--cs-sea);
+  cursor: pointer;
+}
+.console-settings .fidelity-range input { width: 19cqi; }
+.console-settings .menu-range { grid-template-columns: minmax(0, 1fr) 4em; }
+.console-settings :is(.menu-range-value, .menu-audio-level, .fidelity-range output) {
+  font-size: .95em;
+  font-weight: 650;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--cs-sea);
+}
+
+/* Use a single switch shape, preserving the native checkbox for keys, gamepad and assistive tech. */
+.console-settings :is(.menu-switch, input[type=checkbox]) {
+  appearance: none;
+  width: 2.65em;
+  height: 1.4em;
+  min-height: 0;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid #a8c6d08a;
+  background: #102a35;
+  cursor: pointer;
+  flex: none;
+}
+.console-settings .menu-toggle input { right: .85em; }
+.console-settings :is(.menu-switch, input[type=checkbox])::after {
+  content: '';
+  display: block;
+  position: relative;
+  inset: auto;
+  width: .9em;
+  height: .9em;
+  margin: calc(.25em - 1px);
+  border-radius: 1px;
+  background: var(--cs-muted);
+}
+.console-settings :is(input:checked + .menu-switch, input[type=checkbox]:checked) {
+  border-color: var(--cs-sea);
+  background: #255954;
+}
+.console-settings :is(input:checked + .menu-switch, input[type=checkbox]:checked)::after {
+  background: var(--cs-sea);
+  transform: translateX(1.25em);
+}
+.console-settings input:disabled { opacity: .52; cursor: default; }
+.console-settings .menu-hints table { font-size: .9em; }
+.console-settings .menu-hints :is(th, td) { padding: .52em .85em; border-color: var(--cs-line); }
+.console-settings .menu-hints th { color: var(--cs-sea); background: #80e2ce0e; }
+.console-settings .menu-hints tr:hover td { background: #80e2ce0a; }
+.console-settings .menu-hints tr:focus { background: var(--cs-glow); }
+.console-settings .menu-tab-pane .menu-next { margin-top: .8em; padding: .65em 1em; background: #284550; }
+.console-settings .menu-tab-pane .menu-next:is(:hover, :focus) { background: #34625f; }
+
+/* Pause is an overlay, with the current dive still visible. Keep every action reachable in short windows. */
+.pause-menu {
+  background:
+    linear-gradient(90deg, #05151ef7, #05151eca 27%, #05151e24 68%),
+    linear-gradient(0deg, #05151ef0, transparent 28%);
+}
+.pause-menu .pause-side {
+  left: 5vmin;
+  top: 4vmin;
+  bottom: calc(4vmin + 42px);
+  width: min(38%, 74vh);
+  padding: 1vmin;
+  gap: clamp(9px, 1.4vh, 22px);
+  justify-content: safe center;
+  overflow: hidden auto;
+  scroll-padding-block: 2vh;
+}
+.pause-menu .pause-side > * { flex: none; max-width: 100%; }
+.pause-menu .pause-side .bp-kicker {
+  color: var(--cs-sea);
+  font-size: var(--bp-body);
+  font-weight: 650;
+  letter-spacing: .13em;
+  line-height: 1.45;
+}
+.pause-menu .pause-side .bp-title {
+  display: flex;
+  align-items: center;
+  gap: .3em;
+  font-weight: 800;
+  font-size: clamp(34px, calc(var(--bp-u) * 7.4), 112px);
+  line-height: 1.2;
+  margin: 0 0 .24em;
+}
+.pause-menu .pause-side .bp-title::before {
+  content: '';
+  flex: none;
+  width: .15em;
+  height: .74em;
+  border-inline: .16em solid var(--cs-sea);
+  box-sizing: content-box;
+}
+.pause-menu .menu-list {
+  margin: 0;
+  gap: .2em;
+  width: min(100%, 40vh);
+  align-items: stretch;
+}
+.pause-menu .menu-list .bp-primary.menu-start {
+  min-height: 2.6em;
+  padding: .45em 1em;
+  border-radius: 3px;
+  color: var(--ui-ink, #05151e);
+  background: var(--cs-signal);
+  font-size: clamp(18px, calc(var(--bp-u) * 2.75), 44px);
+  white-space: normal;
+}
+.pause-menu .menu-list .bp-primary.menu-start::before {
+  content: '';
+  border: .33em solid transparent;
+  border-left: .53em solid currentColor;
+  border-right: 0;
+}
+.pause-menu .menu-list .menu-entry {
+  align-items: center;
+  gap: 1em;
+  padding: .72em 1em;
+  color: #cedce1;
+  border-left: 3px solid transparent;
+  box-shadow: inset 0 -1px var(--cs-line);
+}
+.pause-menu .menu-list .console-glyph {
+  flex: none;
+  width: 1.45em;
+  height: 1.45em;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+.pause-menu .menu-list .menu-entry:enabled:is(:hover, :focus),
+.pause-menu:has(.pause-main:not([hidden]) .console-settings:not([hidden])) #pauseSettings,
+.pause-menu:has(.pause-main:not([hidden]) .pause-tutorial:not([hidden])) .menu-entry#pauseTutorial {
+  background: var(--cs-glow);
+  color: var(--cs-white);
+  border-left-color: var(--cs-sea);
+}
+.pause-menu .menu-entry .menu-entry-label {
+  font-size: clamp(18px, calc(var(--bp-u) * 2.55), 38px);
+  font-weight: 650;
+  line-height: 1.25;
+}
+.pause-menu .pause-objective {
+  width: min(100%, 40vh);
+  border-top: 1px solid var(--cs-line);
+  padding-top: .9em;
+}
+.pause-menu .pause-objective-lines {
+  color: #cfdee3;
+  font-weight: 500;
+  font-size: var(--bp-body);
+}
+.pause-menu .pause-objective .menu-chip { white-space: normal; }
+.pause-menu .pause-main {
+  width: 57%;
+  padding: 5vmin 5vmin calc(5vmin + 40px) 4vmin;
+  border-left: 1px solid var(--cs-line);
+  background: linear-gradient(125deg, #102a35fc, #05151ef7 40%);
+  overflow: auto;
+}
+.pause-menu .console-settings[hidden] { display: none; }
+.pause-menu .pause-tutorial .bp-kicker { color: var(--cs-sea); }
+.pause-menu .pause-tutorial .menu-help { color: var(--cs-muted); font-size: .92em; }
+.pause-menu .onboarding-tutorial li { align-content: start; padding: .8em; scroll-margin: .8em; }
+.pause-menu .onboarding-tutorial li:focus { background: var(--cs-glow); }
+.pause-menu .onboarding-tutorial strong { font-size: 1.05em; }
+.pause-menu .onboarding-tutorial .ob-state { font-size: .8em; }
+.pause-menu .pause-footer {
+  padding-top: 1.45vmin;
+  border-top: 1px solid var(--cs-line);
+  font-size: max(13px, 1.68vmin);
+  font-weight: 500;
+  color: #c0d3d9;
+}
+.pause-menu .menu-cap:not(.menu-cap-glyph) {
+  border: 1px solid #d4eef859;
+  border-bottom-width: 2px;
+  background: #aacbdf0f;
+  color: #ebf4f6;
+  border-radius: 4px;
+  padding-inline: .5em;
+  height: 1.8em;
+}
+
+/* The controller editor mounts directly in the document and owns its own input handling. */
+body:is(.menu-open, .pause-open) #inputSettings {
+  color-scheme: dark;
+  accent-color: var(--ui-sea, #80e2ce);
+  font: 500 clamp(14px, 1.8vh, 20px)/1.45 var(--bp-font, system-ui);
+  scrollbar-width: thin;
+}
+body:is(.menu-open, .pause-open) #inputSettings::backdrop { background: #03121bcc; }
+body:is(.menu-open, .pause-open) #inputSettings h2 { margin: 0 0 .65em; }
+body:is(.menu-open, .pause-open) #inputSettings input[type=range] { accent-color: var(--ui-sea, #80e2ce); }
+body:is(.menu-open, .pause-open) #inputSettings label:has(> input[type=range]) {
+  display: flex;
+  gap: 1em;
+  align-items: center;
+}
+body:is(.menu-open, .pause-open) #inputSettings :is(select, button, input[type=text]) {
+  font: inherit;
+  color: #f2f6f5;
+  border: 1px solid #aecfda40;
+  background: #102a35;
+  padding: .45em .7em;
+  border-radius: 2px;
+  max-width: 100%;
+}
+body:is(.menu-open, .pause-open) #inputSettings > :is(button, select) { margin: .25em .45em .25em 0; }
+body:is(.menu-open, .pause-open) #inputSettings details { border-bottom: 1px solid #aecfda30; }
+body:is(.menu-open, .pause-open) #inputSettings details[open] > summary { color: var(--ui-sea, #80e2ce); }
+
+@container preferences (width < 650px) {
+  .console-settings .menu-tabs { gap: .9cqi; }
+  .console-settings .menu-tabs .menu-tab { padding-inline: .14em; font-size: clamp(13px, 3cqi, 15px); }
+  .console-settings .menu-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .console-settings .menu-field { grid-template-columns: minmax(0, 1fr); }
+  .console-settings .fidelity-head { flex-wrap: wrap; }
+  .console-settings .fidelity-head > :last-child { max-width: 100%; }
+  .console-settings .fidelity-range input { width: 29cqi; }
+}
+/* At high UI scale the footer already carries the tab shortcuts. */
+@container preferences (width < 560px) {
+  .console-settings .menu-tabs { justify-content: space-between; }
+  .console-settings .menu-tab-cap { display: none; }
+}
+@media (max-width: 1000px) {
+  .launch-menu .console-settings { width: 100%; }
+  .launch-menu[data-screen=settings] .menu-shade { background: #05151ee0; }
+  .pause-menu .pause-side { width: 83%; }
+  .pause-menu .pause-main { width: 100%; background: #05151e; }
+  .pause-menu:has(.pause-main:not([hidden])) .pause-side { visibility: hidden; }
+}
+@media (forced-colors: active) {
+  .console-settings .menu-tab-body { mask-image: none; }
+  .console-settings input[type=checkbox] { appearance: auto; }
+  .console-settings .menu-toggle input { opacity: 1; }
+  .console-settings .menu-switch { visibility: hidden; }
+  .console-settings input[type=checkbox]::after { content: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .console-settings .menu-switch::after, .pause-menu .menu-list button { transition: none; }
+}

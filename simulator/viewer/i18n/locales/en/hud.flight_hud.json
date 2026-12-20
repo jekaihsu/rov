@@ -52,9 +52,15 @@
   "forward": "Forward range estimate",
   "controller": "USB controller connected",
   "dvlLost": "CAUTION: DVL bottom lock lost",
+  "speed": "Speed",
+  "mode": "Mode {mode}",
+  "hold": "Depth hold {depth}",
+  "holdOn": "on",
+  "holdOff": "off",
+  "paused": "Paused",
   "fidelity": {
-    "real": "presetReal",
-    "assisted": "presetAssisted",
-    "custom": "presetCustom"
+    "real": "Real",
+    "assisted": "Assisted",
+    "custom": "Custom"
   }
 }
