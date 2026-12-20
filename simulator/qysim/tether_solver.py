@@ -58,7 +58,8 @@ def _thomas(lower, diag, upper, rhs, active, tension):
 
 def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, broken, h, ea, c_int,
             diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
-            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0, root_velocity=None):
+            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0,
+            root_velocity=None, spool_sum=None, loads=None):
     """Reference substep; same arguments and in-place updates as ``_cable_accel._advance``."""
     n = len(x) - 1
     x[0], v[0] = spool, 0.0 if root_velocity is None else root_velocity
@@ -81,12 +82,13 @@ def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, b
     vn = rel - vt
     vn_mag = np.sqrt(np.einsum("ij,ij->i", vn, vn))
     vt_mag = np.sqrt(np.einsum("ij,ij->i", vt, vt))
-    scale = 0.5 * rho * diameter * lw
+    wet_length, weight = loads.T if loads is not None and len(loads) else (lw, wet_n_per_m * lw)
+    scale = 0.5 * rho * diameter * wet_length
     force = scale[:, None] * (cd_normal * vn * vn_mag[:, None] + cd_tangent * vt * vt_mag[:, None])
-    force[:, 2] += wet_n_per_m * lw
+    force[:, 2] += weight
     # Fluid acceleration (Morison inertia): Froude-Krylov rho*A*l*a plus added mass on the normal part.
     acc_t = np.einsum("ij,ij->i", water_accel, t)[:, None] * t
-    froude_krylov = rho * 0.25 * math.pi * diameter * diameter * lw
+    froude_krylov = rho * 0.25 * math.pi * diameter * diameter * wet_length
     force += froude_krylov[:, None] * water_accel + ma[:, None] * (water_accel - acc_t)
     cosine = np.einsum("ij,ij->i", u[:-1], u[1:])[:, None]
     stiffness = ei / lw[1:-1, None]
@@ -190,8 +192,12 @@ def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, b
     reel[REEL_ROOM_IN] += step
     reel[REEL_SPEED] = speed
     reel[REEL_TENSION] = tension[0]
+    if spool_sum is not None:
+        if n > 1:
+            spool_sum -= left[0]
+        spool_sum += seg_force[0]
     if broken:
-        return np.zeros(3) if root_velocity is None else tension[0] * u[0]
+        return seg_force[0] if root_velocity is not None and spool_sum is None else np.zeros(3)
     return -tension[n - 1] * u[n - 1] + (bend_right[-1] if n > 1 else 0.0)
 
 

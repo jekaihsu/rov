@@ -88,7 +88,11 @@ class _Slimmer:
             self.last_route = route
         out["nav"] = nav
         out["log"] = state.get("log", [])[-6:]
-        return _round(out)
+        frame = _round(out)
+        # Keep the rigid stern pose precise. The viewer pins the rounded cable to this point.
+        if "vessel" in state:
+            frame["vessel"] = state["vessel"]
+        return frame
 
 
 _slim = None

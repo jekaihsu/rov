@@ -6,7 +6,7 @@ import secrets
 import time
 import numpy as np
 
-from .engine import Simulator, bundle_vehicle_flows, vehicle_world_source
+from .engine import Simulator, advance_support_vessel, bundle_vehicle_flows, vehicle_world_source
 from .link_loss import LINK_LOSS_S
 from .physics import q_conj, q_rot
 from .state_wire import compact_state
@@ -121,7 +121,9 @@ class Room:
                                       for other in self.vehicles.values() if other is not sim):
                 delta = candidate - sim.vehicle.s.pos
                 sim.vehicle.s.pos[:] = candidate
+                sim.launch_position[:] = candidate
                 sim.tether.translate(delta)
+                sim.sensors.reset(sim)
                 return
 
     def select_model(self, vehicle_id, model_id):
@@ -206,6 +208,7 @@ class Room:
         world = base.world
         self.instructor.update(dt)
         world.current.step_gust(dt, self.rng)
+        advance_support_vessel(world, self.vehicles.values(), dt)
         self._bundle_currents()
         self._vehicle_contacts()
         for sim in self.vehicles.values():

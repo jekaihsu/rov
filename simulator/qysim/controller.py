@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .station import StationLock
+from .station import StationLock, allocate_limited_station
 from .physics import Vehicle, q_conj, q_mul, q_rot, q_from_euler, q_to_euler
 
 ACTIVE = 0.02
@@ -286,10 +286,14 @@ class FlightController:
             if self.limited:
                 self.velocity_integral = old_integral
         if station_lock:
+            primary_force = force
             force = self.station.act(dt, self.v, measured, dvl_valid, c, force, torque)
             self.limited = self.station.status == "limited"
         elif self.station.status != "off":
             self.station.reset()
         wrench = np.clip(np.concatenate([force, torque]), -1.5, 1.5)
+        # The station benchmark records demand before allocation, including infeasible requests.
         self.last_wrench = wrench
+        if station_lock and self.limited:
+            return allocate_limited_station(self.v, primary_force, torque, force)
         return self.v.allocate(wrench)

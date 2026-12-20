@@ -221,6 +221,8 @@ battery %        (always 100 for tether-powered vehicles; see `power`)   recordi
 current_here [n,e,d] m/s at the ROV     current_kn
 flow_field {seq, t, origin [n,e,d], step [m,m,m], size [nx,ny,nz], cm_s [...], tide?}   (optional, see
            "Ocean current model"; top level only, not inside `vehicles`)
+vessel {pos [n,e,d], q [w,x,y,z], spool [n,e,d], spool_velocity [n,e,d],
+        heading_deg, roll_deg, pitch_deg, line_force_n [n,e,d]}    optional support boat (see below)
 tether {nodes [[n,e,d]...], length, max_length, tension_rov, tension_spool, tension_max (N),
         warn bool, broken bool, contact_nodes, snagged_on [names], wraps {obstacle: turns}, auto_payout,
         optional additions (absent on older hosts):
@@ -233,6 +235,21 @@ tether {nodes [[n,e,d]...], length, max_length, tension_rov, tension_spool, tens
         break_reason     null | "gland" | "cable" | "chafe",
         events [{t, type, ...}]   optional: last 32 solver events (see below); absent on older hosts}
 ```
+
+**Optional support boat.** `world.spool` stays the nominal launch point in metres. A fixed site such
+as a pen walkway can set the optional `world.fixed_spool` to true. Older messages omit this flag.
+When `state.vessel` is present, `pos` is the midships design waterline origin, `q` rotates ship FRD to NED,
+and angles are in degrees with heading clockwise from north. The stern fairlead `spool` is the live
+first cable node in NED metres before cable rounding. Its velocity is the step-average in NED m/s.
+`line_force_n` is this vehicle's cable force **on the boat** in NED newtons averaged over the last step.
+Each vehicle in a room reports the same boat pose and its own line force. The next 10 ms boat step uses
+the sum of active forces. Frozen vehicles and lines carried on deck or hauled in contribute zero.
+The wet umbilical stays active during the suspended water check. A severed
+line can still load the boat through the section attached to the fairlead.
+
+Use `tether.nodes` directly when no vessel is supplied. Legacy hosts and recordings, pools, submerged
+outlets and fixed-launch reference runs can omit `vessel`. Neither field changes pilot or SDK commands.
+Presentation weather alone does not change the physical wave field.
 
 Tether notes (since the reel / physical-stiffness model; see `docs/reference/tether-validation.md`):
 

@@ -28,7 +28,21 @@ G = 9.81
 
 
 # ── quaternion helpers (w, x, y, z), body → world ─────────────────────────
+def _double_vector(v):
+    """A plain vector whose elements convert losslessly to Python doubles."""
+    return type(v) is np.ndarray and v.ndim == 1 and v.dtype.type is np.float64
+
+
+def _components(a, b):
+    # These short, scalar expressions run many times per tick. Unpack doubles in C instead
+    # of dispatching every multiply and add to NumPy. Keep mixed-dtype promotion unchanged.
+    if _double_vector(a) and _double_vector(b):
+        return a.tolist(), b.tolist()
+    return a, b
+
+
 def q_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    a, b = _components(a, b)
     aw, ax, ay, az = a
     bw, bx, by, bz = b
     return np.array([
@@ -49,6 +63,7 @@ def q_rot(q: np.ndarray, v: np.ndarray) -> np.ndarray:
     Avoids temporary four-vectors in this per-vehicle/per-collision hot path.
     Keeps the original behavior for non-unit quaternions as well.
     """
+    q, v = _components(q, v)
     w, x, y, z = q
     vx, vy, vz = v
     dot = x*vx + y*vy + z*vz
@@ -60,7 +75,7 @@ def q_rot(q: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 def q_matrix(q: np.ndarray) -> np.ndarray:
     """Rotation matrix (body -> world) of a unit quaternion (w, x, y, z)."""
-    w, x, y, z = q
+    w, x, y, z = q.tolist() if _double_vector(q) else q
     return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
                      [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
                      [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
@@ -68,6 +83,7 @@ def q_matrix(q: np.ndarray) -> np.ndarray:
 
 def cross3(a, b):
     """Cross product specialized to single 3-vectors, with no broadcast setup."""
+    a, b = _components(a, b)
     ax, ay, az = a
     bx, by, bz = b
     return np.array([ay*bz-az*by, az*bx-ax*bz, ax*by-ay*bx])
@@ -96,7 +112,7 @@ def q_from_euler(roll: float, pitch: float, yaw: float) -> np.ndarray:
 
 def q_to_euler(q: np.ndarray) -> tuple[float, float, float]:
     """Return (roll, pitch, yaw) radians, ZYX convention."""
-    w, x, y, z = q
+    w, x, y, z = q.tolist() if _double_vector(q) else q
     roll = math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
     sp = max(-1.0, min(1.0, 2 * (w * y - z * x)))
     pitch = math.asin(sp)
@@ -207,6 +223,7 @@ class Vehicle:
         self.assist_speed_gain = MODEL_O_ASSIST_GAIN if uses_published_map else 1.
         self.current_ned = np.zeros(3)      # water current, world m/s
         self.current_accel_ned = np.zeros(3)  # water acceleration along the path, world m/s^2
+        self.disk_surface = None           # optionally (NED waterline depths, local unit down normals)
         self.disk_current_ned = None        # local ambient flow at each propeller hub
         self.current_points = None          # optional (body points (k,3), world currents (k,3))
         self.seabed_depth = 30.0            # m
@@ -226,6 +243,9 @@ class Vehicle:
         self.efflux_ratio = np.ones(len(self.thrusters))  # propeller over delivered thrust, last step
         self.disks = np.array([position for _, position, _ in self.thrusters])
         self.axes = self.B[:3].T
+        # Beyond this depth all hubs clear the ventilation band at any attitude.
+        reach = float(np.linalg.norm(self.disks, axis=1).max())
+        self._full_immersion_depth = reach + self.fit.diameter * self.fit.wet_depth_d
         # i is the receiving disk, j the source. Positive thrust sheds a jet along -axis.
         delta = self.disks[:, None, :] - self.disks[None, :, :]
         axial = np.sum(delta * self.axes, axis=2)
@@ -292,7 +312,14 @@ class Vehicle:
         local = reference - delta
         quadratic = np.abs(reference) * reference - np.abs(local) * local
         force = (lin[:3] * delta + self.quad_drag * quadratic) / len(points)
-        return force.sum(axis=0), np.cross(points, force).sum(axis=0)
+        # Same row-wise r × F and reduction order, without np.cross's axis moves and broadcasting.
+        x, y, z = np.asarray(points).T
+        fx, fy, fz = force.T
+        moments = np.empty_like(force, order="C")
+        moments[:, 0] = y * fz - z * fy
+        moments[:, 1] = z * fx - x * fz
+        moments[:, 2] = x * fy - y * fx
+        return force.sum(axis=0), moments.sum(axis=0)
 
     def _authority(self) -> np.ndarray:
         """Largest achievable force/torque along each wrench axis (thrusters saturated)."""
@@ -327,8 +354,11 @@ class Vehicle:
         current_body = q_rot(q_inv, self.current_ned)
         v_rel = s.vel - current_body
         rotation = q_matrix(s.q)
-        shaft, thrust, efflux_ratio = self._installed_thrust(dt, thrust_cmd, v_rel, rotation)
+        immersion, moments = self._surface_loading(rotation)
+        shaft, thrust, efflux_ratio = self._installed_thrust(dt, thrust_cmd, v_rel, rotation, immersion)
         wrench = self.B @ thrust
+        if moments is not None:
+            wrench[3:] += thrust @ moments
         if extra_wrench is not None:
             wrench += extra_wrench
         F, Mt = wrench[:3], wrench[3:]
@@ -458,9 +488,10 @@ class Vehicle:
 
     def _installation_gain(self, shaft, v_rel, omega):
         """Per-disk factor from advance ratio, hull shadow, wake and immersion."""
-        return self._flow_factor(shaft, v_rel, omega) * self._immersion()
+        immersion = self._immersion()
+        return self._flow_factor(shaft, v_rel, omega, immersion=immersion) * immersion
 
-    def _flow_factor(self, shaft, v_rel, omega, rotation=None):
+    def _flow_factor(self, shaft, v_rel, omega, rotation=None, immersion=None):
         """Per-disk factor from advance ratio, hull shadow and wake, for a fully wetted disk."""
         inflow = self.axes @ v_rel + self.B[3:].T @ omega
         if rotation is not None and self.disk_current_ned is not None:
@@ -469,19 +500,65 @@ class Vehicle:
             inflow -= np.einsum("ij,ij->i", self.axes, delta)
         denom = np.maximum(np.abs(shaft), 1e-12) * self.fit.rated_rps * self.fit.diameter
         advance = np.sign(shaft) * inflow / denom
-        wake = self.forward_wake @ np.maximum(shaft, 0.0)
-        wake = wake + self.reverse_wake @ np.maximum(-shaft, 0.0)
+        # Wake speed scales with sqrt(thrust). A spinning but dry source cannot block a wet neighbour.
+        source = shaft if immersion is None else shaft * np.sqrt(immersion)
+        wake = self.forward_wake @ np.maximum(source, 0.0)
+        wake = wake + self.reverse_wake @ np.maximum(-source, 0.0)
         gain = np.clip(1.0 - self.fit.kt_slope * np.maximum(advance, 0.0), 0.0, 1.0)
         blocked = self.fit.hull_loss + self.fit.wake_loss * wake
         return gain * np.maximum(0.0, 1.0 - blocked)
 
     def _immersion(self, rotation=None):
-        """Per-disk wetted fraction: ventilated half a diameter above the surface, full one diameter below."""
+        """Per-disk fraction of the fully submerged thrust."""
         if rotation is None:
             rotation = q_matrix(self.s.q)
+        immersion, _ = self._surface_loading(rotation)
+        return np.ones_like(self.shaft) if immersion is None else immersion
+
+    def _surface_loading(self, rotation):
+        """Clip each tilted disk at the waterline. Return thrust factors and extra moments per newton.
+
+        The pressure centroid of the submerged circular segment replaces the hub for partial disks.
+        Fully submerged operation needs neither correction. See docs/reference/ph2-vehicle.md.
+        """
+        if self.disk_surface is None and self.s.pos[2] >= self._full_immersion_depth:
+            return None, None
         depth = self.s.pos[2] + self.disks @ rotation[2]
-        wet_range = self.fit.wet_depth_d - self.fit.dry_depth_d
-        return np.clip((depth / self.fit.diameter - self.fit.dry_depth_d) / wet_range, 0.0, 1.0)
+        if self.disk_surface is not None:
+            surface, normals = self.disk_surface
+            # Project the vertical separation onto the tangent plane normal at each hub.
+            depth = (depth - surface) * normals[:, 2]
+        diameter = self.fit.diameter
+        fully_wet = diameter * self.fit.wet_depth_d
+        if depth.min() >= fully_wet:
+            return None, None
+        immersion = np.ones_like(self.shaft)
+        moments = np.zeros_like(self.disks)
+        radius = diameter * .5
+        for i, z in enumerate(depth):
+            if z >= fully_wet:
+                continue
+            axis = self.axes[i]
+            down = rotation[2] if self.disk_surface is None else normals[i] @ rotation
+            in_plane = down - (down @ axis) * axis
+            projection = float(np.linalg.norm(in_plane))
+            height = radius * projection
+            if z <= -height:
+                immersion[i] = 0.
+                continue
+            # Keep the existing ventilation ramp, moving its dry endpoint to the projected blade tip.
+            dry = diameter * self.fit.dry_depth_d * projection
+            immersion[i] = (z - dry) / (fully_wet - dry)
+            if z >= height:
+                continue
+            x = z / height
+            chord = math.sqrt((1. - x) * (1. + x))
+            area = math.acos(-x) + x * chord  # submerged segment in units of radius squared
+            immersion[i] = min(immersion[i], max(0., area / math.pi))
+            if area > 0.:
+                offset = radius * min(1., 2. * chord ** 3 / (3. * area))
+                moments[i] = (offset / projection) * cross3(in_plane, axis)
+        return immersion, moments
 
     def efflux_thrust(self):
         """Signed propeller thrust of each disk (N), the source of its wash.
@@ -495,13 +572,15 @@ class Vehicle:
         """
         return self.s.thrust * self.efflux_ratio
 
-    def _installed_thrust(self, dt, thrust_cmd, v_rel, rotation):
+    def _installed_thrust(self, dt, thrust_cmd, v_rel, rotation, immersion):
         """First-order shaft speed, instantaneous installed propeller force and its wash ratio."""
         rpm_target = self._settled_shaft(thrust_cmd)
         blend = -math.expm1(-dt / self.p.motor_tau)
         shaft = self.shaft + (rpm_target - self.shaft) * blend
-        flow = self._flow_factor(shaft, v_rel, self.s.omega, rotation)
-        thrust = self.p.thruster_max * shaft * np.abs(shaft) * flow * self._immersion(rotation)
+        flow = self._flow_factor(shaft, v_rel, self.s.omega, rotation, immersion)
+        thrust = self.p.thruster_max * shaft * np.abs(shaft) * flow
+        if immersion is not None:
+            thrust *= immersion
         if self.density_ratio != 1.0:
             thrust *= self.density_ratio
         ratio = np.divide(1.0, flow, out=np.ones_like(flow), where=flow > 1e-6)

@@ -10,6 +10,7 @@ Model (research_notes/臍帶纜物理與收放文獻/, ranked gaps in simulators
       mass and wet weight from one bulk density and diameter (gap 8)
     * a reel with drum inertia, brake and tender / motor rate commands; payout is passive in real
       practice, length enters at the spool end only (reel.py, gap 1)
+    * optional moving fairlead with a substep-resolved reaction on the vessel (gap 5)
     * contact on nodes and on samples inside long segments, regularised Coulomb friction from the
       contact normal force, wraps for any cylinder orientation and the wreck field (tether_contact.py,
       gap 2); seabed and structure snags that tighten when pulled (tether_snag.py)
@@ -35,6 +36,7 @@ from .physics import G, RHO, cross3, q_conj, q_rot
 from .reel import MIN_LENGTH_M, REEL_INV_MASS, Reel, ReelParams
 from .tether_snag import SnagParams, SnagTracker
 from .vehicles import X1_PARAMETERS, X1_TETHER_PARAMETERS
+from .vessel_contact import fairlead_drop, vessel_cable_contact
 from .flow import FlowAccelerometer
 from .world import World
 
@@ -65,6 +67,23 @@ class EventQueue(deque):
         self.total = 0
 
 GLAND_BODY = np.array(X1_PARAMETERS["gland_body"]["value"])     # tether strain-relief gland, rear of the hull
+_FULLY_WET = np.empty((0, 2))
+
+
+def submerged_lengths(rest, down):
+    """Integrate the linear nodal weights over the wet part of each span, given signed immersion."""
+    a, b = down[:-1], down[1:]
+    fraction = np.ones_like(rest, dtype=float)
+    fraction[(a < 0) & (b < 0)] = 0.
+    crossing = (a < 0) != (b < 0)
+    fraction[crossing] = np.maximum(a[crossing], b[crossing]) / np.abs(a[crossing] - b[crossing])
+    # For a wet interval of fractional length f, the two shape functions integrate to f - f²/2 and f²/2.
+    far = .5 * rest * fraction ** 2
+    near = rest * fraction - far
+    wet = np.zeros(len(down))
+    wet[:-1] += np.where(a < 0., far, near)
+    wet[1:] += np.where(a < 0., near, far)
+    return wet
 
 
 def _x1(key):
@@ -196,7 +215,9 @@ class Tether:
         self.p = params or TetherParams()
         self.gland_body = np.asarray(GLAND_BODY if gland_body is None else gland_body, float)
         self.world = world
-        self.spool = np.asarray(spool_ned, float)
+        self.spool = np.array(spool_ned, float)
+        self.spool_velocity = np.zeros(3)
+        self.force_on_spool = np.zeros(3)
         span = float(np.linalg.norm(rov_gland_ned - self.spool))
         total = min(self.p.max_length, length or max(5.0, span * 1.25))
         count = max(1, int(round(total / max(total / self.p.segments, self.p.min_segment_m))))
@@ -327,7 +348,13 @@ class Tether:
         seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
         s = np.concatenate([[0.0], np.cumsum(seg)])
         targets = np.linspace(0.0, s[-1], n + 1)
-        return np.stack([np.interp(targets, s, pts[:, k]) for k in range(3)], axis=1)
+        cable = np.stack([np.interp(targets, s, pts[:, k]) for k in range(3)], axis=1)
+        drop = fairlead_drop(self.world.support_vessel, cable, length, self.p.node_radius)
+        if drop is not None:
+            remaining = n - (len(drop) - 1)
+            rest = self._bight(drop[-1], b, length * remaining / n, remaining)
+            return np.vstack((drop[:-1], rest))
+        return cable
 
     def seat_training_wrap(self, rov_pos: np.ndarray, rov_q: np.ndarray) -> None:
         """Seat the instructor's geometric helix before the clock resumes.
@@ -379,6 +406,26 @@ class Tether:
         ms = self.p.mass * lw
         ma = self.p.added_mass_normal * RHO * self.p.area * lw
         return np.maximum(ms, 1e-9), ma, lw
+
+    def _water_loads(self, lw, fairlead_end):
+        """Per-node wet length and net downward weight (N) at the same cadence as the flow samples."""
+        wave = self.world.current.wave
+        amplitude = .5 * wave.height_m if wave is not None else 0.
+        if self.x[:, 2].min() >= amplitude and (fairlead_end is None or fairlead_end[2] >= amplitude):
+            return _FULLY_WET
+        points = self.x
+        if fairlead_end is not None:
+            points = self.x.copy()
+            points[0] = fairlead_end
+        down = points[:, 2]
+        if wave is not None:
+            surface = wave.surface_down(points, self.world.current._clock, self.world.seabed_depth)
+            down = down - surface
+        if down.min() >= 0.:
+            return _FULLY_WET
+        wet = submerged_lengths(self.l0, down)
+        weight = self.p.wet_weight * G * wet + self.p.mass * G * (lw - wet)
+        return np.column_stack((wet, weight))
 
     def _insert_node(self, seg: int, frac: float) -> None:
         """Split segment ``seg`` at ``frac`` (0 = spool-side node) without changing the cable shape."""
@@ -448,8 +495,23 @@ class Tether:
 
     # ── simulation ───────────────────────────────────────────────────────
     def step(self, dt: float, t_now: float, rov_pos: np.ndarray, rov_q: np.ndarray,
-             rov_vel_world: np.ndarray, omega_body: np.ndarray | None = None) -> np.ndarray:
-        """Advance the cable; returns the body-frame wrench [F; M] the tether applies to the ROV."""
+             rov_vel_world: np.ndarray, omega_body: np.ndarray | None = None, *,
+             fairlead_end: np.ndarray | None = None) -> np.ndarray:
+        """Advance the cable and return the body-frame wrench [F; M] applied to the ROV.
+
+        fairlead_end is the vessel outlet's NED position at t + dt, held fixed when omitted.
+        force_on_spool is the tick-mean line force on this outlet in world NED (N).
+        """
+        if fairlead_end is not None:
+            fairlead_end = np.array(fairlead_end, float)
+            if fairlead_end.shape != (3,) or not np.isfinite(fairlead_end).all():
+                raise ValueError("fairlead_end must be a finite NED vector")
+            if not math.isfinite(dt) or dt <= 0.0:
+                raise ValueError("moving fairlead requires a positive finite step")
+            self.spool_velocity = (fairlead_end - self.spool) / dt
+        else:
+            self.spool_velocity = np.zeros(3)
+        self.force_on_spool = np.zeros(3)
         p = self.p
         gland = rov_pos + q_rot(rov_q, self.gland_body)
         gland_vel = np.asarray(rov_vel_world, float)
@@ -467,6 +529,9 @@ class Tether:
         self._cand = self.world.near(self.x.min(axis=0), self.x.max(axis=0), 3.0)
         contacts = self._reuse_contacts()
         ms, ma, lw = self._node_masses()
+        loads = self._water_loads(lw, fairlead_end) if fairlead_end is not None or self.broken else _FULLY_WET
+        if len(loads):
+            ma *= loads[:, 0] / lw
         reel = self.reel.prepare(self.length)
         if self._on_gland:
             # Reverse the offcut so the solver's free end is the cut. The root is a moving eye, no drum.
@@ -476,14 +541,23 @@ class Tether:
         pin_force = np.zeros(len(pin_seg))
         tension = np.zeros(len(self.l0))
         args = (water, water_accel, ms, ma, lw, gland, gland_vel, h, reel, pin_seg, pin_s, pin_target, pin_k,
-                pin_c, pin_cap, pin_force, tension)
+                pin_c, pin_cap, pin_force, tension, fairlead_end is not None, loads)
+        moving_hull = fairlead_end is not None or self._on_gland or self._settling
+        hull = vessel_cable_contact(self, dt, ms, ma) if moving_hull else None
         complete = False
-        if p.accelerated and _advance_batch is not None and p.contact_cache_m > 0:
+        if hull is None and p.accelerated and _advance_batch is not None and p.contact_cache_m > 0:
             complete, f_rov, peaks, contacts = self._run_batch(contacts, *args)
         self.last_batch_complete = bool(complete)
         self._stepped = True
         if not complete:
-            f_rov, peaks, contacts = self._run_loop(contacts, *args)
+            f_rov, peaks, contacts = self._run_loop(contacts, *args, hull=hull)
+        self.force_on_spool /= p.substeps
+        if len(loads) and not self._on_gland:
+            # The clamped end carries its share of the exposed span's weight directly.
+            self.force_on_spool[2] += self.p.mass * G * (lw[0] - loads[0, 0])
+        if fairlead_end is not None:
+            self.spool = fairlead_end
+            self.x[0] = fairlead_end
         self._seg_tension = tension.copy()
         self.tension_spool = float(tension[0])
         self.tension_rov = float(peaks[1])
@@ -596,7 +670,7 @@ class Tether:
         return p.node_radius, p.mu_static, p.mu_kinetic, p.stribeck_v, p.friction_regular_v
 
     def _run_batch(self, contacts, water, water_accel, ms, ma, lw, gland, gland_vel, h, reel, pin_seg, pin_s,
-                   pin_target, pin_k, pin_c, pin_cap, pin_force, tension):
+                   pin_target, pin_k, pin_c, pin_cap, pin_force, tension, moving, loads):
         p = self.p
         f_rov = np.zeros(3)
         peaks = np.zeros(3)
@@ -612,7 +686,8 @@ class Tether:
                 self.broken, h, ea, damping, diameter, cdn, cdt, wet, rho, cap, reel,
                 pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension,
                 p.substeps, c.seg, c.s, c.anchor, c.dist0, c.normal, c.hard, p.contact_cache_m,
-                radius, mu_s, mu_k, v_s, v_reg, self.chafe, f_rov, peaks, start, pin_peak, p.ei, self._on_gland)
+                radius, mu_s, mu_k, v_s, v_reg, self.chafe, f_rov, peaks, start, pin_peak, p.ei, self._on_gland,
+                self.spool_velocity, self.force_on_spool, moving, loads)
             if pending == p.substeps:
                 break
             self.last_batch_refreshes += 1
@@ -627,7 +702,7 @@ class Tether:
         return True, f_rov, peaks, contacts
 
     def _run_loop(self, contacts, water, water_accel, ms, ma, lw, gland, gland_vel, h, reel, pin_seg, pin_s,
-                  pin_target, pin_k, pin_c, pin_cap, pin_force, tension):
+                  pin_target, pin_k, pin_c, pin_cap, pin_force, tension, moving, loads, *, hull=None):
         """Substep loop that refreshes contact planes when they expire (reference geometry path)."""
         p = self.p
         compiled = p.accelerated and _advance_compiled is not None
@@ -641,13 +716,24 @@ class Tether:
         f_rov = np.zeros(3)
         peaks = np.zeros(3)
         pin_peak = np.zeros(len(pin_seg))
+        spool_sum = None if self._on_gland else self.force_on_spool
         for step in range(p.substeps):
-            point = gland + gland_vel * h * (step + 1)
+            # The implicit solve predicts h * relative velocity. Start both moving ends at the
+            # beginning of the substep so the same displacement does not stretch the line twice.
+            index = step if moving else step + 1
+            point = gland + gland_vel * h * index
             root = point if self._on_gland else self.spool
             root_velocity = gland_vel if self._on_gland else None
+            if moving:
+                root_velocity = self.spool_velocity
+                root = self.spool + root_velocity * h * step
             out = advance(self.x, self.v, water, water_accel, self.l0, ms, ma, lw, root, point, gland_vel,
-                          self.broken, h, ea, damping, diameter, cdn, cdt, wet, rho, cap, reel, pin_seg, pin_s, pin_target,
-                          pin_k, pin_c, pin_cap, pin_force, tension, p.ei, root_velocity)
+                          self.broken, h, ea, damping, diameter, cdn, cdt, wet, rho, cap, reel, pin_seg, pin_s,
+                          pin_target, pin_k, pin_c, pin_cap, pin_force, tension, p.ei, root_velocity, spool_sum, loads)
+            if moving:
+                self.x[0] = self.spool + root_velocity * h * (step + 1)
+                if not self.broken:
+                    self.x[-1] = gland + gland_vel * h * (step + 1)
             pin_peak = np.maximum(pin_peak, pin_force)
             f_rov += out / p.substeps
             load = float(tension.max())
@@ -662,6 +748,8 @@ class Tether:
                 c = contacts
             contact(self.x, self.v, ms, ma, self.broken, h, c.seg, c.s, c.anchor, c.dist0, c.normal, c.hard,
                     radius, mu_s, mu_k, v_s, v_reg, self.chafe)
+            if hull is not None:
+                hull.resolve(self, h, step)
             integrate(self.x, self.v, h, self.broken)
             project(self.x, self.broken, c.seg, c.s, c.anchor, c.dist0, c.normal, radius)
         pin_force[:] = pin_peak

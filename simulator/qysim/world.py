@@ -502,6 +502,7 @@ class World:
         self.paint_last_at: dict[str, float] = {}
         self.obstacles: list = []
         self.current = CurrentProfile()
+        self.support_vessel = None
         self.k_contact = 25000.0      # N/m
         self.c_contact = 500.0        # N s/m
         self.mu = 0.4

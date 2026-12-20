@@ -110,9 +110,11 @@ export function surfacePlan(world, centre = new THREE.Vector3()) {
   return offshore;
 }
 
-// The launch and the station must agree even while deck assets are being loaded.
+// Walkway, pool and submerged spools stay fixed. Older hosts may lack the fixed_spool flag.
 export function launchesFromBoat(world) {
-  return Boolean(world?.spool) && surfacePlan(world).kind !== 'indoor';
+  return Boolean(world?.spool) && !world.fixed_spool && world.scenario?.key !== 'aquaculture_pen_inside' &&
+    Math.abs(world.spool[2] ?? 0) <= 1e-6 &&
+    !world.scenario?.enclosed && surfacePlan(world).kind !== 'indoor';
 }
 
 // Coastline ------------------------------------------------------------------------------------------------

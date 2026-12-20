@@ -323,6 +323,7 @@ const tetherLine = new THREE.Line(new THREE.BufferGeometry()
   .setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXN * 3), 3))
   .setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXN * 3), 3)),
 new THREE.LineBasicMaterial({ vertexColors: true }));
+tetherLine.name = 'tether-line';
 tetherLine.frustumCulled = false; scene.add(tetherLine);
 let fracture;
 const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: CABLE_TUBE_ROUGHNESS, metalness: 0 });
@@ -330,6 +331,7 @@ tubeMat.color.setScalar(CABLE_TUBE_SHADE);
 const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
 let tetherTarget = [], tetherDisp = [], tetherInfo = null;
 const cable = new Cable(tubeMat, {fadeNearCamera: true});
+cable.mesh.name = 'tether-tube';
 scene.add(cable.mesh);
 const cableTube = installCableTubeGate(cable, renderer);
 const contactMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff4757 }), 256);
@@ -1098,7 +1100,7 @@ function renderTether(dt) {
     fracture.update(tetherDisp, t, outlet);
   }
   // Thick tube rebuild is the expensive part; the thin polyline above stays every frame for snag readability.
-  if (!cableTube.shouldRebuild(performance.now()) && cable.mesh.visible) return;
+  if (!cableTube.shouldRebuild(performance.now()) && cable.mesh.visible) return cable.pinStart(tetherDisp[0]);
   cable.update(tetherDisp, (s, out) => cableTensionColor(t, s, tetherDisp, out));
 }
 
@@ -1373,7 +1375,7 @@ function renderFrame(now) {
   siltFx.update({camera, state: S, world: W, waterColour: _wc, real: $('optFog').checked && camMode !== 'top',
     displayFar: Math.max(90, cameraRig.topH * 4), lampLevel: [0, .55, 1][S?.rc?.right_switch || 0] || 0, rov: rovG});
   daylightRig.update({ camera, world: W, dt, view: camMode, surface, renderer });
-  spoolStation.update(dt, !!intro?.onScene, camera);           // the intro brings its own boat while it plays
+  spoolStation.update(dt, !!intro?.onScene, camera, renderState.state);
   objG.visible = !inIntro && !(trailer.enabled && trailer.hideTargets());
   if (inIntro) { curArrow.visible = false; particles.visible = false; }
   if (!inIntro) updateParticles(dt, rovG.position);

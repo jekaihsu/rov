@@ -308,13 +308,29 @@ class AiryWave:
         if self.height_m < 0 or self.period_s <= 0:
             raise ValueError("wave requires nonnegative height and positive period")
 
-    def velocity(self, points, time_s, depth: float = math.inf, compiled: bool = True):
-        """NED orbital velocity (m/s) at points, at ``time_s`` on the profile clock, over ``depth`` metres of water."""
+    def _components(self, depth):
         omega = math.tau / self.period_s
         depth = float(depth) if depth and depth > 0 else math.inf
         k = wave_number(omega, depth)
         bearing = math.radians(self.direction_deg)
-        north, east = math.cos(bearing), math.sin(bearing)
+        return depth, omega, k, math.cos(bearing), math.sin(bearing)
+
+    def surface_down(self, points, time_s, depth: float = math.inf, *, with_normals=False):
+        """Free-surface down coordinate (m) per NE or NED point, optionally with unit normals into water."""
+        _, omega, k, north, east = self._components(depth)
+        p = np.atleast_2d(np.asarray(points, float))
+        phase = k * (north * p[:, 0] + east * p[:, 1]) - omega * time_s
+        z = -0.5 * self.height_m * np.cos(phase)
+        if not with_normals:
+            return z
+        slope = 0.5 * self.height_m * k * np.sin(phase)
+        normals = np.column_stack((-north * slope, -east * slope, np.ones_like(slope)))
+        normals /= np.sqrt(1.0 + slope * slope)[:, None]
+        return z, normals
+
+    def velocity(self, points, time_s, depth: float = math.inf, compiled: bool = True):
+        """NED orbital velocity (m/s) at points, at ``time_s`` on the profile clock, over ``depth`` metres of water."""
+        depth, omega, k, north, east = self._components(depth)
         amplitude = 0.5 * self.height_m * omega
         P = np.ascontiguousarray(np.atleast_2d(np.asarray(points, float)))
         if compiled and _compiled_wave is not None:

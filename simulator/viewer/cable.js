@@ -122,6 +122,20 @@ export class Cable {
     this._refreshBounds(P);
   }
 
+  // On frames between full tube updates, move just the first ring with the
+  // stern. Recompute it from normals to avoid accumulating float32 drift.
+  pinStart(point) {
+    if (!this.mesh.visible || this._p[0].equals(point)) return;
+    this._p[0].copy(point);
+    for (let j = 0; j <= this.R; j++) {
+      const k = 3 * j;
+      this.pos[k] = point.x + this.radius * this.nrm[k];
+      this.pos[k + 1] = point.y + this.radius * this.nrm[k + 1];
+      this.pos[k + 2] = point.z + this.radius * this.nrm[k + 2];
+    }
+    this.geometry.attributes.position.needsUpdate = true;
+  }
+
   _refreshBounds(points) {
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;

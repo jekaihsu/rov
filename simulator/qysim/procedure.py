@@ -134,9 +134,8 @@ class Procedure:
             hands_on = self._hands_on(msg.get('checks'), trim_ctx is not None) if msg.get('flow') == 'deck' else None
             self.active = True
             self.phase = 'checks'
-            sim.vehicle.s.pos[:] = sim.scenario.spool_pos
-            sim.vehicle.s.pos[0] += 2.
-            sim.vehicle.s.pos[2] = -.5
+            sim._spawn_framing_released = True
+            self._place_on_deck()
             sim.vehicle.s.vel[:] = 0
             sim.rc_physical.rc_lock = sim.rc_sdk.rc_lock = 1
             # The sensors read the deck, not the water the scenario would have started in.
@@ -308,24 +307,42 @@ class Procedure:
         self.events.append({'t': round(self.sim.t, 2), 'action': action, 'phase': self.phase})
         return True
 
+    @property
+    def in_sling(self):
+        """The crew keeps the vehicle clear of the transom until the water check is accepted."""
+        return self.active and self.phase == 'water_check' and self.sim.vessel is not None
+
+    def _hold_lowered(self):
+        from .physics import cross3, q_conj, q_rot
+        ship = self.sim.vessel
+        state = self.sim.vehicle.s
+        state.pos[:] = ship.spool + q_rot(ship.q, (-1., self.berth, .5))
+        velocity = ship.velocity + cross3(ship.omega, state.pos - ship.pos)
+        state.vel[:] = q_rot(q_conj(state.q), velocity)
+        state.omega[:] = 0
+
     def _lower_in(self):
-        """Put the vehicle in the water just downstream of the spool. Shared by the first launch and a re-trim."""
+        """Lower clear of the transom, or upstream of a fixed spool. Also used after a re-trim."""
+        from .physics import q_rot
         sim = self.sim
         self.phase = 'water_check'
         self.trim_verdict = None
-        sim.vehicle.s.pos[:] = sim.scenario.spool_pos
-        sim.vehicle.s.pos[2] = .5
-        flow = sim.world.current.sample(sim.vehicle.s.pos, sim.world.seabed_depth, sim.t)
-        horizontal = math.hypot(float(flow[0]), float(flow[1]))
-        if horizontal > .01:
-            sim.vehicle.s.pos[0] -= float(flow[0]) / horizontal
-            sim.vehicle.s.pos[1] -= float(flow[1]) / horizontal
-        sim.vehicle.s.vel[:] = 0
+        state = sim.vehicle.s
+        if sim.vessel is not None:
+            self._hold_lowered()
+        else:
+            state.pos[:] = self.outlet
+            state.pos[2] = .5
+            flow = sim.world.current.sample(state.pos, sim.world.seabed_depth, sim.t)
+            horizontal = math.hypot(float(flow[0]), float(flow[1]))
+            if horizontal > .01:
+                state.pos[:2] -= flow[:2] / horizontal
+            state.vel[:] = 0
+            state.omega[:] = 0
         from .tether import Tether
-        from .physics import q_rot
         gland = sim.vehicle.s.pos + q_rot(sim.vehicle.s.q, sim.tether.gland_body)
-        sim.tether = Tether(sim.world, sim.tether.spool, gland,
-                            sim.tether.length, gland_body=sim.tether.gland_body)
+        sim.tether = Tether(sim.world, self.outlet, gland, sim.tether.length, sim.tether.p,
+                            gland_body=sim.tether.gland_body)
         sim.tether.settle(2., sim.vehicle.s.pos, sim.vehicle.s.q)
         sim.sensors.reset(sim)
 
@@ -344,8 +361,8 @@ class Procedure:
         sim.vehicle.s.vel[:] = 0
         sim.vehicle.s.pos[2] = TEST_DEPTH_M
         gland = sim.vehicle.s.pos + q_rot(sim.vehicle.s.q, sim.tether.gland_body)
-        sim.tether = Tether(sim.world, sim.tether.spool, gland,
-                            sim.tether.length, gland_body=sim.tether.gland_body)
+        sim.tether = Tether(sim.world, self.outlet, gland, sim.tether.length, sim.tether.p,
+                            gland_body=sim.tether.gland_body)
         sim.tether.settle(1., sim.vehicle.s.pos, sim.vehicle.s.q)
         sim.vehicle.s.vel[:] = 0
         sim.vehicle.s.omega[:] = 0
@@ -361,9 +378,7 @@ class Procedure:
         sim.vehicle.s.q = q_from_euler(0., 0., yaw)
         sim.vehicle.s.vel[:] = 0
         sim.vehicle.s.omega[:] = 0
-        sim.vehicle.s.pos[:] = sim.scenario.spool_pos
-        sim.vehicle.s.pos[0] += 2.
-        sim.vehicle.s.pos[2] = -.5
+        self._place_on_deck()
 
     def _judge_trim(self):
         from .physics import q_to_euler
@@ -589,7 +604,7 @@ class Procedure:
         if self.flow == 'deck':
             self._deck_step(dt)
         if self.phase in ('checks', 'launch', 'trim_adjust', 'post', 'inspect', 'log', 'complete'):
-            sim.vehicle.s.pos[2] = -.5
+            self._place_on_deck()
             sim.vehicle.s.vel[:] = 0
         if self.phase == 'diving' and sim.depth > 1 and self.failures:
             key = self.failures.pop(0)
@@ -608,7 +623,11 @@ class Procedure:
             # A training recovery rate, reduced by current and wave phase; not a measured limit.
             speed = float(sum(x * x for x in sim.vehicle.current_ned)) ** .5
             rate = .4 / (1 + speed + .3 * abs(math.sin(sim.t)))
-            target = sim.scenario.spool_pos
+            target = self.outlet
+            if sim.vessel is not None:
+                # A stopped pilot is hauled to a clear pickup position, short of the transom.
+                from .physics import q_rot
+                target = target + q_rot(sim.vessel.q, (-.75, self.berth, 0.))
             dx = float(target[0] - sim.vehicle.s.pos[0])
             dy = float(target[1] - sim.vehicle.s.pos[1])
             distance = math.hypot(dx, dy)
@@ -616,7 +635,8 @@ class Procedure:
                 fraction = min(1., rate * dt / distance)
                 sim.vehicle.s.pos[0] += dx * fraction
                 sim.vehicle.s.pos[1] += dy * fraction
-            sim.vehicle.s.pos[2] -= rate * dt
+                distance *= 1. - fraction
+            sim.vehicle.s.pos[2] = max(0., sim.depth - rate * dt)
             if sim.depth <= .05 and distance < .75:
                 self.recovered += rate * dt
             if self.recovered >= .5:
@@ -649,15 +669,41 @@ class Procedure:
         result['procedure_penalty'] = self.penalty
         return result
 
+    @property
+    def outlet(self):
+        return self.sim.vessel.spool if self.sim.vessel is not None else self.sim.scenario.spool_pos
+
+    @property
+    def berth(self):
+        """Separate the three lifting positions across the stern. Positive is starboard."""
+        return {"v2": 1.3, "v3": -1.3}.get(self.sim.vehicle_id, 0.)
+
+    def _place_on_deck(self):
+        from .physics import q_rot
+        sim = self.sim
+        if sim.vessel is not None:
+            sim.vehicle.s.pos[:] = self.outlet + q_rot(sim.vessel.q, (2., self.berth, -.5))
+        else:
+            sim.vehicle.s.pos[:] = self.outlet
+            sim.vehicle.s.pos[0] += 2.
+            sim.vehicle.s.pos[2] = -.5
+
+    @property
+    def supported(self):
+        phases = ('checks', 'launch', 'trim_adjust', 'recovering', 'post', 'inspect', 'log', 'complete')
+        return self.active and self.phase in phases or self.in_sling
+
     def deck_step(self, dt):
         """Deck or recovery line supports the hull; recovery uses a prescribed hauling rate."""
-        supported = ('checks', 'launch', 'trim_adjust', 'recovering', 'post', 'inspect', 'log', 'complete')
-        if not self.active or self.phase not in supported:
+        if not self.supported:
             return False
         sim = self.sim
         sim.vehicle.s.thrust[:] = 0
         sim.vehicle.shaft[:] = 0
-        sim.vehicle.s.vel[:] = 0
+        if self.in_sling:
+            self._hold_lowered()
+        else:
+            sim.vehicle.s.vel[:] = 0
         if self.diagnostic_left > 0:
             sim.vehicle.s.thrust[self.diagnostic] = .05 * sim.vehicle.p.thruster_max
             sim.vehicle.shaft[self.diagnostic] = math.sqrt(.05)
