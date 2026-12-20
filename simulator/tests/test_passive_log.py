@@ -66,6 +66,21 @@ class PassiveLogTests(unittest.TestCase):
             self.assertAlmostEqual(self.windows[i][1], 10 + i*.1 + .03)
             self.assertAlmostEqual(timing['status']['response_s'], timing['get_rov_data']['request_s'])
             self.assertAlmostEqual(row['time_s'], i*.1 + .03)
+        replies = [row['timing']['get_rov_data']['response_s'] for row in rows]
+        self.assertEqual(self.windows[len(rows):], list(zip(replies, replies[1:])))
+
+    def test_reject_unsupported_commands_between_polls(self):
+        self.capture()
+
+        def lookup(start, end):
+            if start < 10.08 and end > 10.05:
+                return between
+            return self.command
+
+        for between in (None, dict(self.command, manual_input=True), dict(self.command, depth_m=4),
+                        dict(self.command, yaw_deg=90), dict(self.command, yaw_deg=True)):
+            with self.subTest(between=between), self.assertRaisesRegex(ValueError, 'setpoint'):
+                telemetry_control(self.path, target_lookup=lookup)
 
     def test_never_use_incomplete_switches_or_failed_reads(self):
         del self.switches['RC_Lock']

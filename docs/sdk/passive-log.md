@@ -36,7 +36,8 @@ def observe(status_api, navigation, run_id, output):
 
 只選取同一次作業中 A 模式、已解鎖、定深、無手動輸入且有獨立目標紀錄的連續片段。
 使用 `tools.sysid.import_data.telemetry_control(path, target_lookup=lookup)`，由 `lookup(start_s, end_s)`
-依同一單調時鐘查出從狀態請求到導航回覆之間持續生效的指令。回傳字典須含實際來源 `source`、公尺 `depth_m`、
+依同一單調時鐘查出整段時間持續生效的指令。先查每次狀態請求到導航回覆，再查每兩次導航回覆之間的
+完整回放區間，確認全程維持前一筆目標。回傳字典須含實際來源 `source`、公尺 `depth_m`、
 角度 `yaw_deg` 及 `manual_input=False`。無法確認、跨越目標變更或資料缺口時回傳 None，轉換將拒絕該段。
 查詢函式負責校時與確認指令來源。缺少獨立指令記錄時只保留觀測，不能拿回報的深度與航向代填目標。
 
