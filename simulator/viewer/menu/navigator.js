@@ -213,7 +213,21 @@ export function createMenuNavigator({ database = {}, handlers, root = document.d
     }).map(function measured(element) {
       return { item: element, box: element.getBoundingClientRect() };
     });
-    focus(nearestInDirection(current.getBoundingClientRect(), candidates, direction));
+    // Wide journal cards have centres farther apart than the tabs above. Enter on the suggested
+    // order, and prefer the next card on the same row over an accidental jump back to the tab bar.
+    if (current.matches('.field-story [role="tab"][aria-selected="true"]') && direction === 'down') {
+      const order = candidates.find(({ item }) => item.matches('.field-order[data-autofocus]'));
+      if (order) return focus(order.item);
+    }
+    const box = current.getBoundingClientRect();
+    if (current.matches('.field-order') && (direction === 'left' || direction === 'right')) {
+      const row = candidates.filter(function sameRow(candidate) {
+        return candidate.item.matches('.field-order') && Math.abs(candidate.box.top - box.top) < 4;
+      });
+      const next = nearestInDirection(box, row, direction);
+      if (next) return focus(next);
+    }
+    focus(nearestInDirection(box, candidates, direction));
   }
   function accept() {
     const container = scope();

@@ -308,7 +308,7 @@ function previewScene(key) {
   if (!entry || stage.showcase || stage.state.sceneKey !== key) backdrop.show(`menu/previews/${previewKey(key)}.jpg`);
   previewTimer = setTimeout(function switchScene() {
     if (!entry) return;
-    stage.setScene(entry);
+    stage.setScene(entry, { workOrder: current === 'board' || current === 'contract' });
     backdrop.reveal();
   }, PREVIEW_DELAY_MS);
 }

@@ -34,11 +34,6 @@ export function checkpoint(dive, snapshot) {
   return { ...dive, deliverables: snapshot.items, ...(incident ? { incident } : {}) };
 }
 
-export function loggedBreak(save, id, contract) {
-  if (!id) return null;
-  return save.logbook?.findLast(line => line.id === id && line.contract === contract && line.incident) || null;
-}
-
 export function previousIncident(save, contract) {
   return save.logbook?.findLast(line => line.contract === contract)?.incident;
 }
