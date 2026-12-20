@@ -65,7 +65,7 @@ licenses=distpath/'rov-sim'/'licenses'
 licenses.mkdir(exist_ok=True)
 versions={}
 for package in ('numpy','numba','llvmlite','websockets','pyinstaller','jsonschema',
-                'jsonschema-specifications','referencing','rpds-py','attrs'):
+                'jsonschema-specifications','referencing','rpds-py','attrs','typing-extensions'):
     distribution=metadata.distribution(package)
     versions[package]=distribution.version
     for file in distribution.files or []:

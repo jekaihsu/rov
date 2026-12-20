@@ -34,6 +34,7 @@ PYTHON_LICENSES = {
     'referencing': 'MIT',
     'rpds-py': 'MIT',
     'attrs': 'MIT',
+    'typing-extensions': 'PSF-2.0',
 }
 
 # Project allow-list: MIT / BSD / Apache / zlib / CC0 / public domain (AGENTS.md).

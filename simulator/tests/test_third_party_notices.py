@@ -1,5 +1,6 @@
 """Unit tests for the third-party notices generator."""
 import importlib.util
+import re
 import sys
 import tempfile
 import unittest
@@ -25,6 +26,16 @@ class TestLicenseAllowList(unittest.TestCase):
 
 
 class TestCollectAndRender(unittest.TestCase):
+    def test_desktop_pins_cover_server_dependencies(self):
+        # Desktop CI installs only requirements-desktop. A developer environment can hide missing imports.
+        desktop = (notices.SIM / 'requirements-desktop.txt').read_text(encoding='utf8')
+        server = (notices.SIM / 'requirements-server.txt').read_text(encoding='utf8')
+        pins = set(re.findall(r'^([\w.-]+)==\S+', desktop, re.MULTILINE))
+        for name in re.findall(r'^([\w.-]+)', server, re.MULTILINE):
+            with self.subTest(package=name):
+                self.assertIn(name, pins)
+                self.assertIn(name, notices.PYTHON_LICENSES)
+
     def test_collect_includes_core_entries(self):
         report = notices.collect_all()
         names = {entry.name for entry in report.notices}
