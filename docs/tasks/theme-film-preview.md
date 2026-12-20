@@ -10,7 +10,14 @@
 
 這是擁有者對原「不提交影片」範圍的明示追加，僅限兩支命名 MP4。
 依 AGENTS.md 規則 6 在 PR 說明保留錄影／超過 2 MB 二進位的理由，並使用既有 allowlist
-對這兩個確切路徑各記錄例外；不修改檢查規則，不加入獨立音檔、原始逐鏡素材、PNG 序列或字型。
-不改遊戲物理、SDK、關卡、製片程式或測試。
+對這兩個確切路徑各記錄例外。不加入獨立音檔、原始逐鏡素材、PNG 序列或字型。
+不改遊戲物理、SDK、關卡或製片程式。
+
+前端差異檢查 `simulator/tools/check_changed_js.py` 另行執行 2 MiB 上限。
+它會比對 Git 物件的完整路徑、位元組數與固定 SHA-256，僅豁免本次兩支成片。
+校驗值與 [影片清冊](../design/theme-film/preview/videos.json) 相同，獨立存於檢查程式。
+改名、替換內容或單獨修改清冊均無法取得例外。其他新增檔案維持原有大小限制。
+在 `simulator` 執行 `python -m unittest tests.test_theme_preview_contract tests.test_diff_contract`
+可驗證兩支原片、改名複本、相同長度但改動一個位元的版本及既有差異檢查。
 
 交付入口與驗證：[preview/README.md](../design/theme-film/preview/README.md)。
