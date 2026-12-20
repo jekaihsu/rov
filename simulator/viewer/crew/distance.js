@@ -129,6 +129,12 @@ export class DistanceCrew {
     }
   }
 
+  /** Follow the same pair of gloves the camera sees, including a change of detail level. */
+  get cableTender() {
+    const entry = this.members.find(actor => actor.member.action === 'cable');
+    return entry?.detailed ? entry.near : entry?.low;
+  }
+
   /** Whether the camera stands on the deck: inside the hull footprint and at eye height above the deck. */
   cameraOnDeck(camera) {
     if (!camera || !this.footprint) return false;

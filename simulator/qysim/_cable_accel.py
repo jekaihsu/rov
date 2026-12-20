@@ -5,7 +5,7 @@ same arithmetic as scalar loops so Numba can compile it. Numba is optional. No f
 transforms are used, and tests compare both paths to 1e-8 (``tests/test_ecology.py``).
 
 One substep (h = dt / substeps) does:
-    1. kinematic ends: spool node pinned, gland node moved along its tick velocity
+    1. kinematic ends: fixed or vessel-mounted spool and gland, each with a prescribed velocity
     2. explicit forces: Morison drag (normal + tangential), wet weight, fluid acceleration (Froude-Krylov
        plus normal added mass, from the filtered water acceleration at the node), snag pins
     3. implicit axial solve: tension-only compliant segments (EA / l0) with MoorDyn-style
@@ -53,7 +53,8 @@ def _inv_mass_dot(ms, ma, tx, ty, tz, ax, ay, az, bx, by, bz):
 
 def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, broken, h, ea, c_int,
              diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
-             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0, root_velocity=None):
+             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0,
+             root_velocity=None, spool_sum=None, loads=None):
     n = len(x) - 1
     x[0] = spool
     v[0] = 0.0
@@ -107,16 +108,21 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
         nz = rz - vz
         vn = math.sqrt(nx * nx + ny * ny + nz * nz)
         vt = math.sqrt(vx * vx + vy * vy + vz * vz)
-        scale = 0.5 * rho * diameter * lw[j]
+        wet_length = lw[j]
+        weight = wet_n_per_m * lw[j]
+        if loads is not None and len(loads):
+            wet_length = loads[j, 0]
+            weight = loads[j, 1]
+        scale = 0.5 * rho * diameter * wet_length
         force[j, 0] += scale * (cd_normal * nx * vn + cd_tangent * vx * vt)
         force[j, 1] += scale * (cd_normal * ny * vn + cd_tangent * vy * vt)
-        force[j, 2] += scale * (cd_normal * nz * vn + cd_tangent * vz * vt) + wet_n_per_m * lw[j]
+        force[j, 2] += scale * (cd_normal * nz * vn + cd_tangent * vz * vt) + weight
         # Morison inertia of accelerating water: Froude-Krylov rho*A*l*a plus added mass on the normal part
         ax = water_accel[j, 0]
         ay = water_accel[j, 1]
         az = water_accel[j, 2]
         a_t = ax * t[j, 0] + ay * t[j, 1] + az * t[j, 2]
-        fk = rho * area * lw[j]
+        fk = rho * area * wet_length
         force[j, 0] += fk * ax + ma[j] * (ax - a_t * t[j, 0])
         force[j, 1] += fk * ay + ma[j] * (ay - a_t * t[j, 1])
         force[j, 2] += fk * az + ma[j] * (az - a_t * t[j, 2])
@@ -136,6 +142,8 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
             force[j - 1, axis] -= left
             force[j, axis] += left - right
             force[j + 1, axis] += right
+            if j == 1 and spool_sum is not None:
+                spool_sum[axis] -= left
             if j == n - 1:
                 bend_end[axis] = right
     # snag pins: a point of the cable held by a feature, force capped at the holding force
@@ -314,12 +322,16 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
     reel[REEL_ROOM_IN] += step
     reel[REEL_SPEED] = speed
     reel[REEL_TENSION] = tension[0]
+    if spool_sum is not None:
+        for axis in range(3):
+            spool_sum[axis] += tension[0] * u[0, axis]
     out = np.zeros(3)
     if not broken:
         out[0] = bend_end[0] - tension[n - 1] * u[n - 1, 0]
         out[1] = bend_end[1] - tension[n - 1] * u[n - 1, 1]
         out[2] = bend_end[2] - tension[n - 1] * u[n - 1, 2]
-    elif root_velocity is not None:
+    elif root_velocity is not None and spool_sum is None:
+        # Only the reversed offcut transmits its root load to the ROV.
         out[:] = tension[0] * u[0]
     return out
 
@@ -503,26 +515,43 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension,
            substeps, pt_seg, pt_s, anchor, dist0, normal, pt_hard, cache_distance, radius,
            mu_static, mu_kinetic, stribeck_v, regular_v, chafe, rov_force, peaks, start_step, pin_peak,
-           ei=0.0, on_gland=False):
-    """Run until contact planes expire; return the pending substep, or substeps when done.
+           ei=0.0, on_gland=False, spool_velocity=None, spool_sum=None, moving=False, loads=None, moving_contact=False):
+    """Run until a contact pass needs the caller; return the pending substep, or substeps when done.
 
-    The caller refreshes geometry and finishes that contact pass, then resumes without
+    A nearby moving hull needs a relative velocity constraint at each substep.
+    The caller refreshes expired planes and finishes the contact pass, then resumes without
     replaying forces or resetting the accumulated force, tension and pin peaks.
     """
     n = len(x) - 1
     point = np.empty(3)
+    root = np.empty(3)
     for step in range(start_step, substeps):
+        # Mirrored in Tether._run_loop. Keep absolute substep indices across contact refreshes.
+        index = step if moving else step + 1
         for axis in range(3):
-            point[axis] = gland[axis] + gland_vel[axis] * h * (step + 1)
+            point[axis] = gland[axis] + gland_vel[axis] * h * index
         # The second piece has a moving root and no reel. Advance it from the gland out to the loose end.
         if on_gland:
             out = advance(x, v, water, water_accel, l0, ms, ma, lw, point, point, gland_vel, broken, h, ea, c_int,
                           diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
-                          pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, gland_vel)
+                          pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei,
+                          gland_vel, None, loads)
+        elif moving and spool_velocity is not None:
+            for axis in range(3):
+                root[axis] = spool[axis] + spool_velocity[axis] * h * step
+            out = advance(x, v, water, water_accel, l0, ms, ma, lw, root, point, gland_vel, broken, h, ea, c_int,
+                          diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
+                          pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei,
+                          spool_velocity, spool_sum, loads)
+            for axis in range(3):
+                x[0, axis] = spool[axis] + spool_velocity[axis] * h * (step + 1)
+                if not broken:
+                    x[n, axis] = gland[axis] + gland_vel[axis] * h * (step + 1)
         else:
             out = advance(x, v, water, water_accel, l0, ms, ma, lw, spool, point, gland_vel, broken, h, ea, c_int,
                           diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
-                          pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei)
+                          pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei,
+                          None, spool_sum, loads)
         for k in range(len(pin_seg)):
             pin_peak[k] = max(pin_peak[k], pin_force[k])
         for axis in range(3):
@@ -533,7 +562,7 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
                 if len(peaks) > 2:
                     peaks[2] = i
         peaks[1] = max(peaks[1], tension[0 if on_gland else n - 1])
-        if not contact_valid(x, pt_seg, pt_s, anchor, dist0, radius, cache_distance):
+        if moving_contact or not contact_valid(x, pt_seg, pt_s, anchor, dist0, radius, cache_distance):
             return step
         contact_velocity(x, v, ms, ma, broken, h, pt_seg, pt_s, anchor, dist0, normal, pt_hard, radius,
                          mu_static, mu_kinetic, stribeck_v, regular_v, chafe)

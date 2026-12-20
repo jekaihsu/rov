@@ -165,6 +165,8 @@ def wrap_angle(obstacle, x: np.ndarray, l0: np.ndarray, node: int, reach: float 
 
 
 LAY_GAP_M = 0.10   # a cable node this close to a structure still lies against it (slack, current, lift)
+# The contact solver only reads the pin descriptors. A clear line has no pin values to populate.
+_NO_PINS = (np.empty(0, np.int64), np.empty(0), np.empty((0, 3)), np.empty(0), np.empty(0), np.empty(0))
 
 
 def node_contacts(contacts, x: np.ndarray, radius: float) -> tuple[np.ndarray, np.ndarray]:
@@ -176,15 +178,13 @@ def node_contacts(contacts, x: np.ndarray, radius: float) -> tuple[np.ndarray, n
     node_touch = np.zeros(n + 1, bool)
     node_normal = np.zeros((n + 1, 3))
     k = contacts.node_count
-    nodes = contacts.seg[:k] + np.round(contacts.s[:k]).astype(np.int64)
-    inside = nodes <= n
-    gap = np.full(k, np.inf)
-    rows = np.flatnonzero(inside)
-    gap[rows] = contacts.dist0[rows] + np.einsum("ij,ij->i", x[nodes[rows]] - contacts.anchor[rows],
-                                                 contacts.normal[rows])
-    keep = inside & (gap < radius + LAY_GAP_M) & (contacts.obstacle[:k] >= 0)
-    node_touch[nodes[keep]] = True
-    node_normal[nodes[keep]] = contacts.normal[:k][keep]
+    # ContactSet starts with nodes 1..k in order, including the free tip on a broken line.
+    nodes = slice(1, k + 1)
+    offset = x[nodes] - contacts.anchor[:k]
+    gap = contacts.dist0[:k] + np.einsum("ij,ij->i", offset, contacts.normal[:k])
+    keep = (gap < radius + LAY_GAP_M) & (contacts.obstacle[:k] >= 0)
+    node_touch[nodes] = keep
+    node_normal[nodes][keep] = contacts.normal[:k][keep]
     return node_touch, node_normal
 
 
@@ -233,6 +233,8 @@ class SnagTracker:
     def pins(self, l0: np.ndarray):
         """Solver arrays for the hooks: segment, fraction, target, stiffness, damping, cap."""
         k = len(self.hooks)
+        if not k:
+            return _NO_PINS
         seg = np.zeros(k, np.int64)
         frac = np.zeros(k)
         target = np.zeros((k, 3))
@@ -246,6 +248,10 @@ class SnagTracker:
 
     def update(self, tether, contacts, touch: np.ndarray, pin_force: np.ndarray, dt: float, t_now: float):
         """Advance existing hooks and look for new ones; may insert a node at a new hook point."""
+        if not self.hooks:
+            if not tether.broken:
+                self._hook_new(tether, contacts, touch, t_now)
+            return
         x, l0, tension = tether.x, tether.l0, tether._seg_tension
         p = self.p
         node_touch, node_normal = node_contacts(contacts, x, tether.p.node_radius)

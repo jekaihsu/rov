@@ -21,6 +21,29 @@ function vector(a, b, k) {
   return a?.map((v, i) => v + ((b?.[i] ?? v) - v) * k);
 }
 
+function finiteVector(value, size) {
+  return Array.isArray(value) && value.length === size && value.every(Number.isFinite);
+}
+
+export function validVesselPose(value) {
+  return finiteVector(value?.pos, 3) && finiteVector(value.q, 4) && finiteVector(value.spool, 3)
+    && Math.abs(Math.hypot(...value.q) - 1) < .001;
+}
+
+// The stern fairlead is rigidly attached on the centreline. A linear blend of its two world
+// positions would pull it through the transom on turns. Recover the arm from the host snapshot.
+function vesselPose(a, b, k) {
+  if (k === 1) return b;
+  if (!validVesselPose(a) || !validVesselPose(b) || !k) return a;
+  const pos = vector(a.pos, b.pos, k);
+  const q = slerp(a.q, b.q, k);
+  const [w, x, y, z] = q;
+  const forward = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)];
+  const arm = Math.hypot(...a.spool.map((v, i) => v - a.pos[i]));
+  const spool = pos.map((v, i) => v - arm * forward[i]);
+  return {...a, pos, q, spool};
+}
+
 function pose(a, b, k, extra = 0, previous = null) {
   const result = {...a};
   result.pos = vector(a.pos, b?.pos, k);
@@ -67,6 +90,17 @@ function renderFields(a, b, k, time, extra = 0, previous = null) {
   if (a.vehicles) {
     const history = previous?.vehicles?.map(v => ({...v, t: previous.t}));
     result.vehicles = entities(a.vehicles.map(v => ({...v, t: a.t})), b?.vehicles, k, extra, history);
+  }
+  if (a.vessel || b?.vessel) {
+    const vessel = vesselPose(a.vessel, b?.vessel, k);
+    if (validVesselPose(vessel)) {
+      result.vessel = vessel;
+      // pose() copied the nodes. Keep the shared endpoint even across a remesh or a cut.
+      if (result.tether?.nodes?.length) result.tether.nodes[0] = vessel.spool.slice();
+      for (const peer of result.vehicles || []) {
+        if (peer.tether?.nodes?.length) peer.tether.nodes[0] = vessel.spool.slice();
+      }
+    } else delete result.vessel;
   }
   if (a.operations?.objects) {
     result.operations = {...a.operations,
@@ -192,7 +226,7 @@ export function createRenderState({P, Q, rovG, fleet, updateTether, params = new
   }
   // What the operator learns only through the vehicle's own telemetry, which shares the video link.
   const ONBOARD_FIELDS = ['pos', 'q', 'euler', 'vel', 'speed_kn', 'thrust', 'battery', 'current_here',
-    'current_kn', 'silt', 'tether', 'events', 'damage', 'vehicles', 'power',
+    'current_kn', 'silt', 'tether', 'vessel', 'events', 'damage', 'vehicles', 'power',
     'thermal', 'leak', 'sensors'];
   // State for the onboard overlay and vehicle sounds: telemetry as old as the picture, while the
   // pilot's own switches, missions and room data stay current. Without a video delay it is `latest`.

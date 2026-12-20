@@ -1,17 +1,12 @@
-// The support work boat holding station at the launch point for the whole dive.
-//
-// In reality the boat that launched the vehicle stays at the launch point while it works and the tether runs
-// up to its stern, where the winch is. The deployment intro (deploy_intro.js) brings its own boat; whenever no
-// intro exists (`?nointro`, the intro switched off, a joined room, a replay) this module shows the same boat,
-// placed the same way: transom at the spool, bow pointing away from the dive site. The four deck crew
-// from crew/shots.json ("deck-hold") use skinned silhouette LODs, and the full character rigs only
+// The support work boat follows the same host snapshot as the underwater line. Old recordings without
+// vessel telemetry retain the launch placement and gentle motion. The intro brings its own staged boat.
+// The four deck crew from crew/shots.json ("deck-hold") use skinned silhouette LODs and the full rigs only
 // for a camera on the deck at medium quality or above (crew/distance.js). Both levels come from the
-// same authored meshes and actions. Presentation only: the server has no boat collider, so the hull
-// must stay clear of where the vehicle surfaces (see docs/design/wind-farm/README.md).
+// same authored meshes and actions. The host resolves collisions with the moving hull and running gear.
 //
 //   const station = new SpoolStation(scene, loadIntroAssets, renderer);   // renderer optional: pre-uploads maps
 //   station.build(world, startNed);          // after every world (re)build
-//   each frame: station.update(dt, introBoatShown, camera)   // camera: hide it while the water hides it
+//   each frame: station.update(dt, introBoatShown, camera, sampledState)
 //   station.labelPosition(world)             // where the "spool" label sits: the boat's stern
 import * as THREE from 'three';
 import {deinterleaveGeometry, mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -19,10 +14,14 @@ import {assetTextureTier, renderQualityState} from './render_quality.js';
 import {Humanoid} from './humanoid.js';
 import {releaseLodQuality} from './model_lod.js';
 import {shotById} from './crew/stage.js';
+import {actionPose} from './crew/actions.js';
 import {DistanceCrew, crewDetailAllowed} from './crew/distance.js';
 import {placeWorkBoat} from './deploy_intro.js';
 import {launchesFromBoat} from './surface_set.js';
 import {hiddenByWater, localBoundingSphere} from './water_cull.js';
+import {validVesselPose} from './state_buffer.js';
+import {createDeckLead} from './tether/deck_lead.js';
+import {stowLiftPendant} from './launch_rig.js';
 
 const LABEL_LIFT = 1.2;
 
@@ -116,6 +115,8 @@ export class SpoolStation {
     if (generation !== this.generation) return;
     const boat = placeWorkBoat(assets, world.spool, start);
     boat.name = 'spool-station-boat';
+    this.launchPosition = boat.position.clone();
+    this.launchRotation = boat.rotation.clone();
     const ud = boat.userData;
     const held = shotById(assets.shots, 'deck-hold');
     if (held) {
@@ -173,15 +174,35 @@ export class SpoolStation {
    * introBoat: the deployment intro's own boat is in the scene, so this one stays hidden. camera (optional): the
    * boat is skipped, crew animation included, while the water between it and the camera hides it (water_cull.js).
    */
-  update(dt, introBoat, camera = null) {
+  update(dt, introBoat, camera = null, state = null) {
     if (!this.boat) return;
+    const vessel = state?.vessel;
+    const driven = validVesselPose(vessel);
+    if (driven) {
+      const [north, east, down] = vessel.pos;
+      const [w, x, y, z] = vessel.q;
+      this.boat.position.set(-east, -down, north);
+      this.boat.quaternion.set(-y, -z, x, w).normalize();
+      if (!this.deckLead) {
+        this.deckLead = createDeckLead(this.boat);
+        this.pendant = stowLiftPendant(this.boat);
+      }
+    } else if (this.deckLead) {
+      this.clearRig();
+      this.boat.position.copy(this.launchPosition);
+      this.boat.rotation.copy(this.launchRotation);
+    }
+    // Culling and the stern label need the new transform even while the boat is hidden.
+    this.boat.updateWorldMatrix(true, false);
     const hidden = introBoat || (!!camera && hiddenByWater(this.boat, this.sphere, camera, this.scene));
     this.boat.visible = !hidden;
     if (hidden) {
       this.distanceCrew?.update(0, this.t, camera, false);
+      this.deckLead?.update(state.tether);
       return;
     }
     const submerged = !!camera && camera.position.y < -0.5;
+    if (this.pendant) this.pendant.visible = !submerged;
     if (submerged !== this.submerged) {
       if (this.detailLevels) {
         this.detailLevels[1].distance = submerged ? this.closeDistances[0] : 2;
@@ -192,12 +213,18 @@ export class SpoolStation {
       this.submerged = submerged;
     }
     this.t += dt;
-    // Holding station in a slight sea: the same gentle motion the intro gives its boat.
-    this.boat.rotation.z = Math.sin(this.t * 0.9) * 0.018;
-    this.boat.rotation.x = Math.sin(this.t * 0.7 + 1) * 0.012;
-    this.boat.position.y = Math.sin(this.t * 0.8) * 0.05;
-    if (!submerged) this.crew?.update(dt);
-    this.distanceCrew?.update(dt, this.t, camera, !submerged);
+    if (!driven) {
+      this.boat.rotation.z = Math.sin(this.t * 0.9) * 0.018;
+      this.boat.rotation.x = Math.sin(this.t * 0.7 + 1) * 0.012;
+      this.boat.position.y = Math.sin(this.t * 0.8) * 0.05;
+    }
+    // A paused or frozen feed holds the gloves and the lead along with the hull.
+    const time = driven && Number.isFinite(state.t) ? state.t : this.t;
+    const step = driven && (state.paused || time === this.crewTime) ? 0 : dt;
+    this.crewTime = time;
+    if (!submerged && this.crew) this.crew.update(step, driven ? actionPose('cable', time).pose : undefined);
+    this.distanceCrew?.update(step, time, camera, !submerged);
+    this.deckLead?.update(state.tether, submerged ? null : this.distanceCrew?.cableTender || this.crew);
   }
 
   /** The spool label: on the boat's stern above the winch when the boat is shown, else over the spool point. */
@@ -210,7 +237,18 @@ export class SpoolStation {
     return new THREE.Vector3(-s[1], -s[2], s[0]).add(new THREE.Vector3(0, LABEL_LIFT, 0));
   }
 
+  clearRig() {
+    this.deckLead?.dispose();
+    this.deckLead = null;
+    this.pendant?.removeFromParent();
+    this.pendant?.geometry.dispose();
+    this.pendant?.material.dispose();
+    this.pendant = null;
+  }
+
   clear() {
+    this.clearRig();
+    this.crewTime = null;
     this.distanceCrew?.dispose();
     this.distanceCrew = null;
     this.deckMeshes = [];

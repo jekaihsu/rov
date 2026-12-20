@@ -300,14 +300,17 @@ def pinned_open_water_scenario():
                    start_heading_deg=pin["start_heading_deg"], tether_length=pin["tether_length"])
 
 
-def benchmark_simulator(scenario_factory=None):
+def benchmark_simulator(scenario_factory=None, *, support_vessel=None):
+    # The recorded tank/RC comparisons pin the upper end. Live sites use their normal deployment.
+    if scenario_factory is not None and support_vessel is None:
+        support_vessel = False
     if scenario_factory is None:
-        return Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False))
+        return Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False), support_vessel=support_vessel)
     # Simulator loads scenarios by key, so the pinned factory stands in for open_water while it is built.
     live = scenarios.LIBRARY["open_water"]
     scenarios.LIBRARY["open_water"] = scenario_factory
     try:
-        return Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False))
+        return Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False), support_vessel=support_vessel)
     finally:
         scenarios.LIBRARY["open_water"] = live
 

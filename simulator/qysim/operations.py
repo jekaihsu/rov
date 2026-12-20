@@ -92,7 +92,7 @@ def step_objects(world, dt, t):
         proposed.append(pos + vel * dt)
     if not free:
         return
-    surfaces = world.sdf_pairs(np.stack(proposed))
+    surfaces = world.sdf_pairs(np.asarray(proposed))
     for ob, point, surface in zip(free, proposed, surfaces):
         vel = ob["vel"]
         distance, normal = surface

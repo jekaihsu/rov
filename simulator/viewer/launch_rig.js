@@ -45,6 +45,21 @@ function localPosition(node, ancestor) {
   return ancestor.worldToLocal(out);
 }
 
+/** Stowed A-frame between dives. The static LODs omit the suspension between beam, block and hook. */
+export function stowLiftPendant(boat) {
+  const block = boat.getObjectByName('LiftBlock');
+  const hook = boat.getObjectByName('LiftHook');
+  if (!block || !hook) return null;
+  // Shackle is 0.30 m below the crossbeam (cad/build_support_vessel.py). Join the hook at its socket.
+  const beam = localPosition(block, boat).addScaledVector(UP, .30);
+  const socket = localPosition(hook, boat).addScaledVector(UP, .07);
+  const pendant = makeStrand(.012, 0x60666c, .45);
+  pendant.name = 'stowed-hoist';
+  stretchBetween(pendant, beam, socket);
+  boat.add(pendant);
+  return pendant;
+}
+
 export class LaunchRig {
   /** ``boat``: the placed boat group (its local frame is the vessel model's frame). */
   constructor(boat) {

@@ -28,6 +28,8 @@ from .tether import GLAND_BODY, Tether, TetherParams
 from .tether_ops import TetherOperations
 from .flow import FlowAccelerometer
 from .world import World
+from .vessel import SupportVessel
+from .vessel_contact import resolve_vessel_contact
 from .sensors import SensorConfig, SensorSuite
 from .mission_modes import MissionRun, ensure_mission
 from .expedition import ensure_expedition
@@ -130,7 +132,7 @@ def vehicle_world_source(sim) -> dict:
     jets = -np.where(efflux < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
     magnitude = np.abs(efflux)
     source = {"id": sim.vehicle_id, "light": sim.rc.right_switch, "pos": s.pos, "vel": v.world_velocity(),
-              "thrust": float(np.mean(magnitude) / v.p.thruster_max),
+              "thrust": float(magnitude.mean() / v.p.thruster_max),
               "jets": list(zip(outlets, jets, magnitude.tolist()))}
     tether = getattr(sim, "tether", None)
     if tether is not None:
@@ -140,10 +142,24 @@ def vehicle_world_source(sim) -> dict:
     return source
 
 
+def advance_support_vessel(world, vehicles, dt):
+    """One shared hull per world. Apply all previous-step fairlead loads before stepping any line."""
+    vessel = world.support_vessel
+    if vessel is None:
+        return
+    force = np.zeros(3)
+    for sim in vehicles:
+        if not sim.paused and (not sim.procedure.supported or sim.procedure.in_sling):
+            force += sim.tether.force_on_spool
+    vessel.step(dt, world, force)
+
+
 class Simulator:
     def __init__(self, scenario: str = "open_water", seed: int | None = None, rate_hz: float = 100.0,
                  model_id: str = "x1", vehicle_id: str = "default", shared_world=None,
-                 sensor_config: SensorConfig | None = None):
+                 sensor_config: SensorConfig | None = None, *, support_vessel: bool | None = None):
+        # Ideal sensor runs retain the legacy fixed boundary by default for exact replay.
+        self._moving_launch = support_vessel
         self.dt = 1.0 / rate_hz
         # Realistic sensors are the default; QYSIM_SENSORS=ideal restores perfect, truth-valued sensors.
         ideal = os.environ.get("QYSIM_SENSORS", "").strip().lower() == "ideal"
@@ -189,6 +205,12 @@ class Simulator:
             hole_id = escape.get("hole_id") if isinstance(escape, dict) else None
             hole = next((h for h in (aqua.get("holes") or []) if h.get("id") == hole_id), None)
             self.world.escape_hole = None if hole is None else list(hole["pos"])
+            enabled = not self.sensor_config.ideal if self._moving_launch is None else self._moving_launch
+            # The mortality recovery crew stands on the pen walkway, even though their spool is at z=0.
+            afloat = (not sc.enclosed and sc.biome != "pool" and "pool" not in sc.key
+                      and sc.key != "aquaculture_pen_inside" and abs(sc.spool_pos[2]) <= 1e-6)
+            self.world.support_vessel = SupportVessel(sc.spool_pos, sc.start_pos) if enabled and afloat else None
+        self.vessel = self.world.support_vessel
         self.geo = GeoFrame()
         self.vehicle = Vehicle(model_id=self.model_id)
         from .trim import scenario_trim
@@ -203,6 +225,8 @@ class Simulator:
         self.vehicle.s.pos = np.array(sc.start_pos, float)
         self.vehicle.s.q = q_from_euler(0.0, math.radians(sc.start_pitch_deg), math.radians(sc.start_heading_deg))
         self._spawn_framing_released = False
+        self._has_flown = False
+        self.launch_position = self.vehicle.s.pos.copy()
         self.health = np.ones(len(self.vehicle.thrusters))
         self.controller = FlightController(self.vehicle)
         self.nav = Navigator(self.geo)
@@ -225,7 +249,8 @@ class Simulator:
         self.dvl_switches: dict = {}
         self.arm = "close"
         gland = self.vehicle.s.pos + q_rot(self.vehicle.s.q, np.asarray(self.vehicle.definition.gland_body))
-        self.tether = Tether(self.world, np.array(sc.spool_pos, float), gland, sc.tether_length,
+        outlet = self.vessel.spool if self.vessel is not None else sc.spool_pos
+        self.tether = Tether(self.world, np.array(outlet, float), gland, sc.tether_length,
                              TetherParams.with_overrides(sc.tether))
         self.tether.gland_body = np.asarray(self.vehicle.definition.gland_body)
         if sc.prewrap:
@@ -261,14 +286,15 @@ class Simulator:
         scenario = self.scenario
         if not getattr(scenario, "start_depth_hold", False) or self._spawn_framing_released:
             return
-        if self.remote_control or heading is not None:
+        if (self.remote_control or heading is not None or (not locked and not keep_depth)
+                or (locked and self._has_flown)):
             self._spawn_framing_released = True
             return
         moved = any(abs(float(pilot.get(axis, 0.0))) > 0.02 for axis in ("heave", "pitch", "yaw", "roll"))
         if moved:
             self._spawn_framing_released = True
             return
-        offset = self.vehicle.s.pos - np.asarray(scenario.start_pos, float)
+        offset = self.vehicle.s.pos - self.launch_position
         if float(np.linalg.norm(offset[:2])) > 3.0:
             self._spawn_framing_released = True
             return
@@ -287,13 +313,14 @@ class Simulator:
         """
         if self._spawn_framing_released or not getattr(self.scenario, "start_depth_hold", False):
             return
-        if self.remote_control or (not locked and keep_depth):
+        if not locked:
+            self._has_flown = True
             return
         state = self.vehicle.s
         state.q = q_from_euler(
             0.0, math.radians(self.scenario.start_pitch_deg), math.radians(self.scenario.start_heading_deg))
         state.omega[:] = 0.0
-        state.pos[:] = np.asarray(self.scenario.start_pos, float)
+        state.pos[:] = self.launch_position
         state.vel[:] = 0.0
 
     def _prewrap(self, cfg: dict) -> None:
@@ -304,7 +331,7 @@ class Simulator:
         r = pile.radius + 0.08
         d = float(cfg.get("depth", 10.0))
         turns = float(cfg.get("turns", 1.0))
-        spool = np.asarray(self.scenario.spool_pos, float)
+        spool = self.tether.spool.copy()
         gland = self.vehicle.s.pos + q_rot(self.vehicle.s.q, GLAND_BODY)
         a0 = math.atan2(spool[1] - c[1], spool[0] - c[0])
         a1 = math.atan2(gland[1] - c[1], gland[0] - c[0])
@@ -383,16 +410,41 @@ class Simulator:
         return self.geo.to_geo(p[0], p[1])
 
     # ── main step ─────────────────────────────────────────────────────────
+    def _follow_support(self):
+        """Attach the guide without paying out, wearing or breaking a paused or carried tether."""
+        line = self.tether
+        line.spool[:] = self.vessel.spool
+        line.x[0] = line.spool
+        line.spool_velocity[:] = self.vessel.spool_velocity
+        line.v[0] = line.spool_velocity
+        line.force_on_spool.fill(0.)
+
     def step(self, dt: float | None = None, *, update_world: bool = True) -> None:
-        if self.paused:
-            return
         dt = dt or self.dt
+        if self.paused:
+            # An instructor can freeze one vehicle while the room and shared boat keep moving.
+            if not update_world and self.vessel is not None:
+                self._follow_support()
+            return
         v, s = self.vehicle, self.vehicle.s
         self.world.visibility_m = self.scenario.visibility_m
         self.link.step(self, dt)
+        if update_world and self.vessel is not None:
+            self.world.current.step_gust(dt, self.current_rng)
+            advance_support_vessel(self.world, (self,), dt)
         # Opt-in deployment procedure: on deck or on the recovery line the hull is supported, not flown.
         self.procedure.step(dt)
+        lifted_from = s.pos.copy() if self.procedure.in_sling else None
         if self.procedure.deck_step(dt):
+            if self.procedure.in_sling:
+                # The lifting strop supports the ROV. Its umbilical remains in the water.
+                self.sensors.step(dt, self)
+                # Both ends must traverse exactly this tick, including on release.
+                travel = (s.pos - lifted_from) / dt
+                self.tether.step(dt, self.t - dt, lifted_from, s.q, travel, s.omega,
+                                 fairlead_end=self.vessel.spool)
+            elif self.vessel is not None:
+                self._follow_support()
             return
         measured = self.sensors.step(dt, self)     # None with ideal sensors: consumers read truth as before
         # The simulated vehicle link decides which command actually reaches the vehicle.
@@ -406,6 +458,7 @@ class Simulator:
         assist = 0 if self.remote_control else rc.assist
         failsafe = self.link.failsafe_command(self)
         if failsafe is not None:
+            self._spawn_framing_released = True
             locked, mode, assist, keep_depth = False, "A", 0, True
             pilot = {k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
             pilot["heave"] = failsafe["heave"]
@@ -419,6 +472,8 @@ class Simulator:
             else:
                 out = self.nav.step(dt, measured.pos, measured.yaw, measured.vel_world, pilot, v.p.vmax[0])
             if out is not None:
+                # Navigation can issue only a depth target while waiting for bottom lock.
+                self._spawn_framing_released = True
                 assist = 0
                 pilot = {**{k: 0.0 for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}, **out.cmd}
                 heading = out.heading
@@ -431,7 +486,8 @@ class Simulator:
         self._hold_spawn_framing(locked, keep_depth, pilot, heading)
         self.last_pilot = pilot                    # final command (pilot or autopilot), for recordings
         if update_world:
-            self.world.current.step_gust(dt, self.current_rng)
+            if self.vessel is None:
+                self.world.current.step_gust(dt, self.current_rng)
             bundle_vehicle_flows(self.world, (self,))
         v.current_ned = self._sample_flow(s)
         v.current_accel_ned = self._flow_accel.update(v.current_ned, dt)
@@ -450,7 +506,8 @@ class Simulator:
         thr = thr * self.health
         requested = thr * self.thermal.thrust_scale
         thr = self.power.apply(self, requested, rc)
-        w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity(), s.omega)
+        outlet = self.vessel.spool if self.vessel is not None else None
+        w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity(), s.omega, fairlead_end=outlet)
         # A break during this same tick opens the topside supply before the shaft update.
         if self.power.tether and self.tether.broken and self.power.lights_on:
             thr = self.power.apply(self, requested, rc)
@@ -471,6 +528,8 @@ class Simulator:
             v.supply_voltage = float(bus)
         v.step(dt, thr, w_tether + self.tool_wrench + operation_wrench, hull_contact=True)
         self.hull_contact.resolve(self.world, v, start, q0, dt, self.t, self.vehicle_id)
+        if self.vessel is not None:
+            resolve_vessel_contact(self, dt)
         self._freeze_spawn_pose(locked, keep_depth)
         self.operations.sync_held()
         if update_world:
@@ -505,7 +564,8 @@ class Simulator:
         s = self.vehicle.s
         point = s.pos + q_rot(s.q, np.asarray(self.vehicle.definition.camera_body, float))
         concentration = self.world.silt_concentration_at(point)
-        visibility = self.world.visibility_at(point, self.scenario.visibility_m)
+        field = self.world.silt_field
+        visibility = 4.8 / field.attenuation_from_concentration(concentration, self.scenario.visibility_m)
         return {"mg_l": round(concentration, 3), "visibility_m": round(visibility, 3),
                 "c": round(4.8 / visibility, 4)}
 
@@ -518,8 +578,9 @@ class Simulator:
         The room samples this array once per tick together with the tether and the loose objects.
         """
         s = self.vehicle.s
-        world = s.pos + self._water_stations @ q_matrix(s.q).T
-        query = np.vstack([s.pos, world])
+        query = np.empty((1 + len(self._water_stations), 3))
+        query[0] = s.pos
+        query[1:] = s.pos + self._water_stations @ q_matrix(s.q).T
         self._hull_flow_query = query
         return query
 
@@ -533,6 +594,13 @@ class Simulator:
         first_disk = 1 + len(self._flow_points)
         self.vehicle.current_points = (self._flow_points, flows[1:first_disk])
         self.vehicle.disk_current_ned = flows[first_disk:]
+        # Sample the same regular wave as the support hull, at each actual propeller hub.
+        profile = self.world.current
+        self.vehicle.disk_surface = None
+        wave = profile.wave
+        if wave is not None and wave.height_m and s.pos[2] < self.vehicle._full_immersion_depth + wave.height_m:
+            self.vehicle.disk_surface = wave.surface_down(
+                query[first_disk:], profile._clock, self.world.seabed_depth, with_normals=True)
         return flows[0]
 
     @property
@@ -1156,6 +1224,9 @@ class Simulator:
             "thermal": self.thermal.state(),
             "leak": {"detected": bool(self.leak)},
         }
+        if self.vessel is not None:
+            state["vessel"] = self.vessel.as_dict()
+            state["vessel"]["line_force_n"] = self.tether.force_on_spool.tolist()
         # This mode requires actual DVL feedback. Ideal telemetry keeps its original schema.
         if not self.sensors.ideal:
             state["rc"]["station_lock"] = rc.station_lock
@@ -1204,6 +1275,8 @@ class Simulator:
         from .start_point import near_target_pose
         near = near_target_pose(self)
         optional = {} if near is None else {"near_start": near}
+        if self.vessel is None and self.scenario.key == "aquaculture_pen_inside":
+            optional["fixed_spool"] = True
         return {**self.world.as_dict(), **optional, "scenario": self.scenario.summary(),
                 "spool": list(self.scenario.spool_pos), "start_pos": list(self.scenario.start_pos),
                 "catalogue": sc_mod.catalogue(),
