@@ -45,6 +45,14 @@ class ThemePreviewContract(unittest.TestCase):
                 errors = check_changed_js.check(base, changed, self.root)
                 self.assertEqual(errors, [f'{PORTRAIT}: new file is {len(data)} bytes; the limit is 2097152'])
 
+    def test_truncation_cannot_reuse_the_recording_exception_even_below_two_mib(self):
+        approved = self.stage(PORTRAIT, (ROOT / PORTRAIT).read_bytes())
+        stub = self.stage(PORTRAIT, b'incomplete download')
+        for base in (self.base, approved):
+            with self.subTest(base=base):
+                errors = check_changed_js.check(base, stub, self.root)
+                self.assertEqual(errors, [f'{PORTRAIT}: recording does not match the approved review export'])
+
     def test_renamed_copy_fails_alongside_approved_original(self):
         data = (ROOT / PORTRAIT).read_bytes()
         self.stage(PORTRAIT, data)

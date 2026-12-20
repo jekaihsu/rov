@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from diff_contract import review_diff, review_tree, viewer_script
+from diff_contract import BLOB_LIMIT, review_diff, review_tree, viewer_script
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADER_SUFFIXES = ('.js', '.mjs', '.cjs', '.py')
@@ -73,7 +73,13 @@ def collect(base, head='HEAD', root=ROOT):
 def check(base, head='HEAD', root=ROOT):
     """Return contract errors for the change from base to head."""
     diff, changed, added, sources = collect(base, head, root=root)
-    return review_diff(diff, sources) + review_tree(changed, added)
+    errors = review_diff(diff, sources) + review_tree(changed, added)
+    # Verified exports were removed in collect(). Oversized substitutions already fail review_tree.
+    # Smaller stubs would otherwise inherit the path-only generated-files exception.
+    for name, (size, _) in added.items():
+        if name in REVIEW_EXPORTS and size <= BLOB_LIMIT:
+            errors.append(f'{name}: recording does not match the approved review export')
+    return errors
 
 
 def main(argv):

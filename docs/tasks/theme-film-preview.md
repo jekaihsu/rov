@@ -18,6 +18,6 @@
 校驗值與 [影片清冊](../design/theme-film/preview/videos.json) 相同，獨立存於檢查程式。
 改名、替換內容或單獨修改清冊均無法取得例外。其他新增檔案維持原有大小限制。
 在 `simulator` 執行 `python -m unittest tests.test_theme_preview_contract tests.test_diff_contract`
-可驗證兩支原片、改名複本、相同長度但改動一個位元的版本及既有差異檢查。
+可驗證兩支原片、改名複本、相同長度但改動一個位元的版本、截斷到小於 2 MiB 的檔案及既有差異檢查。
 
 交付入口與驗證：[preview/README.md](../design/theme-film/preview/README.md)。
