@@ -52,17 +52,8 @@ def material(world, index):
 
 
 def inverse_mass_matrix(vehicle):
-    """Inverse of the 6x6 body-frame rigid plus added mass matrix that Vehicle.step integrates.
-
-    Added mass is coupled (its centre is offset from the CG), so a push along one axis also
-    turns the hull. A trim load replaces the dry mass exactly as in Vehicle.step.
-    """
-    matrix = vehicle.mass_matrix
-    load = vehicle.trim_load
-    if load is not None:
-        matrix = matrix.copy()
-        matrix[:3, :3] += np.eye(3) * (load.mass - vehicle.p.mass)
-    return np.linalg.inv(matrix)
+    """Use the same coupled inertia as free flight, including any installed trim and added water."""
+    return np.linalg.inv(vehicle.mass_matrix)
 
 
 def small_solve(matrix, rhs):
@@ -120,6 +111,76 @@ def normal_impulses(coupling, need):
         else:
             active[int(np.argmax(np.where(active, -np.inf, need - coupling @ lam)))] = True
     return np.maximum(lam, 0.)
+
+
+def single_friction(normal, impulse, cross, sliding, speed, mu):
+    """One contact, two tangent axes. Eliminate the normal constraint before solving drag.
+
+    The normal impulse changes by ratio @ drag, including in the Coulomb bound. In the
+    tangent plane the velocity after impact is [speed, 0] - S @ drag. Try sticking first.
+    Sliding requires that velocity to be parallel to drag (friction acts against it).
+    """
+    if mu <= 0.:
+        return impulse, np.zeros(2)
+    ratio = cross / normal
+    schur = sliding - np.outer(cross, ratio)
+    a, b, d = float(schur[0, 0]), float(schur[0, 1]), float(schur[1, 1])
+    p, q = float(ratio[0]), float(ratio[1])
+    lower = 0.
+    # For sliding, (S + r I) drag = [speed, 0]. Since S is positive definite,
+    # |drag| <= speed / r. The upper end of this bracket is always inside the cone.
+    upper = speed * (1. + mu * math.hypot(p, q)) / (mu * impulse)
+    r = 0.
+    # Sticking needs only the first pass. A sliding root takes at most 41 bisections.
+    for _ in range(42):
+        scale = speed / ((a + r) * (d + r) - b * b)
+        x, y = scale * (d + r), -scale * b
+        corrected = impulse + p * x + q * y
+        if math.hypot(x, y) <= mu * corrected:
+            if not r:
+                return corrected, np.array([x, y])
+            upper = r
+        else:
+            lower = r
+        r = .5 * (lower + upper)
+    scale = speed / ((a + upper) * (d + upper) - b * b)
+    drag = scale * np.array([d + upper, -b])
+    return impulse + ratio @ drag, drag
+
+
+def friction_impulses(coupling, need, lam, cross, sliding, slip, rows, mu):
+    """Couple tangential drag back into the normals using each point's own Coulomb cone."""
+    if len(lam) == 1:
+        corrected, drag = single_friction(float(coupling[0, 0]), float(lam[0]), cross[0], sliding,
+                                          float(slip[0]), float(mu[0]))
+        return np.array([corrected]), drag
+
+    # Project accumulated drag independently, then solve all normals again. Simultaneous
+    # updates preserve symmetry. The absolute row sum bounds the largest inverse mass.
+    step = 1. / np.max(np.sum(np.abs(sliding), axis=1))
+    drag = np.zeros_like(slip)
+    base = lam
+    for _ in range(12):
+        velocity = slip + cross.T @ (lam - base) - sliding @ drag
+        trial = (drag + step * velocity).reshape(-1, 2)
+        lengths = np.maximum(np.linalg.norm(trial, axis=1), 1e-16)
+        trial *= np.minimum(1., mu * lam[rows] / lengths)[:, None]
+        trial = trial.ravel()
+        if np.max(np.abs(trial - drag)) <= 1e-10:
+            break
+        drag = trial
+        lam = normal_impulses(coupling, need + cross @ drag)
+
+    # The last normal solve can unload a point. If iterations ran out, interpolate back
+    # towards the feasible frictionless solution just enough to respect all friction cones.
+    excess = np.linalg.norm(drag.reshape(-1, 2), axis=1) - mu * lam[rows]
+    over = excess > 0.
+    if over.any():
+        caps = mu[over] * base[rows[over]]
+        fraction = np.min(caps / (caps + excess[over]))
+        lam = base + fraction * (lam - base)
+        drag *= fraction
+    return lam, drag
 
 
 def separation(overlap, gradients):
@@ -314,11 +375,10 @@ class HullContact:
 
     @staticmethod
     def respond_rigid(vehicle, contacts, inverse, materials, entering):
-        """Simultaneous normal impulses for rigid contact points, then capped Coulomb friction.
+        """Solve normal and friction impulses together for the rigid contact points.
 
-        Solves the small complementarity problem K lambda = target - vn, lambda >= 0, with
-        K = J M^-1 J^T over the 6x6 mass, so two simultaneous points share the load instead of
-        one of them spinning the hull. Returns (impulses N s, incoming normal speeds m/s).
+        Returns normal impulses (N s) and incoming normal speeds (m/s). Each contact uses
+        both tangent axes so a lateral impulse cannot leave spurious cross-slip at rest.
         """
         count = len(contacts)
         if not count:
@@ -339,35 +399,48 @@ class HullContact:
         bounce = np.array(entering, bool) & (speeds > .08)
         target = np.where(bounce, restitution * speeds, 0.)
         response = inverse @ jacobian.T
-        lam = normal_impulses(jacobian @ response, target - vn)
-        delta = response @ lam
-        s.vel += delta[:3]
-        s.omega += delta[3:]
-        # Friction from the same post-impact velocity at every point, solved together and scaled
-        # uniformly into the Coulomb caps: symmetric points stay symmetric and nothing overshoots.
-        rows, caps = [], []
+        coupling = jacobian @ response
+        need = target - vn
+        lam = normal_impulses(coupling, need)
+        post = nu + response @ lam
+        rows, tangents, slip = [], [], []
         for row, arm in enumerate(arms):
             if lam[row] <= 0.:
                 continue
             body = jacobian[row, :3]
-            point_v = s.vel + cross3(s.omega, arm)
+            point_v = post[:3] + cross3(post[3:], arm)
             tangent = point_v - body * (point_v @ body)
             vt = float(np.linalg.norm(tangent))
             if vt <= 1e-9:
-                continue
-            tangent /= vt
-            rows.append(np.concatenate((tangent, cross3(arm, tangent))))
-            caps.append(MATERIALS[materials[row]][1] * lam[row])
+                if count == 1:
+                    break
+                # An initially sticking point can be set sliding by a neighbouring impulse.
+                vt = 0.
+                axis = np.eye(3)[np.argmin(np.abs(body))]
+                tangent = cross3(body, axis)
+                tangent /= np.linalg.norm(tangent)
+            else:
+                tangent /= vt
+            side = cross3(body, tangent)
+            rows.append(row)
+            tangents.append(np.concatenate((tangent, cross3(arm, tangent))))
+            tangents.append(np.concatenate((side, cross3(arm, side))))
+            slip.extend((vt, 0.))
         if rows:
-            slip = np.array(rows)
-            push = inverse @ slip.T
-            stop = small_solve(slip @ push, slip @ np.concatenate((s.vel, s.omega)))
-            stop = np.maximum(stop, 0.)
-            caps = np.array(caps)
-            scale = min(1., float(np.min(np.where(stop > 1e-15, caps / np.maximum(stop, 1e-15), np.inf))))
-            delta = push @ (scale * stop)
-            s.vel -= delta[:3]
-            s.omega -= delta[3:]
+            tangents = np.array(tangents)
+            push = inverse @ tangents.T
+            mu = np.array([MATERIALS[materials[row]][1] for row in rows])
+            lam, drag = friction_impulses(coupling, need, lam, jacobian @ push, tangents @ push,
+                                          np.array(slip), np.array(rows), mu)
+            post = nu + response @ lam - push @ drag
+        if count > 1 and bounce.any():
+            # Between opposing faces, simultaneous restitution can be impossible, or require
+            # more kinetic energy than the incident motion. Resolve that jam inelastically.
+            work = (post + nu) @ vehicle.mass_matrix @ (post - nu)
+            if work > 1e-10 or np.min(jacobian @ post) < -1e-9:
+                return HullContact.respond_rigid(vehicle, contacts, inverse, materials, [False] * count)
+        s.vel[:] = post[:3]
+        s.omega[:] = post[3:]
         return lam.tolist(), speeds.tolist()
 
     def material(self, world, index):
@@ -381,10 +454,9 @@ class HullContact:
         return cached[1]
 
     def inverse_mass(self, vehicle):
-        """inverse_mass_matrix(vehicle), recomputed only when the mass model or trim load changes."""
-        key = (id(vehicle.mass_matrix), id(vehicle.trim_load), vehicle.p.mass)
-        if key != self.inverse_key:
-            self.inverse_key = key
+        """The trim setter replaces the mass matrix whenever the installed load changes."""
+        if self.inverse_key is not vehicle.mass_matrix:
+            self.inverse_key = vehicle.mass_matrix
             self.inverse = inverse_mass_matrix(vehicle)
         return self.inverse
 
@@ -487,9 +559,13 @@ class HullContact:
         coupled added mass is honoured. Returns (normal impulse N s, incoming normal speed m/s).
         """
         s = vehicle.s
-        restitution, friction = MATERIALS[mat]
         if inverse is None:
             inverse = inverse_mass_matrix(vehicle)
+        if mat != "net":
+            contact = (0, arm, q_matrix(s.q) @ normal, depth)
+            lam, speeds = HullContact.respond_rigid(vehicle, [contact], inverse, [mat], [entering])
+            return lam[0], speeds[0]
+        friction = MATERIALS[mat][1]
         jacobian = np.concatenate((normal, cross3(arm, normal)))
         response = inverse @ jacobian
         inv_mass = float(jacobian @ response)
@@ -498,13 +574,10 @@ class HullContact:
         vn = float(s.vel @ normal + s.omega @ jacobian[3:])
         speed = max(0., -vn)
         impulse = speed / inv_mass
-        if entering and speed > .08:
-            impulse *= 1. + restitution
-        if mat == "net":
-            # Implicit damped spring, with an inelastic stop at full extension.
-            gain = NET_C + dt * NET_K
-            spring = dt * (NET_K * max(0., depth) - gain * vn) / (1. + dt * gain * inv_mass)
-            impulse = max(0., spring, impulse if depth >= NET_TRAVEL else 0.)
+        # Implicit damped spring, with an inelastic stop at full extension.
+        gain = NET_C + dt * NET_K
+        spring = dt * (NET_K * max(0., depth) - gain * vn) / (1. + dt * gain * inv_mass)
+        impulse = max(0., spring, impulse if depth >= NET_TRAVEL else 0.)
         s.vel += impulse * response[:3]
         s.omega += impulse * response[3:]
         point_v = s.vel + cross3(s.omega, arm)

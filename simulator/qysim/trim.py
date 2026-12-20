@@ -15,7 +15,7 @@ import math
 
 import numpy as np
 
-from .physics import G, cross3
+from .physics import G, cross3, skew
 from .vehicles import X1_TRIM_PARAMETERS as TRIM
 
 RHO_REF = float(TRIM['rho_ref']['value'])
@@ -49,27 +49,45 @@ class Part:
 class TrimLoad:
     """Net buoyancy and the centres used by one integration step."""
 
-    def __init__(self, density, mass, volume, cg, cb, plan):
+    def __init__(self, density, mass, volume, cg, cb, plan, parts=()):
         self.density = float(density)
         self.mass = float(mass)
         self.volume = float(volume)
         self.cg = np.asarray(cg, float)
         self.cb = np.asarray(cb, float)
         self.plan = plan
+        self.parts = tuple(parts)
+
+    def rigid_matrix(self, bare):
+        """Spatial inertia at the fixed frame origin, including every fitted point mass.
+
+        A station r translates at v + omega x r. Its contribution to kinetic
+        energy is m/2 times that speed squared, even if its buoyancy cancels its weight.
+        """
+        matrix = bare.copy()
+        matrix[:3, :3] = self.mass * np.eye(3)
+        coupling = skew(self.mass * self.cg)
+        matrix[3:, :3] += coupling
+        matrix[:3, 3:] -= coupling
+        for part in self.parts:
+            arm = skew(part.pos)
+            matrix[3:, 3:] += part.mass * (arm.T @ arm)
+        return matrix
 
     @property
     def net(self) -> float:
         return self.density * self.volume * G - self.mass * G
 
     def dynamics(self, up_body):
-        """Net force (body), moment about the new CG, displaced mass, total mass.
+        """Force and moment about the unmodified vehicle origin, displaced mass and total mass.
 
-        Weight acts at the new CG, so only buoyancy, at the CB, makes a moment.
+        The frame, thruster stations, collision geometry and tether gland do not
+        move when a tool shifts the centre of gravity. Apply both forces at their centres.
         """
         buoyancy = self.density * self.volume * G
-        arm = self.cb - self.cg
-        force = np.asarray(up_body, float) * (buoyancy - self.mass * G)
-        moment = cross3(arm, np.asarray(up_body, float) * buoyancy)
+        up = np.asarray(up_body, float)
+        force = up * (buoyancy - self.mass * G)
+        moment = cross3(buoyancy * self.cb - self.mass * G * self.cg, up)
         return force, moment, buoyancy / G, self.mass
 
     def public(self) -> dict:
@@ -105,7 +123,7 @@ def assemble(params, density, parts, plan) -> TrimLoad:
         pos = np.asarray(part.pos, float)
         cg_moment += part.mass * pos
         cb_moment += part.volume * pos
-    return TrimLoad(density, mass, volume, cg_moment / mass, cb_moment / volume, plan)
+    return TrimLoad(density, mass, volume, cg_moment / mass, cb_moment / volume, plan, parts)
 
 
 def _blocks(volume, lead, lateral) -> list:

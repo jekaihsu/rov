@@ -9,7 +9,7 @@ import math
 import time
 import numpy as np
 
-from .physics import G, q_rot, q_conj
+from .physics import G, cross3, q_rot, q_conj
 from .navigation import Waypoint
 
 ARM_BASE = np.array([.30, -.12, .40])
@@ -19,6 +19,10 @@ PAINT_COLORS = frozenset(("#f0c75e", "#ee704f", "#62cfe2", "#eef3e8"))
 # yx_logo / yx_stripe: cosmetics from the viewer's YX equipment department (appearance only).
 STICKERS = frozenset(("none", "hazard", "dive", "number", "yx_logo", "yx_stripe"))
 MAX_PAINT_MARKS = 300
+JOINT_SPEED = 25.0       # deg/s, existing joint limit
+JOINT_RAMP_S = 0.25      # provisional actuator ramp to avoid an infinite acceleration at pickup
+OBJECT_ADDED_KG = 1.0  # existing entrained-water estimate shared by loose and held samples
+STRINGS = {"camera_off": "相機未供電"}
 
 
 def finite_vector(value, count):
@@ -65,6 +69,13 @@ def ensure_objects(sim):
     return objects
 
 
+def object_force(ob, relative):
+    """The same submerged weight and water-relative resistance on both sides of pickup."""
+    force = -3. * relative * np.linalg.norm(relative)
+    force[2] += (ob["mass"] - ob["buoyancy_kg"]) * G
+    return force
+
+
 def step_objects(world, dt, t):
     """Called once per room tick, never once per vehicle."""
     free = []
@@ -75,9 +86,8 @@ def step_objects(world, dt, t):
         pos, vel = ob["pos"], ob["vel"]
         current = world.current_at(pos, t)
         relative = vel - current
-        force = -3. * relative * np.linalg.norm(relative)
-        force[2] += (ob["mass"] - ob["buoyancy_kg"]) * G
-        vel += force / (ob["mass"] + 1.) * dt
+        force = object_force(ob, relative)
+        vel += force / (ob["mass"] + OBJECT_ADDED_KG) * dt
         free.append(ob)
         proposed.append(pos + vel * dt)
     if not free:
@@ -100,6 +110,8 @@ class VehicleOperations:
         self.target = self.joints.copy()
         self.grip = self.grip_target = 1.
         self.held = None
+        self.tip_rate = np.zeros(3)
+        self.joint_rate = np.zeros_like(self.joints)
         self.status = "就緒"
         self.markers = []
         self.waypoints = []
@@ -114,20 +126,43 @@ class VehicleOperations:
     def has_arm(self):
         return getattr(self.sim, "model_id", "x1") == "falcon"
 
+    def tip_velocity(self, point):
+        state = self.sim.vehicle.s
+        body = state.vel + cross3(state.omega, point) + self.tip_rate
+        return q_rot(state.q, body)
+
+    def sync_held(self):
+        """Keep the displayed object at the end of the linkage after motion and contact."""
+        if self.held is None:
+            return
+        item = ensure_objects(self.sim).get(self.held)
+        if item is None:
+            self.release()
+            return
+        point = arm_points(self.joints)[-1]
+        state = self.sim.vehicle.s
+        item["pos"] = state.pos + q_rot(state.q, point)
+        item["vel"] = self.tip_velocity(point)
+
     def release(self):
+        if self.held is None:
+            return
         objects = ensure_objects(self.sim)
         if self.held in objects:
             expedition = getattr(self.sim.world, "expedition", None)
             if expedition:
                 expedition.release(self.sim, self.held)
             objects[self.held]["held_by"] = None
-            objects[self.held]["vel"] = self.sim.vehicle.world_velocity().copy()
+            objects[self.held]["vel"] = self.tip_velocity(arm_points(self.joints)[-1])
+        self.sim.vehicle.drop_payload()
         self.held = None
 
     def command(self, msg):
         action = msg.get("action")
         sim = self.sim
         try:
+            if action in ("mission_photo", "observation_photo") and not getattr(sim, "camera_powered", True):
+                raise ValueError(STRINGS["camera_off"])
             if action == "mission_mode":
                 from .mission_modes import MissionRun
                 if msg.get("mode") == "expedition" and getattr(sim.world, "mission_run", None).mode == "expedition":
@@ -257,6 +292,20 @@ class VehicleOperations:
                 if p[2] < .4 or self.sim.world.sdf(p)[0] < .4:
                     raise ValueError("航線穿越障礙或太接近海床，請縮小範圍或調整深度")
 
+    def _advance_joints(self, dt):
+        """Trapezoidal slew. Reserve the braking distance including the next tick."""
+        acceleration = JOINT_SPEED / JOINT_RAMP_S
+        change = acceleration * dt
+        delta = self.target - self.joints
+        brake = np.sqrt(2.0 * acceleration * np.abs(delta) + (0.5 * change)**2) - 0.5 * change
+        desired = np.sign(delta) * np.minimum(JOINT_SPEED, brake)
+        self.joint_rate += np.clip(desired - self.joint_rate, -change, change)
+        candidate = self.joints + dt * self.joint_rate
+        low, high = np.asarray(JOINT_LIMITS).T
+        limited = np.clip(candidate, low, high)
+        self.joint_rate[limited != candidate] = 0.0
+        return limited
+
     def step(self, dt):
         sim, vehicle = self.sim, self.sim.vehicle
         wrench = np.zeros(6)
@@ -268,7 +317,17 @@ class VehicleOperations:
             self.release()
             return wrench
         # A lost controller freezes the requested joints; locked thrusters do not disable tools.
-        candidate = self.joints + np.clip(self.target-self.joints, -25.*dt, 25.*dt)
+        previous_tip = arm_points(self.joints)[-1]
+        previous_rate = self.tip_rate
+        # The supply calculation follows this step. Honour a trip or a broken line immediately.
+        power = getattr(sim, "power", None)
+        powered = power is None or (power.lights_on and not power.tripped
+                                    and not (power.tether and sim.tether.broken))
+        if powered:
+            candidate = self._advance_joints(dt)
+        else:
+            self.joint_rate.fill(0.0)
+            candidate = self.joints
         objects = ensure_objects(sim)
         points = arm_points(candidate)
         world_points = vehicle.s.pos + np.array([q_rot(vehicle.s.q, p) for p in points])
@@ -283,13 +342,19 @@ class VehicleOperations:
             self.joints = candidate
             self.status = "夾持中" if self.held else "就緒"
         else:
+            self.joint_rate.fill(0.0)
             self.status = "機械臂接觸障礙"
-        self.grip += float(np.clip(self.grip_target-self.grip, -dt, dt))
+        if powered:
+            self.grip += float(np.clip(self.grip_target-self.grip, -dt, dt))
         tip_body = arm_points(self.joints)[-1]
         tip = vehicle.s.pos + q_rot(vehicle.s.q, tip_body)
+        self.tip_rate = (tip_body - previous_tip) / dt if dt > 0 else np.zeros(3)
+        incoming = None
+        if self.held is not None and self.held not in objects:
+            self.release()
         if self.grip > .55:
             self.release()
-        elif self.grip < .25 and self.held is None:
+        elif powered and self.grip < .25 and self.held is None:
             for ob in objects.values():
                 if ob.get("graspable") is False:
                     continue
@@ -297,6 +362,7 @@ class VehicleOperations:
                     if ob["mass"] > 10.:
                         self.status = "超過 10 kg 估算負載限制"
                         continue
+                    incoming = ob["vel"].copy()
                     ob["held_by"], self.held = self.vehicle_id, ob["id"]
                     expedition = getattr(sim.world, "expedition", None)
                     if expedition:
@@ -311,15 +377,21 @@ class VehicleOperations:
                 self.status = "載荷接觸障礙，物件已脫落"
                 return wrench
             ob["pos"] = tip.copy()
-            rel = vehicle.world_velocity() - vehicle.current_ned
-            force = -3. * rel * np.linalg.norm(rel)
-            force[2] += (ob["mass"]-ob["buoyancy_kg"]) * G
-            body_force = q_rot(q_conj(vehicle.s.q), force)
-            wrench[:3], wrench[3:] = body_force, np.cross(tip_body, body_force)
-            if np.linalg.norm(force) > 100.:
+            mass = ob["mass"] + OBJECT_ADDED_KG
+            vehicle.carry(mass, tip_body, self.tip_rate, incoming)
+            ob["vel"] = self.tip_velocity(tip_body)
+            relative = ob["vel"] - sim.world.current_at(tip, sim.t)
+            body_force = q_rot(q_conj(vehicle.s.q), object_force(ob, relative))
+            # Spatial inertia already accounts for the turning frame. A moving arm also
+            # accelerates its load relative to that frame, with an equal reaction at the tip.
+            if incoming is None and dt > 0:
+                acceleration = (self.tip_rate - previous_rate) / dt
+                body_force -= mass * (acceleration + 2.0 * cross3(vehicle.s.omega, self.tip_rate))
+            if np.linalg.norm(body_force) > 100.:
                 self.release()
                 self.status = "超載，物件已脫落"
-                wrench[:] = 0.
+            else:
+                wrench[:3], wrench[3:] = body_force, cross3(tip_body, body_force)
         return wrench
 
     def state(self):

@@ -130,6 +130,7 @@ class PowerSystem:
         self.scale = 1.0
         self.demand_w = 0.0
         self.thruster_w = 0.0
+        self.motor_load = None     # delivered electrical power per branch / rated input power
         self.lights_w = 0.0
         self.lights_on = True
         # Loaded bus for the propeller map. None until a supply model sets it.
@@ -157,6 +158,9 @@ class PowerSystem:
     def available_w(self, sim) -> float | None:
         if not self.tether:
             return None
+        # A parted umbilical opens the conductor loop, independently of the instructor trip latch.
+        if getattr(getattr(sim, "tether", None), "broken", False):
+            return 0.0
         # An instructor "battery" injection on a tether vehicle sags the supply instead.
         supply = max(0.0, min(1.0, sim.battery / 100.0))
         return self.values["available_w"] * supply
@@ -182,21 +186,27 @@ class PowerSystem:
         self.lights_w = p["light_w"] * p["lights"] * LIGHT_LEVELS[max(0, min(2, int(rc.right_switch)))]
         auxiliary = self.lights_w + sum(self.aux_w.values())
         idle_v = loaded_voltage(source, resistance, auxiliary)
-        if idle_v <= p["cutoff_v"]:
+        budget = self._budget(source, resistance, available)
+        # Accessory priority cannot override the input current limit. If the base load
+        # alone cannot be served, the converter must drop out before allocating motors.
+        if idle_v <= p["cutoff_v"] or auxiliary > budget:
             self.cutoff = True
         elif (idle_v >= p["cutoff_v"] + p["restart_margin_v"]
               and (self.tether or sim.battery > BATTERY_RESTART_PERCENT)):
             self.cutoff = False
         self.lights_on = not (self.cutoff or self.tripped)
         self.voltage_limited = False
-        self.budget_w = None
         self.scale = 1.0
         self.limited = False
         if not self.lights_on:
             self.loaded_v = 0.0 if self.tripped else source
+            self.scale = 0.0
+            self.limited = bool(np.any(thr))
+            self.budget_w = 0.0
             self.aux_w = dict.fromkeys(self.aux_w, 0.0)
             self.current_a = 0.0
             self.thruster_w = 0.0
+            self.motor_load = np.zeros_like(thr, dtype=float)
             self.demand_w = 0.0
             self.lights_w = 0.0
             return np.zeros_like(thr)
@@ -204,8 +214,8 @@ class PowerSystem:
         magnitude = np.abs(thr)
         peak = float(magnitude.max())
         full_w = p["thruster_full_w"]
-        requested = full_w * float(np.sum(magnitude ** 1.5))
-        budget = self._budget(source, resistance, available)
+        self.motor_load = magnitude ** 1.5
+        requested = full_w * float(np.sum(self.motor_load))
         self.thruster_w = min(requested, max(0.0, budget - auxiliary))
 
         if requested:
@@ -228,7 +238,9 @@ class PowerSystem:
                         high = mid
                 self.voltage_limited = not feasible(high)[0]
                 self.thruster_w = low
-            self.scale = (self.thruster_w / requested) ** (2.0 / 3.0)
+            power_fraction = self.thruster_w / requested
+            self.motor_load *= power_fraction
+            self.scale = power_fraction ** (2.0 / 3.0)
         self.limited = self.scale < 1.0
         self.demand_w = auxiliary + self.thruster_w
         self.loaded_v = loaded_voltage(source, resistance, self.demand_w)

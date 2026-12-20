@@ -46,6 +46,14 @@ def run(bridge, timeout):
                 dvl = data["dvl"]
                 if not dvl["position_valid"]:
                     raise RuntimeError("DVL position unavailable")
+                if dvl.get("lock") == "coasting":
+                    # A coasted fix still has a position, but the velocity is stale. Keep
+                    # depth, stop driving and wait for a fresh ping before taking a photo.
+                    bridge.sdk(control, "set_right_joystick_up_down", 1500)
+                    bridge.sdk(control, "set_right_wave_left_right", 1500)
+                    bridge.sdk(control, "set_left_joystick_left_right", 1500)
+                    bridge.sleep_or_advance(0.2)
+                    continue
                 # Approach a point 2 m south of the charted pile, camera facing north.
                 dn = north - 2 - dvl["x"]
                 de = east - dvl["y"]
@@ -57,6 +65,10 @@ def run(bridge, timeout):
                     break
                 n = 260 * dn - 140 * dvl["vx"]
                 e = 500 * de - 140 * dvl["vy"]
+                # Cross the lane on the south side first. Cutting the corner between
+                # these charted piles puts multiple bottom beams on steep surfaces.
+                if abs(de) > 2.0:
+                    n = min(n, 0.0)
                 surge = n * math.cos(yaw) + e * math.sin(yaw)
                 sway = -n * math.sin(yaw) + e * math.cos(yaw)
                 bridge.sdk(control, "set_right_joystick_up_down", clamp_pwm(1500 + surge))

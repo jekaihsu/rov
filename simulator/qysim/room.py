@@ -70,6 +70,8 @@ class Room:
         if hasattr(sim, "operations"):
             sim.operations.target = sim.operations.joints.copy()
             sim.operations.grip_target = sim.operations.grip
+            sim.operations.joint_rate.fill(0.)
+            sim.operations.tip_rate.fill(0.)
 
     def join(self, name="Pilot", resume_token=None, model_id="x1", now=None):
         self._snapshot = None
