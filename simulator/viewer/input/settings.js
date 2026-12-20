@@ -13,6 +13,7 @@ import {
 } from "./calibrate.js";
 import { localize } from "../i18n/core.js";
 import {deviceFamily} from "./glyphs.js";
+import { padSelection } from "./devices.js";
 
 const STRINGS = localize("input.settings", {
   title: "手把設定",
@@ -300,11 +301,20 @@ export function installSettings(settings, save, haptics, setMode, onKeys = null)
   function update(frame) {
     pad = frame.pad;
     button.textContent = pad && !frame.snapshot.known ? STRINGS.unknown : STRINGS.title;
-    const signature = frame.devices.map((p) => `${p.index}:${p.id}`).join("|");
+    const signature = frame.devices.map(padSelection).join("|");
     if (select.dataset.signature !== signature) {
       select.dataset.signature = signature;
+      const chosen = select.selectedOptions[0];
       while (select.options.length > 1) select.remove(1);
-      for (const p of frame.devices) element("option", p.id, select).value = p.index;
+      for (const p of frame.devices) element("option", p.id, select).value = padSelection(p);
+      // Keep an explicit selection across unrelated hot plugs and a temporary disconnect.
+      if (chosen && chosen !== automatic) {
+        if (!frame.devices.some(p => padSelection(p) === chosen.value)) {
+          chosen.disabled = true;
+          select.append(chosen);
+        }
+        select.value = chosen.value;
+      }
     }
     if (!root.open) return;
     live.textContent = JSON.stringify(frame.snapshot || {});

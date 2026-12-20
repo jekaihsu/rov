@@ -442,8 +442,11 @@ class Simulator:
         dvl_valid = bool(0.1 <= altitude <= 100.0 and np.all(np.isfinite(v.world_velocity())))
         if measured is not None:
             dvl_valid = measured.dvl_valid
+        station = (rc.station_lock and measured is not None and not self.remote_control and not self.input_latched and
+                   failsafe is None and self.nav.mode == "IDLE" and self.nav.hold is None)
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
-                                     rc.profile, dvl_valid=dvl_valid, measured=measured) * self.health
+                                     rc.profile, dvl_valid=dvl_valid, measured=measured, station_lock=station)
+        thr = thr * self.health
         thr = self.power.apply(self, thr * self.thermal.thrust_scale, rc)
         w_tether = self.tether.step(dt, self.t, s.pos, s.q, v.world_velocity(), s.omega)
         n_events = len(self.world.events)
@@ -1130,6 +1133,10 @@ class Simulator:
             "thermal": self.thermal.state(),
             "leak": {"detected": bool(self.leak)},
         }
+        # This mode requires actual DVL feedback. Ideal telemetry keeps its original schema.
+        if not self.sensors.ideal:
+            state["rc"]["station_lock"] = rc.station_lock
+            state["assist"].update(station_lock_supported=True, station_lock=self.controller.station.status)
         # Optional: only a vehicle that opted into the deployment procedure reports it (PROTOCOL.md).
         if self.procedure.active:
             state["procedure"] = self.procedure.state()
@@ -1185,6 +1192,8 @@ class Simulator:
     # ── viewer commands ───────────────────────────────────────────────────
     def apply_viewer_rc(self, msg: dict, *, partial: bool = False) -> None:
         # Each packet must opt in, so old clients retain manual semantics.
+        if not partial or "station_lock" in msg:
+            self.rc_physical.station_lock = msg.get("station_lock") is True and not self.sensors.ideal
         default_assist = self.rc_physical.assist if partial else 0
         default_profile = self.rc_physical.profile if partial else "normal"
         assist = msg.get("assist", default_assist)
