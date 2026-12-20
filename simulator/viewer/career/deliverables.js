@@ -8,6 +8,8 @@
 // done.
 // Optional Chapter-1 fields (truth_cm, growth, rating, compare, gate) are stored on the item for overlays and scoring.
 
+import { tetherIncident } from './incidents.js';
+import { checkFrame } from './photo_frame.js';
 import { comparePose } from './photo_compare.js';
 
 import { localize } from '../i18n/index.js';
@@ -17,6 +19,9 @@ const STRINGS = localize('career.deliverables', {
   tooClose: '照片未列入交付：離目標太近，拍不到全貌。',
   murky: '照片未列入交付：能見度不足，目標看不清楚。',
   offFrame: '照片未列入交付：目標不在畫面中。',
+  obscured: '目標被遮住了。換個角度再拍。',
+  station: '請回到剛才的站位，穩住再拍。',
+  capture: '深度 {depth} m · 航向 {yaw}° · 潛次 {time} s',
   noTarget: '照片已存檔，但附近沒有待拍的交付項目。',
   accepted: '照片列入交付：{label}',
   saved: '照片已存檔。',
@@ -126,16 +131,23 @@ export function lapSectorsWanted(arc, sectors = 24) {
   return wanted;
 }
 
+function targetOf(item) {
+  return (item.frame && item.face) || item.point || null;
+}
+
 /** Whether a photo taken now would show the deliverable's target: {ok, reason, yaw}. */
-export function photoCheck(item, state, { view = 'onboard', visibility = 12 } = {}) {
+export function photoCheck(item, state, { view = 'onboard', visibility = 12, camera, obstacles } = {}) {
   if (view !== 'onboard') return { ok: false, reason: 'offboard' };
   const pos = vector(state.pos);
   if (!pos) return { ok: false, reason: 'offFrame' };
-  const gap = distance(pos, item.point);
+  // The route planner uses point at the approach depth. The lens aims at face on the actual structure.
+  const target = targetOf(item);
+  const gap = distance(pos, target);
   const [near, far] = item.standoff || [0.5, 5];
   if (gap > far) return { ok: false, reason: 'tooFar' };
-  if (gap > visibleRange(visibility)) return { ok: false, reason: 'murky' };
+  if (!item.frame && gap > visibleRange(visibility)) return { ok: false, reason: 'murky' };
   if (gap < near) return { ok: false, reason: 'tooClose' };
+  if (item.frame) return checkFrame(target, item.frame, state, { camera, obstacles, range: visibleRange(visibility) });
   const angle = aim(state, item.point);
   if (angle.yaw > FACING_DEG && Math.hypot(pos[0] - item.point[0], pos[1] - item.point[1]) > 0.5) {
     return { ok: false, reason: 'offFrame', yaw: angle.yaw };
@@ -203,7 +215,7 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
   const measureResults = new Map();
   let primed = false;
   let warned = false;
-  let broken = false;
+  let incident = null;
 
   function required(item) {
     return item.def.required !== false;
@@ -227,6 +239,7 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
   function hold(item, ok, dt) {
     const seconds = item.def.hold_s || DEFAULT_HOLD_S;
     if (ok) item.progress = Math.min(1, item.progress + dt / seconds);
+    else if (item.def.continuous) item.progress = 0;
     else item.progress = Math.max(0, item.progress - dt / seconds * 0.5);
     if (item.progress >= 1) finish(item);
   }
@@ -316,7 +329,8 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     if (def.kind === 'state') {
       if (conditionMatches(def.condition, state)) finish(item);
     } else if (def.kind === 'checkpoint' || def.kind === 'surface') {
-      if (within(state, item, def.radius || 1.5)) finish(item);
+      const [top, bottom] = def.depth_range || [-Infinity, Infinity];
+      if (within(state, item, def.radius || 1.5) && state.pos[2] >= top && state.pos[2] <= bottom) finish(item);
     } else if (def.kind === 'station_keep') {
       hold(item, within(state, item, def.radius || 1) && speed(state) < STILL_SPEED, dt);
     } else if (def.kind === 'inspect') {
@@ -407,7 +421,7 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     if (primed && warn && !warned) penalties.push({ kind: 'overload', label: STRINGS.overload, points:
       PENALTY_POINTS.overload });
     warned = warn;
-    if (state.tether?.broken) broken = true;
+    if (!incident && state.tether?.broken) incident = tetherIncident(state.tether);
     for (const [name, turns] of Object.entries(state.tether?.wraps || {})) {
       if (Math.abs(Number(turns)) < WRAP_TURNS || wrapped.has(name)) continue;
       wrapped.add(name);
@@ -438,7 +452,13 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     });
     if (!candidates.length) return { accepted: null, reason: 'noTarget', message: STRINGS.noTarget };
     const checks = candidates.map(function check(item) {
-      return { item, result: photoCheck(item.def, state, options) };
+      const result = photoCheck(item.def, state, options);
+      const station = byId.get(item.def.after);
+      if (result.ok && station?.def.kind === 'station_keep' && station.def.continuous &&
+          (!within(state, station, station.def.radius || 1) || speed(state) >= STILL_SPEED)) {
+        return { item, result: { ok: false, reason: 'station' } };
+      }
+      return { item, result };
     });
     const hit = checks.filter(function ok(entry) {
       return entry.result.ok;
@@ -447,6 +467,17 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     })[0];
     if (hit) {
       const extra = {};
+      if (hit.item.def.frame && Number.isFinite(state.t) && Number.isFinite(state.euler?.[2])) {
+        // Keep the physical shutter attitude as numbers so a later watch can change language safely.
+        if (Number.isFinite(state.euler[1])) {
+          hit.item.capturePose = [state.pos[2], (state.euler[2] % 360 + 360) % 360, state.euler[1]];
+        }
+        extra.reading = format(STRINGS.capture, {
+          depth: state.pos[2].toFixed(1),
+          yaw: (Math.round(state.euler[2]) % 360 + 360) % 360,
+          time: state.t.toFixed(1),
+        });
+      }
       if (hit.item.def.compare) extra.compare = comparePose(hit.item.def, state);
       finish(hit.item, extra);
       const message = format(STRINGS.accepted, { label: hit.item.def.label });
@@ -461,7 +492,7 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
     // Report the reason for the nearest waiting target.
     const pos = vector(state.pos);
     const nearest = checks.sort(function closest(a, b) {
-      return (pos ? distance(pos, a.item.def.point) - distance(pos, b.item.def.point) : 0);
+      return pos ? distance(pos, targetOf(a.item.def)) - distance(pos, targetOf(b.item.def)) : 0;
     })[0];
     const reason = nearest.result.reason;
     return { accepted: null, reason, message: STRINGS[reason] || STRINGS.saved };
@@ -516,12 +547,14 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
         id: item.def.id,
         kind: item.def.kind,
         label: item.def.label,
-        point: item.def.point || null,
+        point: targetOf(item.def),
         standoff: item.def.standoff || null,
         required: required(item),
         done: item.done,
         progress: item.progress,
         reading: item.reading,
+        ...(item.capturePose ? { capturePose: item.capturePose.slice() } : {}),
+        ...(!item.done && item.def.handover ? { handover: item.def.handover } : {}),
         note: note(item),
         confirmable: item.def.kind === 'confirm' && workable(item),
         reportable: item.def.kind === 'report' && workable(item),
@@ -550,7 +583,8 @@ export function createTracker(contract, { owned = [], itemLabel = String } = {})
       requiredTotal: mandatory.length,
       complete: mandatory.every(delivered),
       penalties: penalties.slice(),
-      tetherBroken: broken,
+      tetherBroken: !!incident,
+      ...(incident ? { incident: { ...incident } } : {}),
     };
   }
   return { observe, photo, confirm, report, rate, setMeasureResult, snapshot };

@@ -6,7 +6,8 @@ import {installAudio} from '../../audio/engine.js';
 import {installMusic} from '../../audio/music.js';
 import {createFrameGate} from '../../prefs/display.js';
 import {createDevices} from '../../input/devices.js';
-import {boardWords, drawFrame, filmDuration, HEIGHT, WIDTH} from './frame.js';
+import {boardWords, drawFrame, filmDuration, HEIGHT, shotAt, WIDTH} from './frame.js';
+import {createShearTrack} from './shear_audio.js';
 import {createFilmStage} from './stage3d.js';
 import {loadBoard} from './board.js';
 import {STRINGS} from './copy.js';
@@ -90,6 +91,8 @@ export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', q
   const skipFrame = createFrameGate();
   const music = installMusic({engine});
   let ambience;
+  let shear = null;
+  let shearStart = null;
   let frame;
   let paused = false;
   let elapsed = 0;
@@ -100,6 +103,8 @@ export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', q
   let stage = null;
   let duration;
   function sound(shot) {
+    shear?.stop();
+    shearStart = shot?.set === 'shear' ? elapsed - shotAt(board, elapsed).t : null;
     if (ambience) {
       ambience.source.stop();
       for (const node of Object.values(ambience)) node.disconnect();
@@ -124,6 +129,7 @@ export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', q
     releaseStage();
     look.release();
     sound(null);
+    shear = null;
     music.pauseCue(false);
     if (menu) music.setScreen('training');
     dialog.close();
@@ -135,6 +141,7 @@ export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', q
     previous = performance.now();
     pause.textContent = paused ? STRINGS.resume : STRINGS.pause;
     music.pauseCue(paused);
+    if (paused) shear?.stop();
     if (ambience) ambience.level.gain.value = paused ? 0 : AMBIENT_LEVEL;
   }
   function tick(now) {
@@ -164,6 +171,7 @@ export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', q
     if (!paused) elapsed += Math.min(dt, 1);
     if ((circle && now - holdStart >= HOLD_TO_SKIP_MS) || elapsed >= duration) return finish();
     if ((!paused && !skipFrame(now)) || current < 0) compose();
+    if (!paused && shearStart !== null) shear.sync(elapsed - shearStart);
     frame = requestAnimationFrame(tick);
   }
   skip.onclick = finish;
@@ -185,6 +193,7 @@ export function playBoard(id, {onEnd, signal, menu = false, variant = 'photo', q
   async function prepare() {
     board = given || await loadBoard(id, abort.signal);
     duration = filmDuration(board);
+    if (board.shots.some(shot => shot.set === 'shear')) shear = createShearTrack(engine);
     try {
       stage = await createFilmStage(board, {quality});
     } catch (error) {

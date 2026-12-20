@@ -23,6 +23,8 @@ export function createDiveRecord(world) {
   let descended = false;
   let shallowest = Infinity;
   let cable = [];
+  let tail = [];
+  let fracture;
   let lastSample;
 
   function mark(kind, t, detail = '') {
@@ -41,7 +43,10 @@ export function createDiveRecord(world) {
     const row = {t, pos, depth, speed, heading: f.euler?.[2], tension, length: tether.length};
     if (!samples.length || t - samples.at(-1).t >= 0.5) samples.push(row);
     lastSample = row;
-    if (tether.nodes?.length) cable = tether.nodes;
+    if (tether.nodes?.length) {
+      cable = tether.nodes;
+      tail = tether.tail_nodes || [];
+    }
     if (Number.isFinite(tension) && (!peak || peak.value < tension)) peak = {t, value: tension, row};
     if (f.locked === false && prev.locked !== false) mark('unlock', t);
     if (Number.isFinite(depth)) shallowest = Math.min(shallowest, depth);
@@ -72,9 +77,15 @@ export function createDiveRecord(world) {
     const snag = ops.snag?.name || tether.snags?.[0]?.name || Object.keys(tether.wraps || {})[0];
     if (snag && snag !== prev.snag) mark('snag', t, snag);
     if (ops.snag?.returned && !prev.returned) mark('returned', t, snag);
-    if (prev.snag && !snag) {
-      mark(tether.broken ? 'broken' : 'released', t, prev.snag);
-      if (!tether.broken && ops.result?.correct) metrics.recoveries++;
+    if (tether.broken && !prev.broken) {
+      fracture = tether.fracture;
+      const detail = [prev.snag || snag];
+      if (fracture) detail.push(fracture.from_spool_m + ' m', fracture.tension_n + ' N');
+      mark('broken', fracture?.t ?? t, detail.filter(Boolean).join(' · '));
+    }
+    if (prev.snag && !snag && !tether.broken) {
+      mark('released', t, prev.snag);
+      if (ops.result?.correct) metrics.recoveries++;
     }
     // Count observed intervals with both ends snagged and over working load.
     const pulling = !!(snag && tether.warn);
@@ -85,7 +96,7 @@ export function createDiveRecord(world) {
       metrics.approach = Math.max(metrics.approach ?? 0, speed);
     }
     if (f.score?.failed && !prev.failed) mark('abort', t, f.score.failed);
-    prev = {t, locked: f.locked, photos: f.photos, beat, contact,
+    prev = {t, broken: tether.broken, locked: f.locked, photos: f.photos, beat, contact,
       snag, pulling, returned: ops.snag?.returned, failed: f.score?.failed};
   }
 
@@ -97,7 +108,7 @@ export function createDiveRecord(world) {
       rows.push(peak.row);
       rows.sort((a, b) => a.t - b.t);
     }
-    return {samples: rows, events: timeline.sort((a, b) => a.t - b.t), metrics: {...metrics}, cable};
+    return {samples: rows, events: timeline.sort((a, b) => a.t - b.t), metrics: {...metrics}, cable, tail, fracture};
   }
   return {observe, mark, snapshot};
 }

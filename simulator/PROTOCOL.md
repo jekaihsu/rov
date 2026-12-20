@@ -236,6 +236,13 @@ Tether notes (since the reel / physical-stiffness model; see `docs/reference/tet
 
 * `nodes` no longer has a fixed count: payout adds nodes at the spool end and long tethers merge
   spool-side segments. Clients must not assume 41 nodes.
+* Optional `fracture` persists the break event (`t`, `where`, `tension_n`, NED `point` in metres,
+  `from_spool_m` along the unstretched line at failure). Cable overload uses the peak substep segment,
+  abrasion the highest wear segment. Both use its midpoint. `nodes` and `length` then describe the
+  spool piece. Optional `tail_nodes` run from gland to the second free tip, `tail_length` is its rest
+  length in metres. Never join these curves. A gland release has no offcut. `max_length` excludes
+  lost material. The separated tail can still drag on the vehicle but cannot transmit drum pull.
+  Existing hooks on either piece stay in `snags` until the local bend and load relax long enough.
 * `tension_rov` and `tension_max` are the highest values of any solver substep in the tick.
 * `warn` now means the rated working load is exceeded: half the breaking strength on any segment, or
   half the termination (gland) strength at the vehicle end. It used to be a fixed 250 N. The scorer

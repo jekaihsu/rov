@@ -32,6 +32,10 @@ CONTRACTS = {entry['id']: entry for entry in
              json.loads((ROOT / 'viewer' / 'career' / 'contracts.json').read_text(encoding='utf-8'))['contracts']}
 MISSIONS = ('c1_pier_level2', 'c1_hull_fouling', 'c1_dropped_object', 'c1_signoff_exam')
 SAVE = {'version': 1, 'money': 25000, 'licence': 'trainee', 'owned': ['laser_scaler', 'imaging_sonar'],
+        # A direct scenario URL must satisfy the same career requirements as an exam launched from the board.
+        'contracts': {key: {'completed': 1, 'attempts': 1, 'best': 86}
+                      for key in ('c1_pier_level1', 'c1_pier_level2', 'c1_hull_fouling')},
+        'hours': {'real_s': 1800, 'assisted_s': 0},
         'reputation': {'harbor': 40, 'shipping': 10, 'marine_works': 5, 'aquaculture': 0, 'yx': 15}}
 # C1-4: after the snag the crew calls the way round, between A2 and A3 (qysim/chapter1.py SIGNOFF_WEST/BETWEEN).
 DETOURS = {'snag': [[28.5, -15.0, 10.0], [28.5, -3.0, 10.0]]}
@@ -437,6 +441,9 @@ def run_mission(page, mission, args):
     page.wait_for_function('() => !!document.querySelector("#resultsScreen:not([hidden])")', timeout=timeout(30000))
     capture(page, shots / f'{len(frames):02}-results.jpg', frames, 'results')
     check(mission, s, seen)
+    if CONTRACTS[mission].get('exam'):
+        saved = page.evaluate('JSON.parse(localStorage.getItem("rov.career.v1"))')
+        assert saved['licence'] == CONTRACTS[mission]['exam']['grants'], saved['licence']
     if args.docs:
         args.docs.mkdir(parents=True, exist_ok=True)
         contact_sheet(frames, args.docs / f'{mission}-contact-sheet.jpg')

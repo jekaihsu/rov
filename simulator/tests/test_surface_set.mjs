@@ -35,6 +35,9 @@ test('offshore wind sites stand inside a farm on their own foundation type', fun
 
 test('harbours, fish farms, reefs, lakes and the pool get no farm; the pool gets no horizon at all', function () {
   assert.equal(surfacePlan(world('harbor_inspection', 'harbor', 'harbour', ['quay', 'pile'])).farm, null);
+  const shallows = surfacePlan(world('harbor_shallows', 'harbor', 'harbour', ['wall', 'pile']));
+  assert.equal(shallows.kind, 'harbour');
+  assert.ok(shallows.coast && shallows.vessels.length);
   assert.equal(surfacePlan(world('random', 'temperate', 'shelf', ['quay', 'tyre'])).farm, null);
   assert.equal(surfacePlan(world('aquaculture_pen', 'aquaculture', 'shelf', ['pen_net'])).farm, null);
   assert.equal(surfacePlan(world('coral_reef', 'reef', 'oceanic')).farm, null);
@@ -193,4 +196,32 @@ test('the inspected foundation gets its above-water part and turbine above the c
     assert.ok(Math.abs(leg.top.y - 3) < 1e-9);
     assert.ok(leg.up.y > 0.99 && leg.up.y < 1, 'battered legs lean inwards going up');
   }
+});
+
+test('shallow harbour traffic stays outside the breakwater and buoys clear the yard', () => {
+  const w = world('harbor_shallows', 'harbor', 'harbour');
+  w.obstacles = [{type: 'wall', kind: 'wall', normal_deg: 180, point: [14, 0, 0]}];
+  const set = buildSurfaceSet(w, new THREE.Vector3(), seeded(42));
+  assert.ok(set.buoys.length && set.vessels.length);
+  for (const {b} of set.buoys) assert.ok(b.position.x > 16 && b.position.z < 0);
+  // The prologue tracks the cable ship from x=28 to x=48, broadside, with the bow sheaves overhanging.
+  const passage = new THREE.Box3(new THREE.Vector3(-13, -6, -194), new THREE.Vector3(91, 27, -178));
+  for (const {v, speed} of set.vessels) {
+    assert.ok(v.position.z < -90 && speed === 0);
+    const bounds = new THREE.Box3().setFromObject(v);
+    assert.ok(!passage.intersectsBox(bounds.expandByScalar(10)), 'traffic in the passing ship’s swept path');
+  }
+  assert.ok(Math.abs(set.plan.coast.toward - Math.PI / 2) < 1e-6);
+});
+
+test('wind sites with an export cable get a single distant repair vessel, clear of the inspection site', () => {
+  const w = monopileWorld();
+  assert.ok(!surfacePlan(w).vessels.includes('repair'));
+  w.obstacles.push({kind: 'cable_protection', p0: [21, 2, 27.65], p1: [28, 5, 27.85], radius: .15});
+  const centre = new THREE.Vector3();
+  const set = buildSurfaceSet(w, centre, seeded(42));
+  const ship = set.group.getObjectByName('vessel-repair');
+  assert.ok(ship.isMesh && ship.geometry.attributes.position.count / 3 < 220);
+  assert.ok(ship.parent.position.distanceTo(centre) >= 275);
+  assert.equal(set.vessels.find(v => v.v === ship.parent).speed, 0);
 });

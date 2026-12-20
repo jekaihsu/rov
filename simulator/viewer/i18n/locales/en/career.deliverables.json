@@ -20,5 +20,8 @@
   "angleDrift": "Shot angle drifted from the reference",
   "measureSoft": "Soft fouling {cm} cm",
   "measureHard": "Hard fouling {cm} cm",
-  "measurePlain": "{cm} cm"
+  "measurePlain": "{cm} cm",
+  "obscured": "The target is obscured. Change the viewing angle.",
+  "capture": "Depth {depth} m · Heading {yaw}° · Dive {time} s",
+  "station": "Return to the last station and steady the vehicle before shooting."
 }
