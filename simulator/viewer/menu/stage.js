@@ -46,8 +46,8 @@ export const SHOWCASE = {
   },
 };
 
-const P = function nedToThree(p) {
-  return new THREE.Vector3(-p[1], -p[2], p[0]);
+const P = function nedToThree(p, out = new THREE.Vector3()) {
+  return out.set(-p[1], -p[2], p[0]);
 };
 
 // Reference half-diagonal of the vehicle the menu poses were framed for, in metres.
@@ -423,12 +423,9 @@ export function createStage(host, { quality = 'auto' } = {}) {
     for (const obstacle of source.obstacles || []) {
       if (obstacle.type === 'model') {
         // Menu background loads one reduced authored LOD (scene_models.js placeSceneModelLow), never the full mesh.
-        const holder = placeSceneModelLow(obstacle, structures, P, function current() {
+        placeSceneModelLow(obstacle, structures, P, function current() {
           return ticket === sceneTicket && !disposed;
-        });
-        holder.addEventListener('childadded', function refresh() {
-          if (ticket === sceneTicket) refreshDressing();
-        });
+        }, refreshDressing);
       }
     }
     placeAnchor(source);

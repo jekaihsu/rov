@@ -58,7 +58,7 @@ function holderFor(ob, worldGroup, mapPosition) {
   return holder;
 }
 
-function placeOne(holder, url, worldGroup, stillCurrent) {
+function placeOne(holder, url, worldGroup, stillCurrent, onPlaced) {
   loadCached(url).then((gltf) => {
     if (stillCurrent && !stillCurrent()) {
       holder.removeFromParent();
@@ -68,6 +68,7 @@ function placeOne(holder, url, worldGroup, stillCurrent) {
     const model = gltf.scene.clone(true);
     markMeshes(model);
     holder.add(model);
+    onPlaced?.();
   });
   return holder;
 }
@@ -116,14 +117,15 @@ function placeProgressive(holder, urls, distances, worldGroup) {
 
 /** Menu / background: farthest authored LOD (cheap), unless the model is a large wreck or castle —
  * then use the mid LOD so the site card still reads as a hull inside the menu fog.
- * `stillCurrent` (optional) aborts a stale async load when the menu has already switched scenes. */
-export function placeSceneModelLow(ob, worldGroup, mapPosition, stillCurrent = null) {
+ * `stillCurrent` (optional) aborts a stale async load when the menu has already switched scenes.
+ * `onPlaced` invalidates a still frame only after the model joins the current scene. */
+export function placeSceneModelLow(ob, worldGroup, mapPosition, stillCurrent = null, onPlaced = null) {
   const holder = holderFor(ob, worldGroup, mapPosition);
   let url = ob.model;
   if (MENU_MID_LOD.has(ob.model)) {
     url = lodUrls(ob.model)[1] || lodUrls(ob.model).at(-1);
   }
-  placeOne(holder, url, worldGroup, stillCurrent);
+  placeOne(holder, url, worldGroup, stillCurrent, onPlaced);
   return holder;
 }
 
