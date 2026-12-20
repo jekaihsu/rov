@@ -131,7 +131,12 @@ def extract_events_from_frames(frames, injections=None):
             names = list(wraps) if isinstance(wraps, dict) else []
             events.append(_event('tether_snag', t, detail=', '.join(names) or 'snag'))
         if _rising(prev_broken, broken):
-            events.append(_event('tether_break', t))
+            cut = tether.get('fracture') or {}
+            detail = ''
+            if 'from_spool_m' in cut and 'tension_n' in cut:
+                detail = f"{cut.get('where', '')} · {cut['from_spool_m']} m · {cut['tension_n']} N"
+            events.append(_event('tether_break', cut.get('t', t), detail=detail,
+                                 **{k: cut[k] for k in ('where', 'point', 'from_spool_m', 'tension_n') if k in cut}))
         prev_warn, prev_wrap, prev_broken = warn, snagged, broken
         silt = float(frame.get('silt') or 0)
         white = silt >= SILT_WHITEOUT

@@ -110,12 +110,15 @@ class Instructor:
             event['ramp_s'], event['rotate_deg'] = ramp_s, rotate_deg
             sim.world.current.inject(strength * CURRENT_MAX_KN, ramp_s, rotate_deg)
         elif kind == 'tether_snag':
+            if sim.tether.broken:
+                raise ValueError('cannot prewrap a severed tether')
             pile = self.nearest_wrap_pile(sim)
             if pile is None:
                 raise ValueError('no wrapable pile near vehicle')
             turns = 0.75 + strength
             depth = float(sim.vehicle.s.pos[2])
             sim._prewrap({'pile': pile.name, 'turns': turns, 'depth': depth})
+            sim.tether.seat_training_wrap(sim.vehicle.s.pos, sim.vehicle.s.q)
             event['original'] = None
             event['pile'] = pile.name
             event['turns'] = turns

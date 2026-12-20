@@ -5,6 +5,7 @@
 // apart) and in total, the licence progress with the next exam, the exam verdict, newly opened work orders and
 // equipment, and the deliverable record with its readings. DOM only; the numbers come from settle.js.
 
+import { incidentText } from './incidents.js';
 import { localize } from '../i18n/index.js';
 const STRINGS = localize('career.results_panel', {
   pay: '報酬',
@@ -76,6 +77,8 @@ function paySlip(summary) {
   }
   for (const entry of pay.penalties) box.append(line(entry.label, `−${money(entry.amount)}`, 'career-slip-minus'));
   if (pay.deduction > 0 && !pay.penalties.length) box.append(line('', `−${money(pay.deduction)}`));
+  const report = incidentText(summary.line?.incident);
+  if (report) box.append(element('p', 'menu-help', report));
   const net = line(STRINGS.net, `${money(pay.net)} ${STRINGS.moneyUnit}`, 'career-slip-net');
   box.append(net);
   box.append(element('p', 'menu-help', STRINGS.balance.replace('{money}', money(summary.money))));

@@ -231,6 +231,91 @@ function hullTexture() {
   return texture;
 }
 
+// A plan projection for the deck (the shell UVs would collapse the entire beam to one line).
+// Paint at 25.6 texels per metre, including wear at the walking lanes and grime around the hold rims.
+function deckPaint() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 1997;
+  const ctx = canvas.getContext('2d');
+  const next = random(19);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(canvas.width / HULL.beam, canvas.height / HULL.length);
+  ctx.fillStyle = '#42695e';
+  ctx.fillRect(-HALF, STERN, HULL.beam, HULL.length);
+  ctx.fillStyle = '#697477';
+  ctx.fillRect(-2, STERN, 4, 19.3);
+  for (let z = STERN; z < -19.9; z += .24) {
+    ctx.fillStyle = '#484f4a';
+    ctx.fillRect(-1.98, z, 3.96, .049);
+  }
+  for (let z = STERN; z < -1; z += 2.7) {
+    ctx.fillStyle = '#172b294b';
+    ctx.fillRect(-HALF, z, HULL.beam, .047);
+    ctx.fillStyle = '#c0d2c139';
+    ctx.fillRect(-HALF, z + .055, HULL.beam, .045);
+  }
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = '#66877d';
+    ctx.fillRect(s * 5.72, STERN, s * 1.32, 41);
+    ctx.fillStyle = '#efd579';
+    for (const x of [1.99, 5.7, 7.04]) ctx.fillRect(s * x, STERN, .104 * s, x < 2 ? 19.4 : 41);
+    for (let z = STERN; z < 0; z += .57) {
+      ctx.fillStyle = '#c9d6c78a';
+      ctx.fillRect(s * 6.35, z, .08, .24);
+      ctx.fillStyle = '#15231e';
+      ctx.fillRect(s * 7.26, z, .085, .21);
+    }
+    ctx.fillStyle = '#132923a0';
+    for (const [start, w, l] of [[-26.18, 4, 5.4], [-30.9, 2.12, 4.21], [-38.4, 1.65, 3.87]]) {
+      ctx.fillRect(s * (start < -33 ? 4 : start < -28 ? 2.44 : 1.38), start, s * w, l);
+    }
+  }
+  for (const z of [-4.2, -14.8]) {
+    const shadow = ctx.createRadialGradient(0, z, 3.8, 0, z, 5.19);
+    shadow.addColorStop(0, '#101716');
+    shadow.addColorStop(.6, '#051214ca');
+    shadow.addColorStop(1, '#12282600');
+    ctx.fillStyle = shadow;
+    ctx.fillRect(-5.2, z - 5.2, 10.4, 10.4);
+    ctx.strokeStyle = '#ecda99';
+    ctx.lineWidth = .08;
+    ctx.beginPath();
+    ctx.arc(0, z, 5.07, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.filter = 'blur(9px)';
+  ctx.fillStyle = '#09171482';
+  for (const side of [-1, 1]) {
+    ctx.fillRect(side * 1.23, -26.28, side * 4.2, 5.6);
+    ctx.fillRect(side * 2.37, -31.12, side * 2.31, 4.55);
+    ctx.fillRect(side * 4.12, -38.66, side * 1.41, 6.83);
+  }
+  ctx.fillRect(-1.33, STERN, 2.66, 16.7);
+  ctx.fillRect(-5.26, 1.75, 10.52, 5);
+  ctx.filter = 'none';
+  for (let i = 0; i < 39000; i++) {
+    ctx.fillStyle = next() < .4 ? '#d3d0a937' : '#1e241f3a';
+    ctx.fillRect(next() * 15 - HALF, next() * 78 + STERN, .02 + next() * .08, .03 + next() ** 6 * .56);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function fitDeck(side, material) {
+  material.map = deckPaint();
+  const geometry = gridGeometry(deckGrid(side));
+  const {position, uv} = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    uv.setXY(i, .5 + position.getX(i) / HULL.beam, .5 - position.getZ(i) / HULL.length);
+  }
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.y = .02;
+  return mesh;
+}
+
 // Alpha map for foam: blurred streaks along v, fading out towards both long edges (u = 0 and 1).
 function foamTexture() {
   const size = 256;
@@ -328,16 +413,22 @@ export function buildHull(materials) {
     side: THREE.DoubleSide});
   const side = sideGrid();
   const from = Math.round(COLUMNS * 0.14);
-  const shell = [side, mirror(side), transomGrid(side), bulwarkGrid(side, from), bulwarkGrid(mirror(side), from)];
+  const stern = transomGrid(side);
+  const shell = [side, mirror(side), stern, bulwarkGrid(side, from), bulwarkGrid(mirror(side), from)];
   for (const grid of shell) {
     const mesh = new THREE.Mesh(gridGeometry(grid), paint);
+    if (grid === stern) {
+      const {position, uv} = mesh.geometry.attributes;
+      for (let i = 0; i < position.count; i++) uv.setX(i, .6 + position.getX(i) / HULL.length);
+    }
     // Double-sided plating shadowing itself gives acne bands; the shell casts shadows but does not receive them.
     mesh.userData.shell = true;
     group.add(mesh);
   }
-  const deck = new THREE.Mesh(gridGeometry(deckGrid(side)), materials.deck);
-  deck.position.y = 0.02;
-  group.add(deck);
+  group.add(fitDeck(side, materials.deck));
+  // Close the keel along the bottom strakes; the shell's longitudinal texture pinches at the transom.
+  const bottom = side[0];
+  group.add(new THREE.Mesh(gridGeometry([mirror([bottom])[0], bottom]), materials.hull));
   // Capping rail on the bulwark.
   for (const grid of [side, mirror(side)]) {
     const top = grid.at(-1).slice(from).map(([x, y, z]) => new THREE.Vector3(x * 1.006, y + HULL.bulwark, z));

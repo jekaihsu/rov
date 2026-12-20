@@ -233,6 +233,25 @@ function buoyGeometry(radius, length) {
   return geometry;
 }
 
+// In the retrieval exercise the host's bed is the sediment on the net, nine metres
+// above the local seabed. This permeable layer has no duplicate solid floor collider.
+export function insidePenFloor(world) {
+  const info = world.scenario?.aquaculture;
+  if (!info || world.scenario.key !== 'aquaculture_pen_inside') return null;
+  if (Math.abs(info.net_depth - world.seabed_depth) > .02) return null;
+  const [north, east] = info.center;
+  const cloth = new THREE.CircleGeometry(info.radius, 48);
+  cloth.rotateX(-Math.PI / 2);
+  cloth.translate(-east, .029 - info.net_depth, north);
+  const pos = cloth.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    cloth.attributes.uv.setXY(i, pos.getZ(i) - north, pos.getX(i) + east);
+  }
+  const floor = new THREE.Mesh(cloth, penMaterial('pen_net'));
+  floor.receiveShadow = true;
+  return floor;
+}
+
 export function buildPenPart(set, ob) {
   let geometry;
   const torn = Boolean(ob.torn_edge);

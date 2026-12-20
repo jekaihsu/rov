@@ -19,6 +19,8 @@ import {
 } from '../menu/big_picture.js';
 import { medalLabel } from '../play/results_model.js';
 import { boardChapters, clientLabel, contractView, gradeFor, jobLabel } from './rules.js';
+import { COPY } from './copy.js';
+import { previousIncident } from './incidents.js';
 import { exportCareer, importCareer } from './save.js';
 
 import { localize } from '../i18n/index.js';
@@ -145,6 +147,7 @@ export function buildBoard(ctx) {
     if (record?.completed) {
       chips.push(STRINGS.best.replace('{medal}', medalLabel(record.medal)).replace('{score}', String(record.best)));
     }
+    if (previousIncident(career.save, contract.id)) chips.push([COPY.tetherIncident.tag, 'warn']);
     return chips;
   }
   function showContract(contract) {

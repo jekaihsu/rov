@@ -6,7 +6,7 @@ import secrets
 import time
 import numpy as np
 
-from .engine import Simulator, vehicle_world_source
+from .engine import Simulator, bundle_vehicle_flows, vehicle_world_source
 from .link_loss import LINK_LOSS_S
 from .physics import q_conj, q_rot
 from .state_wire import compact_state
@@ -59,6 +59,7 @@ class Room:
         sim.input_latched = True
         for rc in (sim.rc_physical, sim.rc_sdk):
             rc.centre_sticks()
+            rc.station_lock = False
             rc.rc_lock = 1
             rc.photo = rc.record = 0
         sim.controller.reset_assist()
@@ -217,31 +218,7 @@ class Room:
             self.campaign.update(dt * 10)
 
     def _bundle_currents(self):
-        """One flow sample for every tether, hull, loose object and school this tick.
-
-        The tether sample uses the nodes as they stand. If ``Tether.step`` then seats a jumped
-        gland, it drops this block and samples the moved nodes itself.
-        """
-        world = self.primary.world
-        bundle = getattr(world, "bundle_currents", None)
-        if bundle is None:
-            return
-        arrays = []
-        for sim in self.vehicles.values():
-            tether = getattr(sim, "tether", None)
-            query = getattr(sim, "flow_query_points", None)
-            if tether is None or not callable(query):
-                continue
-            arrays.append(tether.x)
-            arrays.append(query())
-        for ob in getattr(world, "work_objects", {}).values():
-            if ob["held_by"] is not None or ob.get("anchored"):
-                continue
-            arrays.append(ob["pos"])
-        for school in getattr(world, "fish_schools", []):
-            arrays.append(school["pos"])
-        if arrays:
-            bundle(arrays)
+        bundle_vehicle_flows(self.primary.world, self.vehicles.values())
 
     def _vehicle_contacts(self):
         sims = list(self.vehicles.values())

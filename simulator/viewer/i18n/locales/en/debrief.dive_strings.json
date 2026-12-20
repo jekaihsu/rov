@@ -1,4 +1,8 @@
 {
+  "cutEvidence": "The break was {m} m from the drum. Peak tension at failure was {n} N.",
+  "review_gland": "Gland separation. Was the line already taut at the stern on the last turn?",
+  "review_cable": "Line overload. Review reel and thrust commands before tension rose. When could you have eased off?",
+  "review_chafe": "Jacket worn through. Find the repeated contact on the track. Which side would you pass next time?",
   "title": "Dive operations report",
   "local": "Internal training · Local record",
   "close": "Return to replay",

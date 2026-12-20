@@ -127,3 +127,67 @@ test('a ring mark fades out when the camera stands inside it', () => {
   assert.equal(mark.mat.opacity, 0.8);
   assert.equal(mark.wire.opacity, 0.07);
 });
+
+test('training props have distinct silhouettes, a grounded base and one draw per object', async () => {
+  const {workProp} = await import('../viewer/work_props.js');
+  const silhouettes = new Set();
+  for (const id of ['work-0', 'work-1', 'work-2']) {
+    const mesh = workProp({id, radius: .12});
+    mesh.geometry.computeBoundingBox();
+    const {min, max} = mesh.geometry.boundingBox;
+    assert.ok(Math.abs(min.y + .12) < .0001);
+    assert.ok(Math.max(-min.x, -min.z, max.x, max.y, max.z) <= .1201);
+    assert.equal(mesh.geometry.groups.length, 0);
+    assert.ok(mesh.material.vertexColors);
+    silhouettes.add(mesh.geometry.index.count);
+  }
+  assert.equal(silhouettes.size, 3);
+  const custom = workProp({id: 'custom', mass: 3, radius: .08});
+  assert.equal(custom.geometry.type, 'CylinderGeometry');
+});
+
+test('seagrass blade variants stay rooted and finite, with different silhouettes', async () => {
+  const {marineGeometry} = await import('../viewer/marine_registry.js');
+  const blades = [0, 1, 2].map(i => marineGeometry('seagrass', i));
+  for (const g of blades) {
+    g.computeBoundingBox();
+    assert.equal(g.boundingBox.min.y, 0);
+    assert.equal(g.boundingBox.max.y, 1);
+    assert.equal(g.attributes.position.count, g.attributes.color.count);
+    assert.ok(g.attributes.normal.array.every(Number.isFinite));
+    assert.ok(g.index.count / 3 <= 80);
+  }
+  assert.notDeepEqual(blades[0].attributes.position.array, blades[1].attributes.position.array);
+});
+
+test('range culling restores matrix, tint and observation IDs on approach or surfacing', async () => {
+  const {habitatRange} = await import('../viewer/habitat_range.js');
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 3);
+  const targets = [0, 1, 2].map(i => ({instanceIds: [i]}));
+  mesh.userData.observationEntities = ['west', 'centre', 'east'];
+  for (const i of [0, 1, 2]) {
+    mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(40 * (i - 1), -5, 0));
+    mesh.setColorAt(i, new THREE.Color(i === 1 ? 'green' : 'red'));
+  }
+  const update = habitatRange(mesh, targets, 10);
+  const matrices = mesh.instanceMatrix.array.slice();
+  const colors = mesh.instanceColor.array.slice();
+  update(new THREE.Vector3(0, -5, 0));
+  assert.equal(mesh.count, 1);
+  assert.deepEqual(mesh.userData.observationEntities, ['centre']);
+  assert.deepEqual(targets.map(t => t.instanceIds[0]), [-1, 0, -1]);
+  assert.deepEqual(mesh.instanceColor.array.slice(0, 3), colors.slice(3, 6));
+  const version = mesh.instanceMatrix.version;
+  update(new THREE.Vector3(3, -5, 0));
+  assert.equal(mesh.instanceMatrix.version, version);
+  update(new THREE.Vector3(0, -5, 80));
+  assert.equal(mesh.count, 0);
+  update(new THREE.Vector3(40, -5, 0));
+  assert.equal(mesh.instanceMatrix.array[12], 40);
+  assert.deepEqual(targets.map(t => t.instanceIds[0]), [-1, -1, 0]);
+  update(new THREE.Vector3(0, 1, 0));
+  assert.equal(mesh.count, 3);
+  assert.deepEqual(mesh.instanceMatrix.array, matrices);
+  assert.deepEqual(mesh.instanceColor.array, colors);
+  assert.deepEqual(mesh.userData.observationEntities, ['west', 'centre', 'east']);
+});

@@ -63,3 +63,11 @@ test("restart repeats the chapter, or resets the scene and restores its play mod
   assert.deepEqual(restartMessages({ mission: { mode: "free_explore" } }),
     [{ type: "reset" }, { type: "operation", action: "mission_mode", mode: "free_explore" }]);
 });
+
+test("career assignment replaces the free dive caption in both the HUD and pause panel", () => {
+  const state = {mission: {mode: 'free_explore'}, score: EMPTY};
+  const job = {title: '接續後複查'};
+  assert.equal(scoreSummary(state, job), '委託：接續後複查');
+  assert.deepEqual(objectiveSummary(state, job), [scoreSummary(state, job)]);
+  assert.match(scoreSummary(state), /自由探索/);
+});

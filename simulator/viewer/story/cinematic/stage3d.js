@@ -55,7 +55,9 @@ async function loadCast(specs) {
   const ids = new Set();
   for (const spec of Object.values(specs)) {
     for (const actor of spec.actors || []) {
-      for (const member of actor.crew || []) if (member.id) ids.add(member.id);
+      for (const {id, rig} of actor.crew || []) {
+        if (id || rig) ids.add(id || rig);
+      }
     }
   }
   const cast = {};
@@ -94,7 +96,13 @@ export async function createFilmStage(board, {quality = 'medium', width = 1600, 
   assets.crew = await loadCast(specs);
   const detail = sceneDetail(quality);
   const sets = {};
+  const direct = renderer.render.bind(renderer);
   for (const [id, spec] of Object.entries(specs)) {
+    if (spec.insert === 'repairSample') {
+      const {buildRepairInsert} = await import('./shear_set.js');
+      sets[id] = await buildRepairInsert(detail);
+      continue;
+    }
     sets[id] = await buildSet(spec, {worlds, detail, assets, lod: detail === 'high' ? 0 : 1});
   }
   let current = null;
@@ -135,8 +143,12 @@ export async function createFilmStage(board, {quality = 'medium', width = 1600, 
   function render(shot, shotTime, filmTime) {
     const set = sets[shot.set];
     if (!set) throw new Error('Unknown film set: ' + shot.set);
-    enter(set);
     aim(shot, shotTime);
+    if (set.draw) {
+      previous = null;
+      return set.draw(shotTime, camera, renderer, direct);
+    }
+    enter(set);
     const dt = previous === null ? 0 : Math.max(0, Math.min(0.1, filmTime - previous));
     previous = filmTime;
     set.update(filmTime, dt, camera);

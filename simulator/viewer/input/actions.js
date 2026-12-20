@@ -53,5 +53,9 @@ export function shapeStick(x, y, {inner, outer, expo, invert}) {
 export function assistFields(state, controls) {
   const assist = state?.assist;
   if (!assist || typeof assist !== "object" || Array.isArray(assist)) return {};
-  return { assist: controls.assist, profile: controls.profile };
+  const fields = { assist: controls.assist, profile: controls.profile };
+  if (assist.station_lock_supported === true) {
+    fields.station_lock = controls.station_lock === true && controls.assist === 0 && !state.remote_control;
+  }
+  return fields;
 }

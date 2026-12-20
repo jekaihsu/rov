@@ -1,6 +1,7 @@
 // Vehicle visuals use Three coordinates (-starboard, -down, forward), metres.
 import * as THREE from 'three';
 import { loadGLTF } from './glb.js';
+import { fitCompactThrusters, restoreOpticalWindows } from './vehicle_details.js';
 import { genericVehicleUrl } from './asset_config.js';
 import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchLodQuality } from './model_lod.js';
 
@@ -282,6 +283,8 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   }
 
   function adopt(index, scene) {
+    if (levels === TRAINING_X1_LODS) restoreOpticalWindows(scene);
+    if (levels === HEAVY_LOD) fitCompactThrusters(scene);
     scene.name = `LOD${index}`;
     scene.userData.lodBaseDistance = table[index].distance;
     const first = !have.some(Boolean);

@@ -5,7 +5,7 @@
   "settings": "設定",
   "exit": "終了",
   "internal": "内部ツール",
-  "locked": "前の任務を完了",
+  "locked": "未解放",
   "locations": {
     "tutorial_pool": "早朝 · 室内プール",
     "open_water": "日中 · 港外",
@@ -13,6 +13,12 @@
     "aquaculture_pen": "曇天 · 沖合の養殖場",
     "prologue": "早朝 · 室内プール",
     "ch1": "日中 · 港湾",
-    "ch2": "曇天 · 沖合の養殖場"
+    "ch2": "曇天 · 沖合の養殖場",
+    "harbor_shallows": "午前 · 港内の浅瀬",
+    "cable_survey": "礫環海峡 · 断線箇所の調査",
+    "cable_recheck": "礫環海峡 · 接続後の再点検",
+    "ch3": "午前 · 洋上風力発電所",
+    "ch4": "礫環海峡 · 海底ケーブル調査",
+    "ch5": "礫環海峡 · 海底ケーブル修理"
   }
 }

@@ -5,10 +5,13 @@ const CHAPTER_SCENES = {
   prologue: 'tutorial_pool',
   ch1: 'harbor_inspection',
   ch2: 'aquaculture_pen',
+  ch3: 'wind_set',
+  ch4: 'cable_survey',
+  ch5: 'cable_recheck',
 };
 
 export function backdropChapter(career, next) {
-  const order = ['prologue', 'ch1', 'ch2'];
+  const order = Object.keys(CHAPTER_SCENES);
   let reached = Math.max(0, order.indexOf(next?.chapter));
   for (const contract of career.data.contracts) {
     if (career.save.contracts[contract.id]?.completed) {
@@ -27,5 +30,22 @@ export function backdropScene(career, next) {
 export function backdropLocation(locations, career, next) {
   const scene = backdropScene(career, next);
   const chapter = backdropChapter(career, next);
-  return locations[scene] || locations[chapter] || locations.prologue || '';
+  return locations[scene] || locations[next?.chapter] || locations[chapter] || locations.prologue || '';
+}
+
+const SYMBOLS = {
+  prologue: 'pool', ch1: 'harbor', ch2: 'pen', ch3: 'offshore', ch4: 'incident', ch5: 'incident',
+};
+const PREVIEW_SITES = new Set(['aquaculture_pen', 'sonar_search', 'cable_survey', 'cable_recheck']);
+
+/** Locked cards show a drawing. Show the blocking requirement without needing a pointer tooltip. */
+export function journalCard(contract, status, medal, fallback) {
+  const scenario = status.available ? contract.scenario : '';
+  const image = PREVIEW_SITES.has(scenario) ? new URL(`./previews/${scenario}.jpg`, import.meta.url).href : '';
+  return {
+    symbol: SYMBOLS[contract.chapter] || 'generic',
+    scenario,
+    image,
+    sub: status.available ? medal : status.reasons[0]?.text || fallback,
+  };
 }

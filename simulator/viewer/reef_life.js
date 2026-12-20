@@ -12,6 +12,8 @@
 //   const dressing = installReefDressing(group, world, 'medium');   // null when the site is not a reef
 //   dressing?.update(timeSeconds);
 import * as THREE from 'three';
+import {terrainHeight} from './bed_contacts.js';
+export {terrainHeight};
 import {createFishMesh, createSchoolMotion, fishGeometry, fishMaterial, replaceFishBody,
   updateSchoolMotion} from './fish_life.js';
 import {kitMaterial, loadKitSpecies} from './fish_kit.js';
@@ -73,9 +75,29 @@ export function reefCoralTint(entity, target = new THREE.Color()) {
 }
 
 /** Colony material; only the flat sea fans (style 3) need both faces, the other shapes are closed surfaces. */
-export function reefCoralMaterial(style = 0) {
-  return new THREE.MeshStandardMaterial({color: 0xffffff, vertexColors: true, roughness: .95, metalness: 0,
+export function reefCoralMaterial(style = 0, detail = 'medium') {
+  const material = new THREE.MeshStandardMaterial({color: 0xffffff, vertexColors: true, roughness: .95, metalness: 0,
     side: CORAL_STYLES[style] === 'fan' ? THREE.DoubleSide : THREE.FrontSide});
+  if (detail !== 'low') material.onBeforeCompile = colonySurface;
+  return material;
+}
+
+// Warped ridges and fine pores follow each colony even when instanced, with no UV seams or texture fetches.
+function colonySurface(shader) {
+  const varying = 'varying vec3 vColony;\n';
+  shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\n vColony = position;');
+  shader.fragmentShader = varying + shader.fragmentShader.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    vec3 p = vColony * 46.0;
+    vec3 ridges = sin(p + 2.4 * sin(p.zxy * .48 + p.yzx * .22));
+    float grain = dot(ridges, ridges.yzx) * .12;
+    vec3 polyps = sin(5.3 * p + ridges * 1.6);
+    float pits = smoothstep(.35, .92, dot(polyps, polyps.yzx) * .333);
+    float closeUp = 1.0 - smoothstep(.16, .56, length(fwidth(p)));
+    float growth = .72 + .35 * smoothstep(.01, .46, vColony.y);
+    diffuseColor.rgb *= growth * (.93 + grain - closeUp * .55 * pits);
+  `);
 }
 
 function shapeBuilder() {
@@ -205,19 +227,22 @@ function branchingShape(detail, random) {
 /** Table coral: a stout trunk under a thin, slightly dished plate with an uneven pale rim. */
 function tableShape(detail, random) {
   const shape = shapeBuilder();
-  const segments = detail === 'low' ? 10 : 16;
+  const segments = detail === 'low' ? 10 : 28;
   addTube(shape, [new THREE.Vector3(0, 0, 0), new THREE.Vector3(.01, .28, 0), new THREE.Vector3(.03, .5, .01)],
     [.2, .12, .17], [.6, .7, .8], detail === 'low' ? 5 : 7);
   const radii = [.14, .33, .5, .56];
-  const heights = [.52, .57, .615, .6];
+  const heights = [.52, .53, .59, .615];
   const shades = [.85, 1.0, 1.1, 1.45];
   const wobble = Array.from({length: segments}, () => .86 + random() * .28);
+  const rims = [];
   for (const side of [1, -1]) {
     const rings = radii.map((radius, r) => Array.from({length: segments}, (_, k) => {
       const angle = k / segments * Math.PI * 2;
-      const reach = radius * (r < 2 ? 1 : wobble[k]);
-      const ridge = side > 0 ? 1 + .12 * Math.sin(k * Math.PI) * (r % 2) : .5;
-      return addVertex(shape, .03 + Math.cos(angle) * reach, heights[r] - (side > 0 ? 0 : .035),
+      const lobe = Math.sin(angle * 5 + .6) * .08 + Math.sin(angle * 3) * .07;
+      const reach = radius * (r < 2 ? 1 : .94 * wobble[k] + lobe);
+      const ridge = side > 0 ? .86 + .24 * Math.sin(k * 2.4 + .6 * r) : .5;
+      const wave = (.076 * Math.sin(angle * 3) + .065 * Math.sin(angle * 5 + 1.5)) * radius;
+      return addVertex(shape, .03 + Math.cos(angle) * reach, heights[r] + wave - (side > 0 ? 0 : .035),
         .01 + Math.sin(angle) * reach, (side > 0 ? shades[r] : .5) * ridge);
     }));
     for (let r = 0; r < rings.length - 1; r++) {
@@ -230,11 +255,16 @@ function tableShape(detail, random) {
         else shape.indices.push(a, c, b, b, c, d);
       }
     }
+    rims.push(rings.at(-1));
     const centre = addVertex(shape, .03, heights[0] - (side > 0 ? .01 : .035), .01, side > 0 ? .85 : .5);
     for (let k = 0; k < segments; k++) {
       if (side > 0) shape.indices.push(centre, rings[0][(k + 1) % segments], rings[0][k]);
       else shape.indices.push(centre, rings[0][k], rings[0][(k + 1) % segments]);
     }
+  }
+  for (let k = 0; k < segments; k++) {
+    const next = (k + 1) % segments;
+    shape.indices.push(rims[0][k], rims[0][next], rims[1][k], rims[0][next], rims[1][next], rims[1][k]);
   }
   return finishShape(shape);
 }
@@ -307,17 +337,19 @@ function spongeShape(detail, random) {
 function fingerShape(detail, random) {
   const shape = shapeBuilder();
   const sides = detail === 'low' ? 5 : 6;
-  const count = detail === 'low' ? 7 : 11;
+  const count = detail === 'low' ? 6 : 11;
   for (let i = 0; i < count; i++) {
     const azimuth = i * 2.39996;
     const reach = .34 * Math.sqrt((i + .3) / count);
-    const height = (.85 - reach * 1.1) * (.75 + random() * .3);
+    const height = (.86 - reach * 1.3) * (.64 + random() * .48);
     const out = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth));
     const foot = out.clone().multiplyScalar(reach);
-    const top = foot.clone().addScaledVector(out, .08 * random()).setY(height);
-    const middle = foot.clone().lerp(top, .5);
-    const radius = .075 + .03 * random();
-    addTube(shape, [foot, middle, top], [radius * 1.15, radius, radius * .8], [.7, .95, 1.3], sides);
+    const top = foot.clone().addScaledVector(out, .15 * random()).setY(height);
+    const middle = foot.clone().lerp(top, .52).addScaledVector(out, random() * .08 - .04);
+    const shoulder = middle.clone().lerp(top, .76);
+    const r = .064 + .05 * random();
+    addTube(shape, [foot, middle, shoulder, top], [r * 1.2, r, r * .78, r * .48],
+      [.38, .68 + .35 * random(), 1.1, 1.55], sides);
   }
   return finishShape(shape);
 }
@@ -328,25 +360,6 @@ const SHAPES = [massiveShape, branchingShape, tableShape, fanShape, spongeShape,
 export function reefCoralGeometry(style, detail = 'medium') {
   const index = Math.abs(style) % SHAPES.length;
   return SHAPES[index](detail, randomFrom(977 + index * 131));
-}
-
-/** Seabed height (three.js y) at a NED north / east from the world's terrain grid, matching its triangles. */
-export function terrainHeight(world, north, east) {
-  const terrain = world.terrain;
-  if (!terrain) return -(world.seabed_depth || 0);
-  const [rows, columns] = terrain.size;
-  const n = Math.min(rows - 1.0001, Math.max(0, (north - terrain.origin[0]) / terrain.spacing));
-  const e = Math.min(columns - 1.0001, Math.max(0, (east - terrain.origin[1]) / terrain.spacing));
-  const row = Math.floor(n);
-  const column = Math.floor(e);
-  const fn = n - row;
-  const fe = e - column;
-  const a = terrain.depths[row][column];
-  const b = terrain.depths[row + 1][column];
-  const c = terrain.depths[row][column + 1];
-  const d = terrain.depths[row + 1][column + 1];
-  const depth = fn + fe <= 1 ? a + fn * (b - a) + fe * (c - a) : d + (1 - fn) * (c - d) + (1 - fe) * (b - d);
-  return -depth;
 }
 
 /** A rounded cobble: 20 faces with shared, lifted normals so it shades as a worn lump, not as a crystal. */
@@ -402,7 +415,7 @@ function scatterRecruits(group, world, corals, count, random) {
   styles.forEach((style, s) => {
     const share = Math.floor(count / styles.length);
     if (!share) return;
-    const mesh = new THREE.InstancedMesh(reefCoralGeometry(style, 'low'), reefCoralMaterial(style), share);
+    const mesh = new THREE.InstancedMesh(reefCoralGeometry(style, 'low'), reefCoralMaterial(style, 'low'), share);
     const matrix = new THREE.Matrix4();
     const rotation = new THREE.Quaternion();
     const colour = new THREE.Color();
