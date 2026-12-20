@@ -9,13 +9,11 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { updateReflections, disposeReflections } from './reflections.js';
 import { updateWaterSurface, disposeWaterSurface } from './surface.js';
 import { updateSuspension, hideSuspension } from './suspension.js';
 import { updateWaterOptics, createWaterBackground, horizontalWaterColour, hideLegacyBeams } from './water_optics.js';
 import { AutoExposurePass, EXPOSURE } from './exposure.js';
-import { DAYLIGHT_GRADE } from './daylight.js';
 import { CameraOutputPass, CAMERA_LOOK_FOLD } from './camera_output.js';
 import { beautifyEnabled, BEAUTIFY_ID } from './beautify.js';
 import { getFidelity } from '../fidelity.js';
@@ -81,10 +79,6 @@ function buildComposer(state, renderer, scene, camera) {
   state.composer.addPass(state.exposurePass);
   if (state.cameraPass) state.composer.addPass(state.cameraPass);
   state.composer.addPass(state.outputPass);
-  // Daylight camera colour rendering, after tone mapping; only enabled while the camera is above water.
-  state.gradePass = new ShaderPass(DAYLIGHT_GRADE);
-  state.gradePass.enabled = false;
-  state.composer.addPass(state.gradePass);
 }
 
 function resizeComposer(state, renderer) {
@@ -126,7 +120,6 @@ function renderOptics(state, original, scene, camera) {
   const daylight = camera.position.y > 0 ? scene.userData.daylightMetering : null;
   const underwater = lamps.length ? lampMeterFor(scene) : ambientMeterFor(camera);
   state.exposurePass.metering = camera.position.y > 0 ? daylight : underwater;
-  state.gradePass.enabled = !!daylight;
   resizeComposer(state, renderer);
   state.renderPass.scene = scene;
   state.renderPass.camera = camera;
@@ -135,7 +128,7 @@ function renderOptics(state, original, scene, camera) {
   const separate = !!look?.enabled && !folded;
   state.exposurePass.deferApply = !separate;
   state.outputPass.configure({ applyExposure: !separate, look: folded ? look.uniforms : null,
-    vignette: beauty ? 1 : 0 });
+    daylight: !!daylight, vignette: beauty ? 1 : 0 });
   const exposure = renderer.toneMappingExposure;
   renderer.toneMappingExposure = 1;
   const restoreBeams = hideLegacyBeams(scene);

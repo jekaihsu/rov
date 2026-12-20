@@ -74,10 +74,13 @@ def snapshot(room, sim):
         if other is not sim:
             p = other.vehicle.s.pos.copy()
             world.obstacles.append(Cylinder("vehicle", p, p, 0.4))
-        points = other.tether.x.copy()
-        for a, b in zip(points[:-1], points[1:]):
-            if np.linalg.norm(a - sim.vehicle.s.pos) > 0.8:
-                world.obstacles.append(Cylinder("tether", a, b, 0.015))
+        for piece in (other.tether, getattr(other.tether, "tail", None)):
+            if piece is None:
+                continue
+            points = piece.x.copy()
+            for a, b in zip(points[:-1], points[1:]):
+                if np.linalg.norm(a - sim.vehicle.s.pos) > 0.8:
+                    world.obstacles.append(Cylinder("tether", a, b, 0.015))
     for obj in getattr(sim.world, "work_objects", {}).values():
         p = obj["pos"].copy()
         world.obstacles.append(Cylinder("work", p, p, obj["radius"]))

@@ -300,12 +300,12 @@ def pinned_open_water_scenario():
                    start_heading_deg=pin["start_heading_deg"], tether_length=pin["tether_length"])
 
 
-def _simulator(pinned):
-    if not pinned:
+def benchmark_simulator(scenario_factory=None):
+    if scenario_factory is None:
         return Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False))
     # Simulator loads scenarios by key, so the pinned factory stands in for open_water while it is built.
     live = scenarios.LIBRARY["open_water"]
-    scenarios.LIBRARY["open_water"] = pinned_open_water_scenario
+    scenarios.LIBRARY["open_water"] = scenario_factory
     try:
         return Simulator(seed=SEED, sensor_config=SensorConfig(ideal=False))
     finally:
@@ -313,7 +313,7 @@ def _simulator(pinned):
 
 
 def open_water(pinned=True):
-    sim = _simulator(pinned)
+    sim = benchmark_simulator(pinned_open_water_scenario if pinned else None)
     sim.apply_viewer_rc({"rc_lock": 0, "keep_depth": 1, "assist": 2})
     return sim
 

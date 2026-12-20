@@ -190,7 +190,8 @@ function buildSettings(input) {
 // order's confirmations and early hand-in from career/dive.js, recovery during a dive from procedure/index.js), so
 // a pad player reaches them without the mouse. A disabled entry shows its title as the reason.
 // tutorial: optional {tutorialLabel, renderTutorial(container)} (play/onboarding.js), listed as 操作教學.
-export function installPauseMenu({ input, send, state, replay = false, extraActions = null, tutorial = null, studio = null }) {
+export function installPauseMenu({input, send, state, replay = false, extraActions = null,
+  tutorial = null, studio = null, currentJob = null}) {
   const root = element('section', 'pause-menu');
   root.id = 'pauseMenu';
   root.hidden = true;
@@ -248,7 +249,7 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
   // The objective summary and, in the expedition sea, contracts the host can accept with the pad.
   function renderObjective() {
     const current = state();
-    const lines = current ? objectiveSummary(current) : [];
+    const lines = current ? objectiveSummary(current, currentJob?.()) : [];
     objectiveLines.replaceChildren(...lines.map(function line(text) {
       return element('li', '', text);
     }));
@@ -356,9 +357,7 @@ export function installPauseMenu({ input, send, state, replay = false, extraActi
     if (resumePending && state()?.paused === false) resumePending = false;
     if (replay || selection === 'keyboard') return;
     if (disconnectedPad !== null) {
-      if (frame.pad?.id === disconnectedPad && !document.hidden &&
-          (frame.snapshot.rawAxes || frame.snapshot.axes).slice(0, 4).every(v => Math.abs(v) < 0.15) &&
-          frame.snapshot.buttons.every(v => v < 0.1)) hide();
+      if (frame.pad?.id === disconnectedPad && !document.hidden && input.padCentered()) hide();
       return;
     }
     if (!previous || open || !state() || state().controller) return;

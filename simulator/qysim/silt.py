@@ -354,6 +354,9 @@ class SiltField:
         if self.bed["erosion"] <= 0.0:
             return
         for vehicle in vehicles:
+            tail = vehicle.get("tail")
+            if tail is not None:
+                self.tether_drag(elapsed, tail[0], tail[1], tail[2], str(vehicle.get("id", "default")) + ":tail")
             tether = vehicle.get("tether")
             if tether is not None:
                 self.tether_drag(elapsed, tether[0], tether[1], tether[2], str(vehicle.get("id", "default")))
@@ -414,10 +417,32 @@ class SiltField:
         moving = speed > 0.05
         if not np.any(moving):
             return
-        mass = TETHER_SLIDE_KG_S * factor * float(np.sum(np.minimum(speed[moving], 1.0))) * dt
-        centre = nodes[touching][moving].mean(axis=0)
-        centre[2] = float(bed[touching][moving].mean()) - 0.15
-        self.emit_mix(centre, mass, self.bed["mix"], 0.5, 0.15, f"{vehicle_id}:tether")
+        # Weight by supported length rather than node count. A split for a snag must not double the source.
+        # Reference spacing is 0.5 m. Keep separate tracks for contacts on opposite sides of a bight.
+        span = np.linalg.norm(np.diff(nodes, axis=0), axis=1)
+        support = np.zeros(len(nodes))
+        support[1:] += .5 * span
+        support[:-1] += .5 * span
+        indices = np.flatnonzero(touching)[moving]
+        weights = np.minimum(speed[moving], 1.) * support[indices] / .5
+        start = 0
+        while start < len(indices):
+            stop = start + 1
+            origin = nodes[indices[start]]
+            while stop < len(indices) and indices[stop] == indices[stop - 1] + 1:
+                d = nodes[indices[stop]] - origin
+                if np.dot(d, d) > 1.0:
+                    break
+                stop += 1
+            block = indices[start:stop]
+            work = weights[start:stop]
+            total = float(work.sum())
+            if total > 0:
+                centre = work @ nodes[block] / total
+                centre[2] = float(work @ bed[block] / total) - .15
+                mass = TETHER_SLIDE_KG_S * factor * total * dt
+                self.emit_mix(centre, mass, self.bed["mix"], .5, .15, f"{vehicle_id}:tether")
+            start = stop
 
     # ── transport ──────────────────────────────────────────────────────────
     def step_transport(self, dt: float, vehicle_positions) -> None:

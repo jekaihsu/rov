@@ -15,7 +15,20 @@ from tools.physics_bench.report import HERE, check, render
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=HERE / "output")
-    out = parser.parse_args().out
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--rc", action="store_true", help="Measure physical RC step and release in still water")
+    modes.add_argument("--station", action="store_true", help="Compare manual release with station lock")
+    parser.add_argument("--observed", type=Path, help="Optional position samples for --rc (docs/physics/bench.md)")
+    args = parser.parse_args()
+    if args.rc:
+        from tools.physics_bench.at_controls import run
+        return run(args.out, args.observed)
+    if args.observed:
+        parser.error("--observed requires --rc")
+    if args.station:
+        from tools.physics_bench.station import run
+        return run(args.out)
+    out = args.out
     out.mkdir(parents=True, exist_ok=True)
     success = True
     print("case | metrics | result")

@@ -16,7 +16,7 @@
     "aborted": "Job aborted"
   },
   "aborted": "Below the partial hand-in threshold; no pay this time. Hours are still logged.",
-  "broken": "Tether snapped; vehicle recovery failed.",
+  "broken": "Tether break logged for inspection. Repair cost pending.",
   "partial": "Partial results handed in; paid proportionally.",
   "examPassed": "Exam passed: {label}",
   "examFailed": "Exam failed: {reason}",
@@ -24,5 +24,6 @@
     "deliverables": "Deliverables",
     "time": "Dive time"
   },
-  "report": "Report: {label}"
+  "report": "Report: {label}",
+  "practice": "Practice only. No licence will be issued. {reason}"
 }

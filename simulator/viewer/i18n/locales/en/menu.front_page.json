@@ -5,7 +5,7 @@
   "settings": "Settings",
   "exit": "Exit",
   "internal": "Internal tools",
-  "locked": "Complete the previous assignment",
+  "locked": "Unavailable",
   "locations": {
     "tutorial_pool": "Dawn · Indoor pool",
     "open_water": "Daylight · Outer harbour",
@@ -13,6 +13,12 @@
     "aquaculture_pen": "Overcast · Offshore fish farm",
     "prologue": "Dawn · Indoor pool",
     "ch1": "Daylight · Port",
-    "ch2": "Overcast · Offshore fish farm"
+    "ch2": "Overcast · Offshore fish farm",
+    "harbor_shallows": "Morning · Harbour shallows",
+    "cable_survey": "Lihuan Strait · Cable break survey",
+    "cable_recheck": "Lihuan Strait · Splice inspection",
+    "ch3": "Morning · Offshore wind farm",
+    "ch4": "Lihuan Strait · Cable survey",
+    "ch5": "Lihuan Strait · Cable repair"
   }
 }

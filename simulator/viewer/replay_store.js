@@ -111,7 +111,7 @@ export function validateReplay(data) {
 export function diveUrl(id) {
   const url = new URL(location.href);
   for (const key of [...url.searchParams.keys()]) {
-    if (!['lang','quality','fidelity'].includes(key)) url.searchParams.delete(key);
+    if (!['lang','quality','fidelity','assets'].includes(key)) url.searchParams.delete(key);
   }
   url.searchParams.set('play','1');
   url.searchParams.set('replay','local:' + id);

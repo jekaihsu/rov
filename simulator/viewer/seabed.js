@@ -11,6 +11,7 @@
 //
 //   const material = seabedMaterial(siteProfile(world), 'medium');
 import * as THREE from 'three';
+import {bedContacts} from './bed_contacts.js';
 import {SCAN_MEAN, SCAN_TILE, scanUniform} from './scan_materials.js';
 
 const SIZE = 256;
@@ -106,7 +107,7 @@ function sharedTextures() {
 export function siteProfile(world) {
   const key = world?.scenario?.key || '';
   const biome = world?.biome || world?.habitat?.biome;
-  if (key === 'tutorial_pool') return 'pool';
+  if (biome === 'pool' || key === 'tutorial_pool') return 'pool';
   if (biome === 'reef' || biome === 'seagrass') return biome;
   // the host's seabed type (silt model and bed roughness) picks the look when the scenario names one
   const type = world?.scenario?.seabed_type;
@@ -167,6 +168,10 @@ const FRAGMENT_HEAD = `varying vec3 vSeaPos;
   uniform sampler2D uRockC;
   uniform sampler2D uRockN;
   uniform sampler2D uMacro;
+  #ifdef SEA_CONTACT
+  uniform sampler2D uContact;
+  uniform vec3 uContactArea;
+  #endif
   uniform vec3 uSand;
   uniform vec3 uMud;
   uniform vec3 uSecondTint;
@@ -194,6 +199,13 @@ const FRAGMENT_COLOUR = `#include <map_fragment>
   vec2 seaUv = vec2(seaP.x, -seaP.y);          // tangent +u = east (+x), +v = -z: right-handed about +y
   #ifdef SEA_TILES
   vec3 seaCol = texture2D(uTiles, seaP * 0.5).rgb;
+  // Three dark tile courses with metre ticks and end bars, for drift and scale in the 24 m tank.
+  vec2 p = abs(seaP);
+  float lane = min(abs(p.x - 5.0), p.x);
+  float tick = 1.0 - smoothstep(.05, .075, abs(fract(p.y + .5) - .5));
+  float width = .125 + .24 * tick + .65 * (1.0 - smoothstep(.10, .13, abs(p.y - 10.0)));
+  float stripe = (1.0 - smoothstep(width - .015, width + .015, lane)) * (1.0 - smoothstep(10.11, 10.14, p.y));
+  seaCol *= mix(vec3(1.0), vec3(.042, .12, .22), stripe);
   #elif SEA_QUALITY == 0
   // low: one downscaled read and the site's sand / mud mix as a constant
   vec3 seaCol = texture2D(uBaseC, seaUv / uTiles4.x).rgb * SEA_GAIN * mix(uSand, uMud, uWeights.y * 0.6);
@@ -232,6 +244,12 @@ const FRAGMENT_COLOUR = `#include <map_fragment>
   // secondary patches: shell hash, coral rubble, sand or mud, by the gravel / shell weights
   float seaSecondW = clamp(uWeights.x * smoothstep(0.5, 0.72, seaMid * 0.6 + seaLow * 0.5)
     + uWeights.z * 0.6 * smoothstep(0.55, 0.8, seaMid), 0.0, 1.0);
+  #ifdef SEA_CONTACT
+  vec2 contactUv = (vec2(-seaP.x, seaP.y) - uContactArea.xy) / uContactArea.z;
+  float contact = texture2D(uContact, contactUv).r;
+  // Bring out the local shell hash and rubble beside a footing or a holdfast.
+  seaSecondW = max(seaSecondW, contact * (.36 + .26 * seaRip.a));
+  #endif
   // (reads outside branches: mipmapped lookups need uniform control flow for their derivatives)
   vec2 seaUvS = SEA_ROT * seaUv / uTiles4.y + 0.11;
   vec3 seaSecond = texture2D(uSecondC, seaUvS).rgb * SEA_GAIN * uSecondTint;
@@ -251,6 +269,9 @@ const FRAGMENT_COLOUR = `#include <map_fragment>
   seaRough = mix(seaRough, seaRn.a, seaRockW);
   #endif
   #endif
+  #endif
+  #ifdef SEA_CONTACT
+  seaCol *= 1.0 - contact * (.69 + .12 * seaBn.a);
   #endif
   diffuseColor.rgb *= seaCol;`;
 
@@ -272,7 +293,7 @@ const FRAGMENT_ROUGHNESS = `#include <roughnessmap_fragment>
   roughnessFactor = clamp(0.45 + 0.55 * seaRough, 0.45, 1.0);   // wet grains keep a faint lamp sheen
   #endif`;
 
-function shaderPatch(profile, maps, quality) {
+function shaderPatch(profile, maps, quality, contact) {
   const uniforms = {
     uTiles: {value: maps.tiles},
     uNoise: {value: maps.noise},
@@ -285,6 +306,7 @@ function shaderPatch(profile, maps, quality) {
       SCAN_TILE.ripple, SCAN_TILE[profile.rockSet] ?? 2)},
     uRipple: {value: profile.ripple},
     ...scanSet(profile, quality),
+    ...contact,
   };
   // unused samplers still need a texture bound: point them at the noise
   for (const name of ['uBaseC', 'uBaseN', 'uSecondC', 'uSecondN', 'uRippleN', 'uRockC', 'uRockN', 'uMacro']) {
@@ -309,16 +331,30 @@ const QUALITY = {low: 0, medium: 1, high: 2};
  * (plus the rock colour on reefs), with the 160 m noise per vertex; high adds the noise and the 47 m colour
  * variation per pixel, the second base normal and the secondary and rock normals.
  */
-export function seabedMaterial(name, detail = 'medium') {
+export function seabedMaterial(name, detail = 'medium', world = null) {
   const profile = PROFILES[name] || PROFILES.offshore;
   const quality = QUALITY[detail] ?? 1;
   const material = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0});
-  material.onBeforeCompile = shaderPatch(profile, sharedTextures(), quality);
   material.defines = {SEA_QUALITY: quality};
+  const field = quality && !profile.tiles && world && bedContacts(world);
+  const contact = {};
+  if (field) {
+    const {data, size, east, north, span} = field;
+    const texture = new THREE.DataTexture(data, size, size, THREE.RedFormat);
+    texture.magFilter = texture.minFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    contact.uContact = {value: texture};
+    contact.uContactArea = {value: new THREE.Vector3(east, north, span)};
+    material.defines.SEA_CONTACT = 1;
+    material.addEventListener('dispose', function releaseContact() {
+      texture.dispose();
+    });
+  }
+  material.onBeforeCompile = shaderPatch(profile, sharedTextures(), quality, contact);
   if (profile.tiles) material.defines.SEA_TILES = 1;
   if (profile.rockSet) material.defines.SEA_ROCK = 1;
   material.customProgramCacheKey = function seabedProgramKey() {
-    return `seabed-scan-v1-${quality}-${profile.tiles ? 1 : 0}-${profile.rockSet ? 1 : 0}`;
+    return `seabed-scan-v1-${quality}-${profile.tiles ? 1 : 0}-${profile.rockSet ? 1 : 0}-${field ? 1 : 0}`;
   };
   material.userData.seabedProfile = name;
   return material;

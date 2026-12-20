@@ -77,7 +77,8 @@ export class Cable {
       for (let j = 0; j < radial; j++) {
         const a = i * (radial + 1) + j;
         const b = a + radial + 1;
-        idx.push(a, b, a + 1, b, b + 1, a + 1);
+        // The ring advances along T × N. Winding must face the outward normals.
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
       }
     }
     g.setIndex(idx);

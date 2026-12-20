@@ -1,14 +1,24 @@
 import * as THREE from 'three';
+import {workProp} from './work_props.js';
 import {dressMort} from './pen_life.js';
 import {createVehicleModel} from './vehicle_models.js';
 import {Cable} from './cable.js';
+import {createFracture} from './tether/fracture.js';
+import {createTetherOutlet} from './tether/outlet.js';
 import {applyVehicleSticker} from './vehicle_stickers.js';
 const P=(p)=>new THREE.Vector3(-p[1],-p[2],p[0]);
 const Q=q=>new THREE.Quaternion(-q[2],-q[3],q[1],q[0]);
 export class Fleet {
   constructor(scene){this.scene=scene;this.peers=new Map();this.objects=new Map();this.world=null;this.rotorRotation=new THREE.Quaternion();}
   reset(world){this.world=world;for(const peer of this.peers.values())this.disposePeer(peer);this.peers.clear();for(const mesh of this.objects.values()){this.scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();}this.objects.clear();}
-  disposePeer(p){p.dead=true;p.model?.dispose();this.scene.remove(p.root,p.cable.mesh);p.cable.geometry.dispose();p.cable.mesh.material.dispose();}
+  disposePeer(p) {
+    p.dead = true;
+    p.model?.dispose();
+    p.fracture?.dispose();
+    this.scene.remove(p.root, p.cable.mesh);
+    p.cable.geometry.dispose();
+    p.cable.mesh.material.dispose();
+  }
   ingest(s){
     const seen=new Set();
     for(const v of s.vehicles||[]){
@@ -21,7 +31,16 @@ export class Fleet {
         p={root,cable,modelId:v.model_id,samples:[],dead:false,lights:[]};this.peers.set(id,p);
         const def=this.world?.vehicle_catalogue?.find(d=>d.id===v.model_id)||{id:v.model_id,model:'models/rov.glb'};
         // Peers start at LOD1 (training X1 uses THREE.LOD; generic observation ROV loads LOD1 URL).
-        createVehicleModel(def,{lod:1}).then(model=>{if(p.dead){model.dispose();return;}p.model=model;p.root.add(model.root);});
+        p.pinTether = createTetherOutlet();
+        createVehicleModel(def, {lod: 1}).then(function attachPeer(model) {
+          if (p.dead) {
+            model.dispose();
+            return;
+          }
+          p.model = model;
+          p.root.add(model.root);
+          p.cableDirty = true;
+        });
         for(const anchor of def.lamp_body||[[.36,-.12,.02],[.36,.12,.02]]){
           const light=new THREE.SpotLight(0xfff2dc,0,22,.5,.55,1.3);light.position.copy(P(anchor));light.target.position.copy(light.position).add(new THREE.Vector3(0,-.25,6));root.add(light,light.target);p.lights.push(light);
         }
@@ -33,7 +52,11 @@ export class Fleet {
     const visible=new Set();
     for(const ob of s.operations?.objects||[]){
       visible.add(ob.id);let mesh=this.objects.get(ob.id);
-      if(!mesh){mesh=new THREE.Mesh(new THREE.CylinderGeometry(ob.radius,ob.radius,ob.radius*1.8,12),new THREE.MeshStandardMaterial({color:ob.mass>10?0x555d61:ob.mass>2?0xd09130:0xc9dadb,metalness:.45,roughness:.5}));this.scene.add(mesh);this.objects.set(ob.id,mesh);}
+      if (!mesh) {
+        mesh = workProp(ob);
+        this.scene.add(mesh);
+        this.objects.set(ob.id, mesh);
+      }
       if (ob.kind === 'dead_fish' && !mesh.userData.mort) {
         dressMort(mesh, ob);
       }
@@ -51,7 +74,14 @@ export class Fleet {
       const led=p.state.rc?.right_switch||0;p.lights.forEach(l=>l.intensity=led===2?38:led===1?14:0);
       // Network nodes stay unchanged between packets; avoid rebuilding the same
       // tube geometry on every display frame while hull interpolation continues.
-      if(p.cableDirty){p.cable.update((p.state.tether?.nodes||[]).map(P));p.cableDirty=false;}
+      if (p.cableDirty) {
+        const nodes = (p.state.tether?.nodes || []).map(P);
+        const outlet = p.pinTether(p.model, nodes, p.state.tether);
+        p.cable.update(nodes);
+        if (p.state.tether?.broken) p.fracture ??= createFracture(this.scene, p.cable);
+        p.fracture?.update(nodes, p.state.tether, outlet);
+        p.cableDirty = false;
+      }
     }
   }
 }

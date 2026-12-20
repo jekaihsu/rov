@@ -6,6 +6,7 @@
 // without changing those records, so nothing the earlier versions saved is lost.
 
 import { localize } from '../i18n/index.js';
+import { normalizeIncident } from './incidents.js';
 import { CORRUPT_SUFFIX } from '../saves/store.js';
 
 export const CAREER_KEY = 'rov.career.v1';
@@ -88,16 +89,21 @@ export function defaultSave(now = Date.now()) {
 }
 
 function normalizeDeliverable(entry) {
+  const pose = entry?.capturePose;
+  const recorded = entry?.done && Array.isArray(pose) && pose.length === 3 && pose.every(Number.isFinite) &&
+    pose[0] >= 0 && pose[1] >= 0 && pose[1] < 360 && Math.abs(pose[2]) <= 90;
   return {
     id: text(entry?.id, 64),
     label: text(entry?.label, 120),
     done: !!entry?.done,
     reading: text(entry?.reading, 120),
+    ...(recorded ? { capturePose: pose.slice() } : {}),
   };
 }
 
 /** One logbook line as stored; unknown fields are dropped and numbers clamped. */
 export function normalizeLogEntry(entry) {
+  const incident = normalizeIncident(entry?.incident);
   const outcome = OUTCOMES.includes(entry?.outcome) ? entry.outcome : 'aborted';
   const medal = MEDAL_IDS.includes(entry?.medal) ? entry.medal : 'none';
   const deliverables = Array.isArray(entry?.deliverables) ? entry.deliverables.slice(0, 40) : [];
@@ -108,11 +114,13 @@ export function normalizeLogEntry(entry) {
     title: text(entry?.title, 120),
     site: text(entry?.site, 64),
     vehicle: text(entry?.vehicle, 32),
+    equipment: strings(entry?.equipment, 12),
     block: Math.max(1, Math.round(finite(entry?.block, 1))),
     duration_s: Math.max(0, finite(entry?.duration_s)),
     real_s: Math.max(0, finite(entry?.real_s)),
     assisted_s: Math.max(0, finite(entry?.assisted_s)),
     outcome,
+    ...(incident ? { incident } : {}),
     medal,
     score: Math.max(0, Math.min(100, Math.round(finite(entry?.score)))),
     pay: amount(entry?.pay),
@@ -147,22 +155,32 @@ function normalizeReputation(value) {
   return reputation;
 }
 
-function normalizeVehicles(value) {
+function normalizeVehicles(value, owned) {
   const vehicles = defaultVehicles();
   if (!isObject(value)) return vehicles;
-  for (const id of FLEET) vehicles[id] = { block: Math.max(1, Math.round(finite(value[id]?.block, 1))) };
+  for (const id of FLEET) {
+    const input = value[id];
+    const vehicle = vehicles[id];
+    vehicle.block = Math.max(1, Math.round(finite(input?.block, 1)));
+    if (owned.includes(input?.tool)) vehicle.tool = input.tool;
+    if (/^[a-z0-9_]{1,32}$/.test(input?.marking || '')) vehicle.marking = text(input.marking, 32);
+  }
   return vehicles;
 }
 
 function normalizeActive(value) {
   if (!isObject(value) || !text(value.contract, 64)) return null;
+  const incident = normalizeIncident(value.incident);
   return {
     id: text(value.id, 96),
     contract: text(value.contract, 64),
+    ...(/^[a-z][a-z_]{0,31}$/.test(value.client || '') ? { client: value.client } : {}),
+    ...(incident ? { incident } : {}),
     title: text(value.title, 120),
     site: text(value.site, 64),
     startedAt: text(value.startedAt, 40),
     vehicle: text(value.vehicle, 32),
+    equipment: strings(value.equipment, 12),
     block: Math.max(1, Math.round(finite(value.block, 1))),
     exam: !!value.exam,
     real_s: Math.max(0, finite(value.real_s)),
@@ -172,11 +190,64 @@ function normalizeActive(value) {
   };
 }
 
+// Large careers repeat the same item ids and translated labels hundreds of times. Intern them only in
+// storage, keeping exports and in-memory reports readable. Older readers still see each dive's summary.
+function readLogbook(raw) {
+  if (!Array.isArray(raw.logbook)) return [];
+  const names = Array.isArray(raw.itemNames) ? raw.itemNames : [];
+  return raw.logbook.slice(-LOGBOOK_LIMIT).map(function readLine(line) {
+    if (!Array.isArray(line?.readings)) return normalizeLogEntry(line);
+    const deliverables = line.readings.slice(0, 40).map(function unpack(tuple) {
+      if (!Array.isArray(tuple) || !Number.isInteger(tuple[0])) return {};
+      const name = names[tuple[0]];
+      return { id: name?.[0], label: name?.[1], done: !!tuple[1], reading: tuple[2], capturePose: tuple[3] };
+    });
+    return normalizeLogEntry({ ...line, deliverables });
+  });
+}
+
+function storageRecord(save) {
+  const encoder = new TextEncoder();
+  const plain = JSON.stringify(save);
+  if (encoder.encode(plain).length <= CAREER_MAX_BYTES) return plain;
+  const itemNames = [];
+  const indexes = new Map();
+  const logbook = save.logbook.map(function packLine({ deliverables, ...summary }) {
+    const readings = deliverables.map(function pack(item) {
+      const name = [item.id, item.label];
+      const key = JSON.stringify(name);
+      if (!indexes.has(key)) {
+        indexes.set(key, itemNames.length);
+        itemNames.push(name);
+      }
+      const row = [indexes.get(key), Number(item.done), item.reading];
+      if (item.capturePose) row.push(item.capturePose);
+      return row;
+    });
+    return { ...summary, readings };
+  });
+  const record = { ...save, logbook, itemNames };
+  let packed = JSON.stringify(record);
+  // Extremely long free-form readings can exceed even the compact format. Shed oldest detail first,
+  // keeping the log summaries, time totals, fleet and active dive. Never replace a good save with unreadable data.
+  let excess = encoder.encode(packed).length - CAREER_MAX_BYTES;
+  if (excess <= 0) return packed;
+  for (const line of logbook) {
+    excess -= encoder.encode(JSON.stringify(line.readings)).length - 2;
+    line.readings = [];
+    if (excess <= 0) break;
+  }
+  if (excess > 0) delete record.itemNames;
+  packed = JSON.stringify(record);
+  return encoder.encode(packed).length <= CAREER_MAX_BYTES ? packed : null;
+}
+
 /** Coerces any parsed object into a valid save of this version. */
 export function normalizeSave(raw, now = Date.now()) {
   const base = defaultSave(now);
   if (!isObject(raw)) return base;
-  const logbook = Array.isArray(raw.logbook) ? raw.logbook.slice(-LOGBOOK_LIMIT).map(normalizeLogEntry) : [];
+  const owned = strings(raw.owned, 100);
+  const logbook = readLogbook(raw);
   return {
     version: CAREER_VERSION,
     createdAt: text(raw.createdAt, 40) || base.createdAt,
@@ -185,8 +256,8 @@ export function normalizeSave(raw, now = Date.now()) {
     licence: /^[a-z0-9_]{1,32}$/.test(raw.licence || '') ? raw.licence : 'none',
     endorsements: strings(raw.endorsements, 32),
     reputation: normalizeReputation(raw.reputation),
-    owned: strings(raw.owned, 100),
-    vehicles: normalizeVehicles(raw.vehicles),
+    owned,
+    vehicles: normalizeVehicles(raw.vehicles, owned),
     contracts: normalizeContracts(raw.contracts),
     logbook,
     hours: {
@@ -338,7 +409,8 @@ export function loadCareer({ storage = defaultStorage(), now = Date.now() } = {}
 export function storeCareer(save, { storage = defaultStorage(), now = Date.now(), mirror = true } = {}) {
   save.updatedAt = iso(now);
   try {
-    storage?.setItem(CAREER_KEY, JSON.stringify(save));
+    const record = storageRecord(save);
+    if (record) storage?.setItem(CAREER_KEY, record);
   } catch {
     // Private windows may refuse storage; the session keeps its career in memory.
   }

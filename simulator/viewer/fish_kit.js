@@ -339,5 +339,6 @@ export function kitMaterial(asset, level, tint = 0xffffff) {
   // Texture objects per material, sharing the decoded image (three uploads one GL texture per image source), so
   // disposing one site's materials does not free another site's textures.
   const map = (level === 'card' ? asset.cardMap : asset.map).clone();
-  return swimMaterial({body, envelope, map, photo: PHOTO_ALBEDO, tint, card: level === 'card'});
+  return swimMaterial({body, envelope, map, photo: PHOTO_ALBEDO, tint, card: level === 'card',
+    pectoral: geometry.userData.pectoral});
 }

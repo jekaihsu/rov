@@ -53,10 +53,12 @@ def _inv_mass_dot(ms, ma, tx, ty, tz, ax, ay, az, bx, by, bz):
 
 def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, broken, h, ea, c_int,
              diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
-             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0):
+             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0, root_velocity=None):
     n = len(x) - 1
     x[0] = spool
     v[0] = 0.0
+    if root_velocity is not None:
+        v[0] = root_velocity
     if not broken:
         x[n] = gland
         v[n] = gland_vel
@@ -317,6 +319,8 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
         out[0] = bend_end[0] - tension[n - 1] * u[n - 1, 0]
         out[1] = bend_end[1] - tension[n - 1] * u[n - 1, 1]
         out[2] = bend_end[2] - tension[n - 1] * u[n - 1, 2]
+    elif root_velocity is not None:
+        out[:] = tension[0] * u[0]
     return out
 
 
@@ -478,7 +482,10 @@ def _batch(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, br
         for axis in range(3):
             rov_force[axis] += out[axis] / substeps
         for i in range(n):
-            peaks[0] = max(peaks[0], tension[i])
+            if tension[i] > peaks[0]:
+                peaks[0] = tension[i]
+                if len(peaks) > 2:
+                    peaks[2] = i
         peaks[1] = max(peaks[1], tension[n - 1])
         if not contact_valid(x, pt_seg, pt_s, anchor, dist0, radius, cache_distance):
             return False
@@ -495,7 +502,8 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
            diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension,
            substeps, pt_seg, pt_s, anchor, dist0, normal, pt_hard, cache_distance, radius,
-           mu_static, mu_kinetic, stribeck_v, regular_v, chafe, rov_force, peaks, start_step, pin_peak, ei=0.0):
+           mu_static, mu_kinetic, stribeck_v, regular_v, chafe, rov_force, peaks, start_step, pin_peak,
+           ei=0.0, on_gland=False):
     """Run until contact planes expire; return the pending substep, or substeps when done.
 
     The caller refreshes geometry and finishes that contact pass, then resumes without
@@ -506,16 +514,25 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
     for step in range(start_step, substeps):
         for axis in range(3):
             point[axis] = gland[axis] + gland_vel[axis] * h * (step + 1)
-        out = advance(x, v, water, water_accel, l0, ms, ma, lw, spool, point, gland_vel, broken, h, ea, c_int,
-                      diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
-                      pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei)
+        # The second piece has a moving root and no reel. Advance it from the gland out to the loose end.
+        if on_gland:
+            out = advance(x, v, water, water_accel, l0, ms, ma, lw, point, point, gland_vel, broken, h, ea, c_int,
+                          diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
+                          pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, gland_vel)
+        else:
+            out = advance(x, v, water, water_accel, l0, ms, ma, lw, spool, point, gland_vel, broken, h, ea, c_int,
+                          diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
+                          pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei)
         for k in range(len(pin_seg)):
             pin_peak[k] = max(pin_peak[k], pin_force[k])
         for axis in range(3):
             rov_force[axis] += out[axis] / substeps
         for i in range(n):
-            peaks[0] = max(peaks[0], tension[i])
-        peaks[1] = max(peaks[1], tension[n - 1])
+            if tension[i] > peaks[0]:
+                peaks[0] = tension[i]
+                if len(peaks) > 2:
+                    peaks[2] = i
+        peaks[1] = max(peaks[1], tension[0 if on_gland else n - 1])
         if not contact_valid(x, pt_seg, pt_s, anchor, dist0, radius, cache_distance):
             return step
         contact_velocity(x, v, ms, ma, broken, h, pt_seg, pt_s, anchor, dist0, normal, pt_hard, radius,

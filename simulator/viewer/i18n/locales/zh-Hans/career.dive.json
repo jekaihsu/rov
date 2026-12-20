@@ -16,7 +16,7 @@
     "aborted": "中止作业"
   },
   "aborted": "未达部分交付门槛，这次没有报酬；时数已记入日志。",
-  "broken": "缆线断裂，载具回收失败。",
+  "broken": "脐带缆断裂，已登记待检。维修费尚未估价。",
   "partial": "已交出部分成果，按比例支付。",
   "examPassed": "考核通过：{label}",
   "examFailed": "考核未通过：{reason}",
@@ -24,5 +24,6 @@
     "deliverables": "交付项目",
     "time": "作业时间"
   },
-  "report": "回报：{label}"
+  "report": "回报：{label}",
+  "practice": "考核练习，本次不发照。{reason}"
 }
