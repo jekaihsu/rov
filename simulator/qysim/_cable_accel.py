@@ -515,10 +515,11 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension,
            substeps, pt_seg, pt_s, anchor, dist0, normal, pt_hard, cache_distance, radius,
            mu_static, mu_kinetic, stribeck_v, regular_v, chafe, rov_force, peaks, start_step, pin_peak,
-           ei=0.0, on_gland=False, spool_velocity=None, spool_sum=None, moving=False, loads=None):
-    """Run until contact planes expire; return the pending substep, or substeps when done.
+           ei=0.0, on_gland=False, spool_velocity=None, spool_sum=None, moving=False, loads=None, moving_contact=False):
+    """Run until a contact pass needs the caller; return the pending substep, or substeps when done.
 
-    The caller refreshes geometry and finishes that contact pass, then resumes without
+    A nearby moving hull needs a relative velocity constraint at each substep.
+    The caller refreshes expired planes and finishes the contact pass, then resumes without
     replaying forces or resetting the accumulated force, tension and pin peaks.
     """
     n = len(x) - 1
@@ -561,7 +562,7 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
                 if len(peaks) > 2:
                     peaks[2] = i
         peaks[1] = max(peaks[1], tension[0 if on_gland else n - 1])
-        if not contact_valid(x, pt_seg, pt_s, anchor, dist0, radius, cache_distance):
+        if moving_contact or not contact_valid(x, pt_seg, pt_s, anchor, dist0, radius, cache_distance):
             return step
         contact_velocity(x, v, ms, ma, broken, h, pt_seg, pt_s, anchor, dist0, normal, pt_hard, radius,
                          mu_static, mu_kinetic, stribeck_v, regular_v, chafe)

@@ -104,18 +104,19 @@ class FlightController:
         position = v.s.pos if measured is None else measured.pos
         speed, accel, jerk, _, exponent = PROFILES[self.profile]
         limits = np.asarray(v.p.vmax) * speed
-        amax = v.authority[:3] / v.M * accel
+        authority = v.authority[:3]
+        max_acceleration = authority / v.M
+        amax = max_acceleration * accel
         frame = q_now if mode == "S" else q_from_euler(0, 0, q_to_euler(q_now)[2])
+        inverse = q_conj(frame)
         if self.control_frame is not None:
-            rotation = q_mul(q_conj(frame), self.control_frame)
+            rotation = q_mul(inverse, self.control_frame)
             self.velocity_integral = q_rot(rotation, self.velocity_integral)
             self.velocity_target = q_rot(rotation, self.velocity_target)
             self.acceleration = q_rot(rotation, self.acceleration)
         self.control_frame = frame.copy()
-        velocity = q_rot(q_conj(frame), ground_velocity)
-        sticks = np.array([c["surge"], c["sway"], -c["heave"]])
-        target = np.sign(sticks) * np.abs(sticks) ** exponent * limits
-        active = np.any(np.abs(sticks) > ACTIVE)
+        velocity = q_rot(inverse, ground_velocity)
+        active = abs(c["surge"]) > ACTIVE or abs(c["sway"]) > ACTIVE or abs(c["heave"]) > ACTIVE
         if active or self.assist_level != 2:
             self.position_hold = None
             self.position_integral[:] = 0
@@ -123,35 +124,36 @@ class FlightController:
             self.position_hold = position.copy()
         if self.position_hold is None:
             self.hold_velocity = None
+            sticks = np.array([c["surge"], c["sway"], -c["heave"]])
+            target = np.sign(sticks) * np.abs(sticks) ** exponent * limits
         else:
             self.hold_velocity = self._filtered_hold_velocity(ground_velocity, dt)
             error = self.position_hold - position
             if keep_depth:
                 error[2] = 0
             if not self.limited:
-                self.position_integral = np.clip(self.position_integral + error * dt, -0.5, 0.5)
-            target = q_rot(q_conj(frame), HOLD_KP * error + HOLD_KI * self.position_integral)
-            target -= HOLD_KD * q_rot(q_conj(frame), self.hold_velocity)
-            target = np.clip(target, -limits, limits)
+                self.position_integral = (self.position_integral + error * dt).clip(-0.5, 0.5)
+            target = q_rot(inverse, HOLD_KP * error + HOLD_KI * self.position_integral)
+            target -= HOLD_KD * q_rot(inverse, self.hold_velocity)
+            target = target.clip(-limits, limits)
         # Small speed caps need a faster reference only for high-acceleration
         # profiles. Preserve critical damping as the natural frequency changes.
         follow = max(1., getattr(v, "assist_speed_gain", 1.) * accel)
         jerk_command = 256.0 * follow * (target - self.velocity_target) - 32.0 * follow ** 0.5 * self.acceleration
-        self.acceleration = np.clip(
-            self.acceleration + np.clip(jerk_command, -amax * jerk, amax * jerk) * dt, -amax, amax)
+        jerk_limit = amax * jerk
+        self.acceleration = (self.acceleration + jerk_command.clip(-jerk_limit, jerk_limit) * dt).clip(-amax, amax)
         self.velocity_target += self.acceleration * dt
         error = self.velocity_target - velocity
-        old_integral = self.velocity_integral.copy()
-        settling = (np.abs(error) < 0.05) & (np.abs(self.acceleration) < 0.05)
-        integration_error = error if self.position_hold is not None else np.where(settling, error, 0.0)
-        if not active:
-            # Anti-windup on release: the integral learned the cruise force deficit. Let it unwind
-            # (never grow) outside the settling band, so it cannot hold the vehicle at a creep speed
-            # short of the position hold (assist 2 engages only below 0.05 m/s).
-            unwind = (~settling) & (error * old_integral < 0.0)
-            integration_error = np.where(unwind, error, integration_error)
-        self.velocity_integral = np.clip(old_integral + integration_error * dt,
-                                         -v.authority[:3] / v.M, v.authority[:3] / v.M)
+        old_integral = self.velocity_integral
+        integration_error = error
+        if self.position_hold is None:
+            integrate = (np.abs(error) < 0.05) & (np.abs(self.acceleration) < 0.05)
+            if not active:
+                # On release allow the cruise bias to unwind outside the settling band.
+                # Otherwise residual creep can prevent the 0.05 m/s position hold from engaging.
+                integrate |= error * old_integral < 0.0
+            integration_error = np.where(integrate, error, 0.0)
+        self.velocity_integral = (old_integral + integration_error * dt).clip(-max_acceleration, max_acceleration)
         # Normalized gains derived from effective mass and independent axis authority.
         drag = np.asarray(v.p.linear_drag[:3]) * self.velocity_target
         drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
@@ -160,10 +162,10 @@ class FlightController:
             # Depth is controlled in world coordinates even in S mode.
             world_force = q_rot(frame, newtons)
             world_force[2] = 0
-            newtons = q_rot(q_conj(frame), world_force)
+            newtons = q_rot(inverse, world_force)
             self.velocity_integral[2] = 0
         force = q_rot(q_conj(q_now), q_rot(frame, newtons))
-        force = np.divide(force, v.authority[:3], out=np.zeros(3), where=v.authority[:3] > 1e-9)
+        force = np.divide(force, authority, out=np.zeros(3), where=authority > 1e-9)
         return force, old_integral
 
     def _filtered_hold_velocity(self, ground_velocity, dt):
@@ -198,16 +200,13 @@ class FlightController:
 
         if assist != self.assist_level or profile != self.profile:
             self.reset_assist()
+        elif not assist:
+            # Manual ticks have no velocity integration. Clear only the previous station limit.
+            self.limited = False
         self.assist_level = assist
         self.profile = profile if profile in PROFILES else "normal"
-        if not assist:
-            self._reset_velocity_assist()
-            self.profile = profile if profile in PROFILES else "normal"
-        roll, pitch, yaw = q_to_euler(q_now)
-        c = {k: float(cmd.get(k, 0.0)) for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
-        for axis in c:
-            if axis not in self.v.capabilities:
-                c[axis] = 0.0
+        c = {k: float(cmd.get(k, 0.0)) if k in self.v.capabilities else 0.0
+             for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
         if mode != "S":
             c["roll"] = 0.0
         rot_active = {k: abs(c[k]) > ACTIVE for k in ("roll", "pitch", "yaw")}
@@ -218,15 +217,18 @@ class FlightController:
                 self.q_hold = q_now.copy()
         else:
             _, hp, hy = q_to_euler(self.q_hold)
-            if rot_active["pitch"]:
-                hp = pitch
-            if rot_active["yaw"]:
-                hy = yaw
+            if rot_active["pitch"] or rot_active["yaw"]:
+                _, pitch, yaw = q_to_euler(q_now)
+                if rot_active["pitch"]:
+                    hp = pitch
+                if rot_active["yaw"]:
+                    hy = yaw
             if heading_target is not None and not rot_active["yaw"]:
                 hy = heading_target
             self.q_hold = q_from_euler(0.0, hp, hy)
 
-        q_err = q_mul(q_conj(q_now), self.q_hold)
+        inverse = q_conj(q_now)
+        q_err = q_mul(inverse, self.q_hold)
         if q_err[0] < 0:
             q_err = -q_err
         err = 2.0 * q_err[1:]                     # body-frame rotation vector to target
@@ -241,14 +243,18 @@ class FlightController:
                 rate_des[i] = max(-g.rate_max[i], min(g.rate_max[i], g.att_p * err[i]))
         if assist:
             yaw_max = self.v.p.wmax[2] * PROFILES[self.profile][3]
-            yaw_target = np.clip(rate_des[2], -yaw_max, yaw_max)
-            self.yaw_rate += float(np.clip(yaw_target - self.yaw_rate, -yaw_max * dt, yaw_max * dt))
+            yaw_target = min(max(rate_des[2], -yaw_max), yaw_max)
+            yaw_step = yaw_max * dt
+            self.yaw_rate += float(min(max(yaw_target - self.yaw_rate, -yaw_step), yaw_step))
             rate_des[2] = self.yaw_rate
         omega = s.omega if measured is None else measured.omega
-        torque = np.clip(np.array(g.rate_d) * (rate_des - omega), -1, 1)
+        torque = (np.array(g.rate_d) * (rate_des - omega)).clip(-1, 1)
 
         # ── translation ───────────────────────────────────────────────────
-        force = np.array([c["surge"], c["sway"], 0.0])
+        if assist:
+            force, old_integral = self.assist_force(dt, c, mode, keep_depth, measured)
+        else:
+            force = np.array([c["surge"], c["sway"], 0.0])
         heave_world = -c["heave"]                 # NED: +down
         if keep_depth:
             depth = s.pos[2] if measured is None else measured.depth
@@ -260,38 +266,33 @@ class FlightController:
             heave_world = g.depth_p * (self.depth_hold - depth) - g.depth_d * vz
         else:
             self.depth_hold = None
-        if mode == "S" and not keep_depth:
-            force[2] += heave_world               # body-frame heave in sport mode
-        else:
+        if keep_depth or (not assist and mode != "S"):
             # A depth controller commands world-vertical FORCE, even in sport
             # mode. Rotate newtons, not normalised axis demands: the vehicle's
             # surge/sway/heave authority differs, so rotating the latter would
             # introduce a spurious horizontal force when the body is tilted.
-            vertical_newtons = heave_world * self.v.authority[2]
-            body_force = q_rot(q_conj(q_now), np.array([0.0, 0.0, vertical_newtons]))
-            force += np.divide(body_force, self.v.authority[:3],
-                               out=np.zeros(3), where=self.v.authority[:3] > 1e-9)
+            authority = self.v.authority[:3]
+            vertical_newtons = heave_world * authority[2]
+            body_force = q_rot(inverse, np.array([0.0, 0.0, vertical_newtons]))
+            force += np.divide(body_force, authority, out=np.zeros(3), where=authority > 1e-9)
+        elif not assist:
+            force[2] += heave_world               # body-frame heave in sport mode
 
-        if assist:
-            assisted, old_integral = self.assist_force(dt, c, mode, keep_depth, measured)
-            if keep_depth:
-                vertical_newtons = heave_world * self.v.authority[2]
-                depth_force = q_rot(q_conj(q_now), np.array([0.0, 0.0, vertical_newtons]))
-                assisted += np.divide(depth_force, self.v.authority[:3],
-                                      out=np.zeros(3), where=self.v.authority[:3] > 1e-9)
-            force = np.clip(assisted, -1.0, 1.0)
-            demand = np.concatenate([assisted, torque])
-            motors = self.v.B_pinv @ (demand * self.v.authority) / self.v.p.thruster_max
-            self.limited = bool(np.max(np.abs(motors)) > 1.0)
-            if self.limited:
-                self.velocity_integral = old_integral
         if station_lock:
             primary_force = force
             force = self.station.act(dt, self.v, measured, dvl_valid, c, force, torque)
             self.limited = self.station.status == "limited"
         elif self.station.status != "off":
             self.station.reset()
-        wrench = np.clip(np.concatenate([force, torque]), -1.5, 1.5)
+        wrench = np.concatenate([force, torque])
+        if assist:
+            # Check saturation before limiting the assist demand. Torque is already bounded to ±1.
+            motors = self.v.B_pinv @ (wrench * self.v.authority) / self.v.p.thruster_max
+            self.limited = bool(np.abs(motors).max() > 1.0)
+            if self.limited:
+                self.velocity_integral = old_integral
+        bound = 1.0 if assist else 1.5
+        wrench.clip(-bound, bound, out=wrench)
         # The station benchmark records demand before allocation, including infeasible requests.
         self.last_wrench = wrench
         if station_lock and self.limited:

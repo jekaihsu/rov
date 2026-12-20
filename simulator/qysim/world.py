@@ -564,20 +564,22 @@ class World:
         ids = []
         blocks = []
         for array in arrays:
-            block = np.atleast_2d(np.asarray(array, dtype=np.float64))
+            block = np.asarray(array, dtype=np.float64)
+            if block.ndim == 1:
+                block = block[None, :]
             if block.ndim != 2 or block.shape[1] != 3 or block.shape[0] == 0:
                 continue
             ids.append(id(array))
             blocks.append(block)
         if not blocks:
             return
-        stacked = np.vstack(blocks)
+        stacked = np.concatenate(blocks)
         flow = self.current_at_many(stacked)
         packed = {}
         cursor = 0
         for ident, block in zip(ids, blocks):
             count = int(block.shape[0])
-            packed[ident] = np.array(flow[cursor:cursor + count], dtype=np.float64, copy=True)
+            packed[ident] = flow[cursor:cursor + count].copy()
             cursor += count
         self._flow_bundle = packed
 

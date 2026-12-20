@@ -259,7 +259,7 @@ class Tether:
     @property
     def length(self) -> float:
         """Deployed (unstretched) length."""
-        return float(np.sum(self.l0))
+        return float(self.l0.sum())
 
     @length.setter
     def length(self, value: float) -> None:
@@ -476,6 +476,8 @@ class Tether:
             self._insert_node(0, 1.0 - target / self.l0[0])
         while len(self.l0) > 1 and self.l0[0] < 0.3 * target:
             self._remove_node(1)
+        if len(self.l0) <= self.p.max_segments:
+            return
         hooked = [h.s_rov for h in self.snags.hooks]
         while len(self.l0) > self.p.max_segments:
             n = len(self.l0)
@@ -545,8 +547,8 @@ class Tether:
         moving_hull = fairlead_end is not None or self._on_gland or self._settling
         hull = vessel_cable_contact(self, dt, ms, ma) if moving_hull else None
         complete = False
-        if hull is None and p.accelerated and _advance_batch is not None and p.contact_cache_m > 0:
-            complete, f_rov, peaks, contacts = self._run_batch(contacts, *args)
+        if p.accelerated and _advance_batch is not None and p.contact_cache_m > 0:
+            complete, f_rov, peaks, contacts = self._run_batch(contacts, *args, hull)
         self.last_batch_complete = bool(complete)
         self._stepped = True
         if not complete:
@@ -558,7 +560,7 @@ class Tether:
         if fairlead_end is not None:
             self.spool = fairlead_end
             self.x[0] = fairlead_end
-        self._seg_tension = tension.copy()
+        self._seg_tension = tension
         self.tension_spool = float(tension[0])
         self.tension_rov = float(peaks[1])
         self.tension_max = float(peaks[0])
@@ -670,7 +672,7 @@ class Tether:
         return p.node_radius, p.mu_static, p.mu_kinetic, p.stribeck_v, p.friction_regular_v
 
     def _run_batch(self, contacts, water, water_accel, ms, ma, lw, gland, gland_vel, h, reel, pin_seg, pin_s,
-                   pin_target, pin_k, pin_c, pin_cap, pin_force, tension, moving, loads):
+                   pin_target, pin_k, pin_c, pin_cap, pin_force, tension, moving, loads, hull=None):
         p = self.p
         f_rov = np.zeros(3)
         peaks = np.zeros(3)
@@ -687,14 +689,19 @@ class Tether:
                 pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension,
                 p.substeps, c.seg, c.s, c.anchor, c.dist0, c.normal, c.hard, p.contact_cache_m,
                 radius, mu_s, mu_k, v_s, v_reg, self.chafe, f_rov, peaks, start, pin_peak, p.ei, self._on_gland,
-                self.spool_velocity, self.force_on_spool, moving, loads)
+                self.spool_velocity, self.force_on_spool, moving, loads, hull is not None)
             if pending == p.substeps:
                 break
-            self.last_batch_refreshes += 1
-            contacts = self._build_contacts()
-            c = contacts
+            # The batch yields for a moving hull as well as for stale static geometry.
+            # Only an expired set of contact planes requires a new scene query.
+            if hull is None or not _valid_compiled(self.x, c.seg, c.s, c.anchor, c.dist0, radius, p.contact_cache_m):
+                self.last_batch_refreshes += 1
+                contacts = self._build_contacts()
+                c = contacts
             _contact_compiled(self.x, self.v, ms, ma, self.broken, h, c.seg, c.s, c.anchor, c.dist0,
                               c.normal, c.hard, radius, mu_s, mu_k, v_s, v_reg, self.chafe)
+            if hull is not None:
+                hull.resolve(self, h, pending)
             _integrate_compiled(self.x, self.v, h, self.broken)
             _project_compiled(self.x, self.broken, c.seg, c.s, c.anchor, c.dist0, c.normal, radius)
             start = pending + 1
@@ -778,7 +785,6 @@ class Tether:
 
     def _update_metrics(self, contacts, pin_force, dt: float, t_now: float) -> None:
         p = self.p
-        n = len(self.x) - 1
         # settle() starts from a geometric guess; its first-step transients are not real loads
         breakable = not self._settling
         if breakable and not self.broken and self.tension_rov > p.gland_breaking_n:
@@ -788,21 +794,25 @@ class Tether:
         if breakable and not self.broken and p.chafe_failure and self.chafe_fraction >= 1.0:
             self._break(t_now, "chafe", self.tension_max)
         touch = tether_contact.touching(contacts, self.x, p.node_radius, max(p.contact_cache_m, 0.0))
-        node_touch = np.zeros(n + 1, bool)
-        node_obstacle = np.full(n + 1, -1)
+        # The first k contact points are nodes 1..k. Interior span samples follow them and
+        # contribute to snag detection, but never to the count of touching nodes.
         k = contacts.node_count
-        valid = contacts.seg[:k] + np.round(contacts.s[:k]).astype(np.int64) <= n
-        nodes = (contacts.seg[:k] + np.round(contacts.s[:k]).astype(np.int64))[valid]
-        node_touch[nodes] = touch[:k][valid]
-        node_obstacle[nodes] = contacts.obstacle[:k][valid]
-        self.contact_nodes = int(node_touch.sum())
-        names = sorted({self.world.obstacles[i].name for i in contacts.obstacle[touch] if i >= 0})
-        self.snag_names = names
+        self.contact_nodes = np.count_nonzero(touch[:k])
+        self.snag_names = sorted({self.world.obstacles[i].name for i in contacts.obstacle[touch] if i >= 0})
         if contacts is not self._wrap_contacts:
-            # winding only changes once points have moved; reused contact planes mean they have not
-            self.wraps = tether_contact.wrap_counts(self.world, self.x, self._cand, node_touch, node_obstacle)
+            # Cylinders can be wound without a touch, but empty candidate sets cannot report wraps.
+            if self._cand:
+                node_touch = np.zeros(len(self.x), bool)
+                node_obstacle = np.full(len(self.x), -1)
+                node_touch[1:k + 1] = touch[:k]
+                node_obstacle[1:k + 1] = contacts.obstacle[:k]
+                self.wraps = tether_contact.wrap_counts(self.world, self.x, self._cand, node_touch, node_obstacle)
+            else:
+                self.wraps = {}
             self._wrap_contacts = contacts
-        self.snags.update(self, contacts, touch, pin_force, dt, t_now)
+        # An existing hook still has to unwind and run its release clock after losing contact.
+        if self.snags.hooks or self.snag_names:
+            self.snags.update(self, contacts, touch, pin_force, dt, t_now)
         self.events.extend(self.reel.events)
         self.reel.events.clear()
         self.events.extend(self.snags.events)

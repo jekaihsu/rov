@@ -25,6 +25,7 @@ from .vehicles import (
 KNOT = 0.514444
 RHO = 1025.0
 G = 9.81
+_UP_NED = np.array([0., 0., -1.])
 
 
 # ── quaternion helpers (w, x, y, z), body → world ─────────────────────────
@@ -90,7 +91,11 @@ def cross3(a, b):
 
 
 def q_from_axis_angle(axis: np.ndarray, angle: float) -> np.ndarray:
-    n = np.linalg.norm(axis)
+    return _axis_angle(axis, angle, np.linalg.norm(axis))
+
+
+def _axis_angle(axis, angle, n):
+    """Use an already measured axis length when integrating angular velocity."""
     if n < 1e-12 or abs(angle) < 1e-12:
         return np.array([1.0, 0.0, 0.0, 0.0])
     s = math.sin(angle / 2) / n
@@ -178,11 +183,21 @@ def skew(vector):
 
 def momentum_coriolis(momentum):
     """Fossen C in the body frame, using linear and angular momenta at CG."""
-    matrix = np.zeros((6, 6))
-    matrix[:3, 3:] = -skew(momentum[:3])
-    matrix[3:, :3] = matrix[:3, 3:]
-    matrix[3:, 3:] = -skew(momentum[3:])
-    return matrix
+    if not _double_vector(momentum):
+        # Preserve type promotion and signed zeros for external inputs.
+        matrix = np.zeros((6, 6))
+        matrix[:3, 3:] = -skew(momentum[:3])
+        matrix[3:, :3] = matrix[:3, 3:]
+        matrix[3:, 3:] = -skew(momentum[3:])
+        return matrix
+    # Write the three -skew blocks directly, including their negative zero diagonals.
+    x, y, z, a, b, c = momentum.tolist()
+    return np.array(((0., 0., 0., -0., z, -y),
+                     (0., 0., 0., -z, -0., x),
+                     (0., 0., 0., y, -x, -0.),
+                     (-0., z, -y, -0., c, -b),
+                     (-z, -0., x, -c, -0., a),
+                     (y, -x, -0., b, -a, -0.)), dtype=float)
 
 
 @dataclass
@@ -378,7 +393,7 @@ class Vehicle:
 
         # net buoyancy acts up (world -z), righting moment from CB above CG.
         # trim_load is optional. With none set, the residual and the centreline CB are unchanged.
-        up_body = q_rot(q_inv, np.array([0.0, 0.0, -1.0]))
+        up_body = q_rot(q_inv, _UP_NED)
         load = self.trim_load
         if load is None:
             F_buoy = up_body * p.net_buoyancy
@@ -405,18 +420,22 @@ class Vehicle:
         damping = lin + np.concatenate((self.quad_drag, self.quad_rdrag)) * abs(relative)
         if self.density_ratio != 1.0:
             damping *= self.density_ratio
-        lhs = mass_matrix + dt * (rigid_c + added_c + np.diag(damping))
+        # Both Coriolis matrices are skew-symmetric with a zero diagonal.
+        implicit = rigid_c + added_c
+        implicit.flat[::7] = damping
+        lhs = mass_matrix + dt * implicit
         acceleration = np.linalg.solve(lhs, loads)
         s.accel = acceleration[:3]
         s.vel = s.vel + dt * s.accel
         s.omega = s.omega + dt * acceleration[3:]
 
         # integrate attitude and position
-        wn = np.linalg.norm(s.omega)
+        # For these real contiguous vectors norm is sqrt(dot(v, v)).
+        wn = np.sqrt(s.omega.dot(s.omega))
         if wn > 1e-9:
-            s.q = q_mul(s.q, q_from_axis_angle(s.omega, wn * dt))
-            s.q /= np.linalg.norm(s.q)
-        if not (np.all(np.isfinite(s.vel)) and np.all(np.isfinite(s.omega)) and np.all(np.isfinite(s.q))):
+            s.q = q_mul(s.q, _axis_angle(s.omega, wn * dt, wn))
+            s.q /= np.sqrt(s.q.dot(s.q))
+        if not (np.isfinite(s.vel).all() and np.isfinite(s.omega).all() and np.isfinite(s.q).all()):
             s.q = saved_q
             s.accel = np.zeros(3)
             s.vel = np.zeros(3)
@@ -504,7 +523,7 @@ class Vehicle:
         source = shaft if immersion is None else shaft * np.sqrt(immersion)
         wake = self.forward_wake @ np.maximum(source, 0.0)
         wake = wake + self.reverse_wake @ np.maximum(-source, 0.0)
-        gain = np.clip(1.0 - self.fit.kt_slope * np.maximum(advance, 0.0), 0.0, 1.0)
+        gain = (1.0 - self.fit.kt_slope * np.maximum(advance, 0.0)).clip(0.0, 1.0)
         blocked = self.fit.hull_loss + self.fit.wake_loss * wake
         return gain * np.maximum(0.0, 1.0 - blocked)
 
@@ -601,7 +620,7 @@ class Vehicle:
         entry inverts its published PWM sheet, so the demand is a force fraction
         of ``thruster_max`` and the bus voltage clips that force.
         """
-        command = np.clip(np.asarray(thrust_cmd, dtype=float), -1.0, 1.0)
+        command = np.asarray(thrust_cmd, dtype=float).clip(-1.0, 1.0)
         if self.thrust_map is None:
             target = command * self.p.thruster_max
             if self.p.thrust_asymmetry:

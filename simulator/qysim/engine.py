@@ -132,7 +132,7 @@ def vehicle_world_source(sim) -> dict:
     jets = -np.where(efflux < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
     magnitude = np.abs(efflux)
     source = {"id": sim.vehicle_id, "light": sim.rc.right_switch, "pos": s.pos, "vel": v.world_velocity(),
-              "thrust": float(np.mean(magnitude) / v.p.thruster_max),
+              "thrust": float(magnitude.mean() / v.p.thruster_max),
               "jets": list(zip(outlets, jets, magnitude.tolist()))}
     tether = getattr(sim, "tether", None)
     if tether is not None:
@@ -304,7 +304,7 @@ class Simulator:
         self.controller.q_hold = q_from_euler(
             0.0, math.radians(scenario.start_pitch_deg), math.radians(scenario.start_heading_deg))
 
-    def _freeze_spawn_pose(self, locked: bool) -> None:
+    def _freeze_spawn_pose(self, locked: bool, keep_depth: bool) -> None:
         """Hold the launch pose through the motor lock, before depth hold is armed.
 
         Thrusters stay at zero while locked. Without this, a hitch that delays the unlock lets buoyancy
@@ -530,7 +530,7 @@ class Simulator:
         self.hull_contact.resolve(self.world, v, start, q0, dt, self.t, self.vehicle_id)
         if self.vessel is not None:
             resolve_vessel_contact(self, dt)
-        self._freeze_spawn_pose(locked)
+        self._freeze_spawn_pose(locked, keep_depth)
         self.operations.sync_held()
         if update_world:
             self.world.step(dt, vehicles=[self.world_source()])
@@ -564,7 +564,8 @@ class Simulator:
         s = self.vehicle.s
         point = s.pos + q_rot(s.q, np.asarray(self.vehicle.definition.camera_body, float))
         concentration = self.world.silt_concentration_at(point)
-        visibility = self.world.visibility_at(point, self.scenario.visibility_m)
+        field = self.world.silt_field
+        visibility = 4.8 / field.attenuation_from_concentration(concentration, self.scenario.visibility_m)
         return {"mg_l": round(concentration, 3), "visibility_m": round(visibility, 3),
                 "c": round(4.8 / visibility, 4)}
 
@@ -577,8 +578,9 @@ class Simulator:
         The room samples this array once per tick together with the tether and the loose objects.
         """
         s = self.vehicle.s
-        world = s.pos + self._water_stations @ q_matrix(s.q).T
-        query = np.vstack([s.pos, world])
+        query = np.empty((1 + len(self._water_stations), 3))
+        query[0] = s.pos
+        query[1:] = s.pos + self._water_stations @ q_matrix(s.q).T
         self._hull_flow_query = query
         return query
 

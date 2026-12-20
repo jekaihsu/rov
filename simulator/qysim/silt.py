@@ -539,8 +539,12 @@ class SiltField:
 
     def attenuation(self, points, visibility_m: float | None = None) -> np.ndarray:
         """Beam attenuation c (1/m) = c_water + k * C."""
+        return self.attenuation_from_concentration(self.concentration_mg_l(points), visibility_m)
+
+    def attenuation_from_concentration(self, concentration, visibility_m=None):
+        """Reuse the camera's concentration sample when reporting both concentration and visibility."""
         k = self.params["mass_attenuation_m2_per_g"]
-        return self.water_attenuation(visibility_m) + k * self.concentration_mg_l(points)
+        return self.water_attenuation(visibility_m) + k * concentration
 
     def optical_depth(self, a, b, samples: int = 24, visibility_m: float | None = None) -> float:
         """Integrated attenuation along the segment a -> b (dimensionless, trapezoid rule)."""

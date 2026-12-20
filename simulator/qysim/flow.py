@@ -607,9 +607,10 @@ class CurrentProfile:
         self._clock += dt
         after = self.depth_average()
         advect = 0.5 * (before + after)
-        self._travel += float(np.linalg.norm(advect)) * dt
+        speed = float(np.linalg.norm(advect))
+        self._travel += speed * dt
         _, ell = self.turbulence_scales()
-        self._field().advance(dt, advect, ell, self.turbulence * float(np.linalg.norm(advect)))
+        self._field().advance(dt, advect, ell, self.turbulence * speed)
 
     def fluctuation_many(self, positions: np.ndarray, mean: np.ndarray, seabed: float) -> np.ndarray:
         """Turbulent velocity at points given their local mean flow (zero if turbulence is 0)."""

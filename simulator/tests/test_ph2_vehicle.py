@@ -1,10 +1,10 @@
-"""Free-surface regressions for tilted thrusters, pressure centres and inter-disk wakes."""
+"""Regressions for the implicit vehicle step, tilted thrusters, pressure centres and inter-disk wakes."""
 import math
 import unittest
 
 import numpy as np
 
-from qysim.physics import Vehicle, q_from_euler, q_matrix
+from qysim.physics import Vehicle, momentum_coriolis, q_from_axis_angle, q_from_euler, q_matrix, q_mul, skew
 from qysim.vehicles import VEHICLE_DEFINITIONS
 
 
@@ -13,6 +13,41 @@ def bollard(vehicle, command):
     vehicle.shaft[:] = vehicle._settled_shaft(command)
     vehicle.step(.01, command)
     return vehicle.s.thrust
+
+
+class VehicleStepTests(unittest.TestCase):
+    def test_direct_coriolis_matches_the_three_skew_blocks_including_signed_zero(self):
+        for momentum in (np.array([0., -0.] * 3), np.array([.3, -.1, 2., -3., 4., 1.]), np.arange(6)):
+            linear = -skew(momentum[:3])
+            angular = -skew(momentum[3:])
+            reference = np.block([[np.zeros((3, 3)), linear], [linear, angular]])
+            self.assertEqual(momentum_coriolis(momentum).tobytes(), reference.tobytes())
+
+    def test_unpowered_step_matches_separate_force_and_torque_damping_exactly(self):
+        vehicle = Vehicle()
+        vehicle.p.gm = vehicle.p.net_buoyancy = 0.
+        state = vehicle.s
+        state.pos[2] = 4.
+        state.q = q_from_euler(.31, -.27, .7)
+        state.vel[:] = (.51, -.32, .21)
+        state.omega[:] = (-.36, .14, .33)
+        dt = .01
+        motion = np.concatenate((state.vel, state.omega))
+        rigid = momentum_coriolis(vehicle.rigid_matrix @ motion)
+        added = momentum_coriolis(vehicle.added_matrix @ motion)
+        lin = np.asarray(vehicle.p.linear_drag)
+        force = -lin[:3] * state.vel - vehicle.quad_drag * state.vel * abs(state.vel)
+        torque = -lin[3:] * state.omega - vehicle.quad_rdrag * state.omega * abs(state.omega)
+        loads = np.concatenate((force, torque)) - (rigid @ motion + added @ motion)
+        damping = lin + np.concatenate((vehicle.quad_drag, vehicle.quad_rdrag)) * abs(motion)
+        lhs = vehicle.mass_matrix + dt * (rigid + added + np.diag(damping))
+        expected = motion + dt * np.linalg.solve(lhs, loads)
+        omega = expected[3:]
+        q = q_mul(state.q, q_from_axis_angle(omega, np.linalg.norm(omega) * dt))
+        q /= np.linalg.norm(q)
+        vehicle.step(dt, np.zeros(len(vehicle.thrusters)))
+        self.assertEqual(np.concatenate((state.vel, state.omega)).tobytes(), expected.tobytes())
+        self.assertEqual(state.q.tobytes(), q.tobytes())
 
 
 class SurfaceTests(unittest.TestCase):
