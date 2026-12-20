@@ -319,7 +319,10 @@ class VehicleOperations:
         # A lost controller freezes the requested joints; locked thrusters do not disable tools.
         previous_tip = arm_points(self.joints)[-1]
         previous_rate = self.tip_rate
-        powered = getattr(getattr(sim, "power", None), "lights_on", True)
+        # The supply calculation follows this step. Honour a trip or a broken line immediately.
+        power = getattr(sim, "power", None)
+        powered = power is None or (power.lights_on and not power.tripped
+                                    and not (power.tether and sim.tether.broken))
         if powered:
             candidate = self._advance_joints(dt)
         else:
@@ -351,7 +354,7 @@ class VehicleOperations:
             self.release()
         if self.grip > .55:
             self.release()
-        elif self.grip < .25 and self.held is None:
+        elif powered and self.grip < .25 and self.held is None:
             for ob in objects.values():
                 if ob.get("graspable") is False:
                     continue

@@ -1,14 +1,19 @@
 """Regression experiments for nonuniform currents, ballast, point loads and the manipulator."""
 import math
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
+from qysim.controller import FlightController
 from qysim.engine import Simulator, hull_flow_points
 from qysim.hull_contact import inverse_mass_matrix
 from qysim.operations import JOINT_RAMP_S, JOINT_SPEED, OBJECT_ADDED_KG, arm_points
 from qysim.physics import G, Vehicle, q_from_euler, q_matrix, skew
+from qysim.power import PowerSystem
+from qysim.rc import RCState
+from qysim.room import Room
 from qysim.trim import Part, RHO_FRESH, RHO_REF, assemble
 from tests.test_operations import item_at_tip, operator
 
@@ -92,6 +97,52 @@ class TrimAndFlowTests(unittest.TestCase):
 
 
 class ManipulatorTests(unittest.TestCase):
+    def test_unpowered_arm_cannot_move_or_capture_a_new_load(self):
+        sim = operator()
+        sim.power = PowerSystem(sim.model_id)
+        sim.tether = SimpleNamespace(broken=False, length=50.)
+        sim.battery = 100.
+        item = item_at_tip(sim)
+        op = sim.operations
+        before = op.joints.copy()
+        op.target[0] = 30.
+        # Arm integration runs before this tick's supply allocation.
+        sim.power.trip()
+        op.step(.01)
+        np.testing.assert_array_equal(op.joints, before)
+        self.assertIsNone(item["held_by"])
+        sim.power.reset()
+        sim.tether.broken = True
+        op.step(.01)
+        np.testing.assert_array_equal(op.joints, before)
+        self.assertIsNone(item["held_by"])
+        sim.power.apply(sim, np.zeros_like(sim.vehicle.s.thrust), sim.rc)
+        op.step(.01)
+        self.assertIsNone(op.held)
+        sim.tether.broken = False
+        sim.power.apply(sim, np.zeros_like(sim.vehicle.s.thrust), sim.rc)
+        op.step(.01)
+        self.assertEqual(op.held, item["id"])
+
+    def test_disconnect_freezes_a_moving_arm(self):
+        sim = operator()
+        sim.controller = FlightController(sim.vehicle)
+        sim.rc_physical = sim.rc
+        sim.rc_sdk = RCState()
+        sim.input_latched = False
+        sim.control_generation = 0
+        op = sim.operations
+        op.target[0] = 60.
+        for _ in range(50):
+            op.step(.01)
+        self.assertGreater(op.joint_rate[0], 0.)
+        before = op.joints.copy()
+        Room.lock(sim)
+        np.testing.assert_array_equal(op.tip_rate, 0.)
+        for _ in range(25):
+            op.step(.01)
+            np.testing.assert_array_equal(op.joints, before)
+
     def test_inelastic_capture_conserves_momentum_and_release_restores_matrix(self):
         sim = operator()
         item = item_at_tip(sim)
