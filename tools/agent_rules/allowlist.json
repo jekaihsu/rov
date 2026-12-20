@@ -4,7 +4,18 @@
   {"path": "simulator/tools/browser_expedition_perf.py",
    "reason": "Starts its own deterministic photo fixture host on fixed ports (see check_matrix.DEFAULT_CHECKS note); not a standard smoke."}
  ],
- "large-asset": [],
+ "large-asset": [
+  {"path": "docs/design/theme-film/preview/theme-preview-zh-Hant.mp4",
+   "reason": "Owner explicitly requested the completed animation in a PR. Frozen 108 s review export (10,891,189 bytes); provenance and SHA-256 in preview/videos.json. No source recordings or frame sequences."},
+  {"path": "docs/design/theme-film/preview/theme-social-preview-zh-Hant.mp4",
+   "reason": "Owner explicitly requested the completed animation in a PR. Frozen 30 s portrait review export (3,234,776 bytes); provenance and SHA-256 in preview/videos.json. No source recordings or frame sequences."}
+ ],
+ "generated-files": [
+  {"path": "docs/design/theme-film/preview/theme-preview-zh-Hant.mp4",
+   "reason": "Owner-requested review attachment after production kit PR #174; only this named low-resolution MP4 is retained. See docs/tasks/theme-film-preview.md."},
+  {"path": "docs/design/theme-film/preview/theme-social-preview-zh-Hant.mp4",
+   "reason": "Owner-requested portrait review attachment after production kit PR #174; only this named low-resolution MP4 is retained. See docs/tasks/theme-film-preview.md."}
+ ],
  "npm-licence": [],
  "brand-strings": [],
  "tests-kept": []

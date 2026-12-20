@@ -1,7 +1,10 @@
 # ROV Solution｜108 秒主題動畫製作
 
 這是以遊戲引擎畫面、旁白和字卡講述 K1 海纜危機的宣傳片，並非 Steam 實機預告。
-本目錄提交可重現腳本及審核 JPEG；正式錄影、配音和成片由擁有者在有顯卡的電腦執行。
+本目錄提供可重現腳本、審核 JPEG，以及擁有者追加要求保存的兩支低解析試算 MP4。
+直接下載：[108 秒橫版](preview/theme-preview-zh-Hant.mp4)、[30 秒直式版](preview/theme-social-preview-zh-Hant.mp4)。
+影片含管弦配樂與代替旁白的合成提示音，沒有實際朗讀；詳見[交付清冊與討論決策](preview/README.md)。
+正式錄影、配音和成片由擁有者在有顯卡的電腦執行。
 閱讀 [分鏡與畫面限制](storyboard.md)、[四語旁白](narration.md)、[錄音授權](music.md)。
 剪輯時間的唯一來源為 `simulator/tools/trailer/theme_timeline.json`，共 108 秒。
 
@@ -138,4 +141,6 @@ cd ..
 node --test simulator/tests/*.mjs
 ```
 
-實際執行結果見 [verification.md](verification.md)。不要提交影片、音檔、PNG 序列、字型或 API 金鑰。
+原製作管線的實際執行結果見 [verification.md](verification.md)。
+依擁有者後續要求，僅將上述兩支試算 MP4 作為審閱附件納入版本控制；
+其餘錄影、獨立音檔、PNG 序列、字型及 API 金鑰仍不提交。

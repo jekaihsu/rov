@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "source_commit": "28141792fc01c8d467e6f107d9901880856bc746",
+  "production_kit_pr": "https://github.com/jekaihsu/rov/pull/174",
+  "capture_mode": "software GL; capture_theme.py --draft",
+  "narration_status": "synthetic test tones only; no spoken narration",
+  "card_language": "zh-Hant",
+  "music_sources": "../../../../simulator/tools/trailer/theme_music.json",
+  "videos": [
+    {
+      "file": "theme-preview-zh-Hant.mp4",
+      "bytes": 10891189,
+      "sha256": "9349116e82395184d2c99a77c4e08618bc5fe3036e5c95d6f5e50f986690559d",
+      "duration_seconds": 108,
+      "width": 640,
+      "height": 360,
+      "fps": 10,
+      "video_codec": "h264",
+      "audio_codec": "aac",
+      "video_frames": 1080
+    },
+    {
+      "file": "theme-social-preview-zh-Hant.mp4",
+      "bytes": 3234776,
+      "sha256": "aa2e8f404732edd779ec25b8b6cb68f940337abe7721a393979ac5b9a6f825fe",
+      "duration_seconds": 30,
+      "width": 360,
+      "height": 640,
+      "fps": 10,
+      "video_codec": "h264",
+      "audio_codec": "aac",
+      "video_frames": 300
+    }
+  ]
+}

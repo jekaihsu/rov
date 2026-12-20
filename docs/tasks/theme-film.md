@@ -1,5 +1,8 @@
 # Theme film｜K1 海纜危機宣傳片素材管線
 
+原任務已由 [PR #174](https://github.com/jekaihsu/rov/pull/174) 合併。
+以下保留原交付範圍；擁有者追加的影片保存要求見[補充任務](theme-film-preview.md)。
+
 本任務依擁有者要求，從 `main` 的 `5ae32c5b0f054aa85a1e5b6e6809de962e1369d3`
 建立 `task/theme-film`，以 `Theme film:` 為 draft PR 標題前綴。
 
