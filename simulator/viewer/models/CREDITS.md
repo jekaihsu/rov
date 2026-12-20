@@ -208,13 +208,20 @@ Source: [versioned font](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sa
 [Licence source](https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/LICENSE), checked 2026-12-06:
 “This Font Software is licensed under the SIL Open Font License, Version 1.1.”
 SHA-256: `dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4`.
-Used unchanged by ffmpeg to rasterise multilingual cards; neither font nor rendered video is committed.
+Used unchanged by ffmpeg to rasterise multilingual cards; the font file is not committed.
+The owner's follow-up delivery request adds two review MP4s with these rasterised cards under
+`docs/design/theme-film/preview/`; no font software is embedded in either MP4.
 The task explicitly requests an OFL font: this limited production-font exception does not change
 the AGENTS.md licence whitelist for game assets. Download instructions: `docs/design/theme-film/README.md`.
 
-## Theme film — orchestral recordings (downloaded at build time only)
+## Theme film — orchestral recordings (sources downloaded at build time)
 
-No music binaries are added by this task. The three recordings below are the 2012 Musopen Kickstarter
+No standalone source recordings or intermediate audio files are committed. The owner's follow-up delivery
+request includes the edited music inside `theme-preview-zh-Hant.mp4` and `theme-social-preview-zh-Hant.mp4`
+in `docs/design/theme-film/preview/`. Their narration slots contain synthetic test tones, not speech.
+The footage uses the game's existing credited environments with the generic original ROV; no new model,
+texture or recording source is introduced. The review manifest records each MP4's hash and source revision.
+The three recordings below are the 2012 Musopen Kickstarter
 Project performances by Czech National Symphony Orchestra (also credited as Musopen Symphony).
 The [official Musopen project announcement](https://musopen.org/nl/blog/musopen-kickstarter-project-1-complete/)
 links to [The Musopen DVD](https://archive.org/details/musopen-dvd), whose **Usage** field says

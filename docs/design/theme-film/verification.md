@@ -1,5 +1,9 @@
 # Theme film｜本機驗證紀錄
 
+本頁保留 [PR #174](https://github.com/jekaihsu/rov/pull/174) 製作時的驗證紀錄；該 PR 已合併。
+它不是最新 main 的重測報告。後續依擁有者要求提交兩支混剪試算影片，
+交付狀態及新增驗證見 [preview/README.md](preview/README.md)。
+
 日期：2026-12-06。基底 `main`：`5ae32c5b0f054aa85a1e5b6e6809de962e1369d3`。
 環境：Linux、Python 3.12.14、Node v24.22.3、ffmpeg 7.1.5、numba 0.68.1、Chromium software GL。
 正式 1080p／60 fps、真人或合成旁白與發布成片仍由擁有者在有顯卡的電腦完成；本次未呼叫配音 API。
@@ -41,7 +45,8 @@ python simulator/tools/trailer/capture_theme.py --draft --out output/theme-draft
 | [11-call](preview/11-call.jpg) | 80 | 8 | 36,866 |
 | [12-title](preview/12-title.jpg) | 60 | 6 | 36,540 |
 
-主片和補錄 MP4／PNG／回放均在忽略的 `output/`，不提交。資料表是實際影片探測結果，
+原始逐鏡與補錄 MP4／PNG／回放均在忽略的 `output/`，不提交；後續保存的兩支混剪影片另列於交付清冊。
+資料表是實際影片探測結果，
 不代表正式顯卡畫質／效能驗收。08 是敘事字卡的濁水底片，不宣稱其中存在電信斷端或錨拖痕。
 
 09 的實際回放：8.4 s 首次 `tether.snags`，`tension_rov` 峰值 323.3 N，
@@ -71,7 +76,8 @@ python simulator/tools/trailer/synthesize_theme.py --dry-run
 
 均 exit 0。配樂實際下載 3 首、SHA-256 全符合；裁切、淡化、兩 pass EBU R128 成功，
 108.000 s、−22.88 LUFS、−7.27 dBTP；詳見 [music.md](music.md)。TTS dry-run 列出 14 段繁中請求，不呼叫服務。
-生成物皆在 `/tmp` 或 `output/`，沒有影片、音檔、字型或 PNG 序列加入提交。
+原 PR #174 的生成物皆在 `/tmp` 或 `output/`，當時沒有影片、音檔、字型或 PNG 序列加入提交。
+後續另存兩支混剪 MP4，沒有將獨立音檔、字型或 PNG 序列加入版本控制。
 
 ## 工具與 Node 測試
 
@@ -126,4 +132,5 @@ python -m unittest -v tests.test_sdk_sandbox_examples.ExampleServerStopTest.test
 main 的 `ExampleServerStopTest` 四項全部通過（0.789 s），證實第三項的容器回收問題。
 一般製作容器應以正常 init／`--init` 執行；這也不會修正前兩項既有測試落差。
 
-PR 保留 draft；上述既有問題留後續獨立處理，不能將本次結果寫成全套全過。
+提交當時 PR 保留 draft；上述結果不能寫成全套全過。PR #174 後來已由維護者合併，
+此處不對後續 main 的測試狀態作推斷。

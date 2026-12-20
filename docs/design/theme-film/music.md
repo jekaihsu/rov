@@ -73,7 +73,9 @@ python simulator/tools/trailer/fetch_theme_music.py \
 ffmpeg 若因輸入峰值／動態條件改用 dynamic 模式，會如實記在 `loudness.json`。
 不以 `volume` 或單階段猜測替代正規化。最終有旁白的混音由剪輯腳本再處理。
 
-產物皆不提交：`sources/*.mp3`、`cuts/*.wav`、`music-before-r128.wav`、`music.wav`、`loudness.json`。
+獨立來源與中間產物皆不提交：`sources/*.mp3`、`cuts/*.wav`、`music-before-r128.wav`、`music.wav`、`loudness.json`。
+擁有者後續要求保存的[兩支試算 MP4](preview/README.md) 內嵌上述錄音的剪輯配樂；
+其錄音授權、來源及裁段沿用本頁記錄，沒有新增第三方錄音。
 成片使用 `music.wav`：108 秒、48 kHz、立體聲、24-bit PCM。SHA 不符就停止，
 不可為了跑通而自行更新清單；先重新核對錄音版本與授權。
 
@@ -91,7 +93,7 @@ python simulator/tools/trailer/fetch_theme_music.py --output-dir /tmp/theme-musi
 ffmpeg 7.1.5 第二階段：`normalization_type=linear`、`output_i=-22.88 LUFS`、
 `output_tp=-7.27 dBTP`、`output_lra=17.70 LU`；ffprobe 長度 **108.0 s**。
 LUFS 與 −23 目標差 0.12 LU，保留量測回報，不把目標值冒充結果。
-音檔不進 git。單元測試檢查授權白名單、來源查核欄、快取污染、裁段／淡化越界及第二階段量測參數：
+獨立音檔不進 git。單元測試檢查授權白名單、來源查核欄、快取污染、裁段／淡化越界及第二階段量測參數：
 
 ```bash
 cd simulator
