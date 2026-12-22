@@ -514,6 +514,8 @@ export function createStage(host, { quality = 'auto' } = {}) {
       const portrait = pose === JOURNAL_MAIN || pose === SHOWCASE.poses.title;
       const facing = portrait ? foreground.yaw : pose === POSES.fitting ? .25 : showcase ? Math.PI * -0.1 : spin;
       model.root.rotation.z = portrait ? -.045 : 0;
+      // The training grid covers the middle of the frame. A vehicle cut in half by a card is worse than none.
+      model.root.visible = pose !== POSES.training;
       foreground.update(portrait, anchor, elapsed);
       model.root.rotation.y = facing + (pose === POSES.hangar ? 0 : Math.sin(elapsed * 0.18) * (portrait ? .085 : .18));
     }

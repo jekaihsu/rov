@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { careerDataFrom } from '../viewer/career/data.js';
 import { createPilotClock } from '../viewer/career/pilot_clock.js';
-import { contractById, contractStatus } from '../viewer/career/rules.js';
+import { contractById, contractStatus, examReasons } from '../viewer/career/rules.js';
 import { defaultSave, logDive, normalizeSave } from '../viewer/career/save.js';
 import { settleDive } from '../viewer/career/settle.js';
 
@@ -60,7 +60,9 @@ test('the board and direct launch agree on grade, prior jobs, real hours and cer
     if (rule === 'contract') delete save.contracts.c3_window;
     if (rule === 'hours') save.hours.real_s--;
     save.hours.assisted_s = 100000;
-    const expected = contractStatus(job, save, data).reasons;
+    const status = contractStatus(job, save, data);
+    assert.equal(status.available, rule !== 'contract', 'only prior jobs close a main work order');
+    const expected = [...status.reasons, ...examReasons(job, save, data)];
     assert.equal(expected.length, 1);
     assert.equal(expected[0].kind, rule);
     const result = complete(id, save);
@@ -113,7 +115,7 @@ test('legitimate stationary observations keep counting after a command, without 
   clock.advance({ ...hold, t: 0 });
   clock.advance({ ...hold, t: 1, rc: { left_wave: 1510 } });
   for (let t = 2; t < 602; t++) {
-    assert.equal(clock.advance({ ...hold, t }).pilot, 1);
+    assert.equal(clock.advance({ ...hold, t }, true).pilot, 1);
   }
   assert.deepEqual(clock.advance({ ...hold, t: 602, paused: true }), { dt: 0, pilot: 0 });
   assert.equal(clock.advance({ ...hold, t: 603 }).pilot, 1);
@@ -122,6 +124,34 @@ test('legitimate stationary observations keep counting after a command, without 
   assert.equal(clock.advance({ ...hold, t: 1 }).pilot, 1);
   const previous = normalizeSave({ ...defaultSave(), hours: { real_s: 101, assisted_s: 19 } });
   assert.deepEqual(previous.hours, { real_s: 101, assisted_s: 19 });
+});
+
+test('one nudge does not buy hours of neutral sticks, and any command resumes the clock', () => {
+  const clock = createPilotClock();
+  clock.advance({ ...hold, t: 0 });
+  let real = 0;
+  for (let t = 1; t <= 36000; t++) {
+    real += clock.advance({ ...hold, t, rc: { left_wave: t === 1 ? 1600 : 1500 } }).pilot;
+  }
+  assert.ok(real <= 200, `credited ${real} s`);
+  assert.equal(clock.advance({ ...hold, t: 36001, rc: { left_wave: 1600 } }).pilot, 1);
+});
+
+test('the main story never waits for hours: assisted play can reach the last chapter', () => {
+  const save = { ...defaultSave(), licence: 'trainee' };
+  save.hours.assisted_s = 5000;
+  const main = data.contracts.filter(job => /^ch[2-5]$/.test(job.chapter));
+  save.contracts.c1_signoff_exam = { completed: 1 };
+  save.owned.push('gripper');
+  for (const job of main) {
+    const { reasons } = contractStatus(job, save, data);
+    assert.deepEqual(reasons, [], job.id);
+    save.contracts[job.id] = { completed: 1 };
+  }
+  assert.equal(save.licence, 'trainee');
+  const pay = data.contracts.filter(job => /^ch[3-5]$/.test(job.chapter)).map(job => job.pay);
+  assert.deepEqual(pay, [...pay].sort((a, b) => a - b));
+  assert.ok(pay[0] > 22000, 'later chapters pay more than replaying chapter two');
 });
 
 test('deck checks, interlocks, lost control, remote control and a broken tether stop pilot credit', () => {

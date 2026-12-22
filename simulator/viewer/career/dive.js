@@ -27,7 +27,7 @@ import { checkpoint } from './incidents.js';
 import { createPilotClock } from './pilot_clock.js';
 import { createCareerRadio } from './radio.js';
 import { CHAPTER1_MISSIONS } from '../story/chapter1_model.js';
-import { chapterView, contractById, contractStatus, contractView, itemLabel } from './rules.js';
+import { chapterView, contractById, contractStatus, contractView, examReasons, itemLabel } from './rules.js';
 import { loadDiveSave } from './dive_save.js';
 import { storeCareer } from './save.js';
 import { partialAccepted, payout, DELIVERABLE_KIND_LABELS } from './scoring.js';
@@ -56,6 +56,7 @@ const STRINGS = localize('career.dive', {
   rows: { deliverables: '交付項目', time: '作業時間' },
 });
 const PERSIST_MS = 5000;
+const TIMED_KINDS = new Set(['station_keep', 'inspect', 'measure', 'probe']);
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -229,7 +230,8 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     compareOverlay = installPhotoCompareOverlay();
     settled = false;
     clock = createPilotClock();
-    practiceReason = contractStatus(contract, save, data).reasons[0]?.text || '';
+    const missing = [...contractStatus(contract, save, data).reasons, ...examReasons(contract, save, data)];
+    practiceReason = missing[0]?.text || '';
     examVoid = false;
     confirmSubmit = false;
     feedback = '';
@@ -274,8 +276,8 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
     return state.campaign?.chapter === contract.campaignChapter &&
       (state.campaign?.status === 'active' || (dive && state.tether?.broken));
   }
-  function countTime(state) {
-    const { dt, pilot } = clock.advance(state);
+  function countTime(state, observing) {
+    const { dt, pilot } = clock.advance(state, observing);
     if (!dt) return 0;
     dive.duration_s += dt;
     if (realNow(fidelity, state)) dive.real_s += pilot;
@@ -328,8 +330,11 @@ export function installCareerDive({ send, getWorld, getCamMode, getVehicle, show
       applyVehicleTools(vehicle, mounted);
       fittedVehicle = vehicle;
     }
-    const dt = countTime(state);
     const before = tracker.snapshot();
+    const observing = (before.items || []).some(function running(item) {
+      return TIMED_KINDS.has(item.kind) && !item.done && item.progress > 0;
+    });
+    const dt = countTime(state, observing);
     syncTools(state, before);
     tracker.observe(state, dt);
     const snapshot = tracker.snapshot();

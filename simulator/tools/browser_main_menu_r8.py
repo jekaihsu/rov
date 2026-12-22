@@ -104,7 +104,7 @@ def walk(browser, edition):
           save.licence = 'grade2';
           save.owned = Array.from(new Set([...(save.owned || []), 'gripper', 'imaging_sonar', 'laser_scaler']));
           for (const id of ['p0_induction', 'p1_pool_checkout', 'p2_open_water',
-                            'c1_pier_level1', 'c1_pier_level2', 'c1_hull_fouling', 'c1_dropped_object',
+                            'c1_pier_level1', 'c1_pier_level2', 'c1_hull_fouling', 'c1_dropped_object', 'c1_signoff_exam',
                             'c2_net_inspection']) {
             save.contracts[id] = {completed: 1, medal: id === 'c2_net_inspection' ? 'gold' : 'silver', best: 90};
           }

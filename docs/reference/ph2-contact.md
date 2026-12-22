@@ -61,6 +61,10 @@ CAD 的縱向位置從船尾往前量，橫向朝左，高度向上，換算後�
 `monopile_current` 與 `wreck_survey` 持續擦船時，十個子步逐一解算，每步纜線時間約
 2.7 至 3.7 ms，停用船體接觸時約 0.64 至 0.85 ms。這些數字只計纜線，不含其他模擬或顯示成本。
 
+2026-12-22 更正：上述逐點解算是純 Python 迴圈，成本隨接觸點數增加。纜線貼著船舷鋪開時約有數百個取樣點，
+整步可達 29 至 45 ms，超過 10 ms 的即時預算。迴圈已改由 Numba 編譯，算式不變，同一份原始碼也是參考路徑。
+`jacket_inspection` 載具定在船舷旁的整步中位數由 29.1 ms 降為 2.5 ms，兩路徑差異小於 1e-14。
+
 ## 驗證
 
 在 `simulator/` 執行 `python -m unittest tests.test_ph2_vessel_contact tests.test_ph2_cable_contact tests.test_ph2_vessel tests.test_ph2_tether`。

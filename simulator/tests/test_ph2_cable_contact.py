@@ -3,6 +3,7 @@ import unittest
 
 import numpy as np
 
+from qysim import vessel_contact
 from qysim.engine import Simulator
 from qysim.physics import q_matrix
 from qysim.tether import Tether, TetherParams
@@ -130,6 +131,30 @@ class VesselCableTests(unittest.TestCase):
             before = kinetic_energy(line)
             planes(line).resolve(line, .001, 0)
             self.assertLessEqual(kinetic_energy(line), before + 1e-13)
+
+    def test_draped_line_is_compiled_and_matches_the_reference_loop(self):
+        # A line along the hull keeps dozens of planes active in every substep. Interpreting that loop
+        # used the whole real-time budget, so the compiled path must stay in use and agree.
+        points = [(-5.95, 0., 0.)] + [(-5.5 + .55 * i, .1 * np.sin(i), .64) for i in range(14)]
+        rng = np.random.default_rng(5)
+        kick = .6 * rng.normal(size=(15, 3))
+        kick[[0, -1]] = 0.
+        for broken in (False, True):
+            lines = []
+            for accelerated in (False, True):
+                line = rig(points, accelerated)
+                line.v[:] = kick
+                line.broken = broken
+                contact = planes(line)
+                self.assertGreater(len(contact.seg), 40)
+                for step in range(10):
+                    contact.resolve(line, .001, step)
+                lines.append(line)
+            self.assertGreater(lines[0].chafe.sum(), 0.)
+            np.testing.assert_allclose(lines[1].v, lines[0].v, atol=1e-10)
+            np.testing.assert_allclose(lines[1].chafe, lines[0].chafe, atol=1e-10)
+        if vessel_contact.njit is not None:
+            self.assertIsNotNone(vessel_contact._solve_compiled)
 
     def test_both_offcuts_have_a_free_tip_and_a_prescribed_root(self):
         results = []

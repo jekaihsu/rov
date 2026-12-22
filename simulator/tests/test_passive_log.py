@@ -46,6 +46,26 @@ class PassiveLogTests(unittest.TestCase):
                    clock=self.clock, wait=self.wait)
         return [json.loads(line) for line in self.path.read_text().splitlines()]
 
+    def test_bad_reading_does_not_end_the_capture(self):
+        replies = iter([self.nav, {'status': 'ok', 'data': {'rov': {'depth': float('nan'), 'yaw': 1}}},
+                        ValueError('truncated reply')])
+
+        def read_data():
+            self.wait(.02)
+            reply = next(replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        self.read_data = read_data
+        rows = self.capture()
+        self.assertEqual(len(rows), 3)
+        self.assertNotIn('nonfinite', rows[0]['timing']['get_rov_data'])
+        self.assertIsNone(rows[1]['get_rov_data']['data']['rov']['depth'])
+        self.assertTrue(rows[1]['timing']['get_rov_data']['nonfinite'])
+        self.assertIsNone(rows[2]['get_rov_data'])
+        self.assertEqual(rows[2]['timing']['get_rov_data']['error'], 'ValueError')
+
     def test_independent_targets_and_raw_replies(self):
         rows = self.capture()
         self.assertEqual(len(rows), 3)

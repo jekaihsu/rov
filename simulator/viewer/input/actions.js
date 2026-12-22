@@ -49,15 +49,22 @@ export function shapeStick(x, y, {inner, outer, expo, invert}) {
   return [curve(horizontal, {expo}), curve(vertical, {expo, invert})];
 }
 
+// Resting sensor noise, below any deliberate travel. Without it a zero dead zone or a trigger
+// resting at 1/255 would keep a reconnected pad locked out of the pause menu.
+const REST_NOISE = 0.03;
+
 // Auto-resume must not release a flight command. Check unmasked stick travel on unknown
 // devices, then include analogue triggers and any additional axes rebound to flight.
 export function centeredForResume(snapshot, rows, leftInner, rightInner) {
   if (!snapshot || !snapshot.buttons.every(value => value < 0.1)) return false;
   const axes = snapshot.rawAxes || snapshot.axes;
   const [lx = 0, ly = 0, rx = 0, ry = 0] = axes;
-  if (!(Math.hypot(lx, ly) <= leftInner && Math.hypot(rx, ry) <= rightInner)) return false;
+  const leftRest = Math.max(leftInner, REST_NOISE);
+  const rightRest = Math.max(rightInner, REST_NOISE);
+  if (!(Math.hypot(lx, ly) <= leftRest && Math.hypot(rx, ry) <= rightRest)) return false;
   const centered = {axes: axes.map((value, index) => index < 4 ? 0 : value), buttons: snapshot.buttons};
-  return rows.every(row => !row.axis || [row.pad].flat().every(part => bindingValue(part, centered) === 0));
+  return rows.every(row => !row.axis || [row.pad].flat().every(part =>
+    Math.abs(bindingValue(part, centered)) <= REST_NOISE));
 }
 
 // Capability is advertised by telemetry, never inferred from the client defaults.

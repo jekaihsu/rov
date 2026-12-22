@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 
+from ._cable_accel import njit
 from .hull_contact import OVERLAP_TOLERANCE, SKIN, TOUCH_DEBOUNCE_S, separation
 from .physics import cross3, q_matrix
 from .world import Box, ContactEvent, Cylinder
@@ -238,56 +239,99 @@ class _CablePlanes:
         radial = 1. / (ms + ma)
         axial = 1. / ms - radial
         self.inverse = radial[:, None, None] * np.eye(3) + axial[:, None, None] * t[:, :, None] * t[:, None, :]
-        self.fixed = [0] if line.broken else [0, len(line.x) - 1]
-        self.inverse[self.fixed] = 0.
+        self.inverse[0] = 0.
+        if not line.broken:
+            self.inverse[-1] = 0.
 
     def resolve(self, line, h, step):
         """Apply after the axial solve and before integration, like tether_solver.contact_velocity."""
-        dx = line.x - self.x0 - step * h * self.velocity
-        relative = line.v - self.velocity
-        # Prescribed ends are already at the *end* of this substep. Their motion
-        # enters the gap once and cannot drive a large impulse through a short lever.
-        dx[self.fixed] -= h * self.velocity[self.fixed]
-        relative[self.fixed] = 0.
-        i, s = self.seg, self.s
-        motion = dx[i] + s[:, None] * (dx[i + 1] - dx[i])
-        gap = self.gap + np.einsum("ij,ij->i", motion, self.normal)
-        limit = -np.maximum(0., gap) / h
-        speed = relative[i] + s[:, None] * (relative[i + 1] - relative[i])
-        active = np.flatnonzero(np.einsum("ij,ij->i", speed, self.normal) < limit - 1e-12)
-        for k in active:
-            j = i[k]
-            a, b = 1. - s[k], s[k]
-            n = self.normal[k]
-            v = a * relative[j] + b * relative[j + 1]
-            push = limit[k] - v @ n
-            if push <= 1e-12:
-                continue
-            ma, mb = self.inverse[j], self.inverse[j + 1]
-            compliance = a * a * ma + b * b * mb
-            kn = compliance @ n
-            if kn @ n < 1e-12:
-                continue
-            pulse = push / (kn @ n)
-            impulse = pulse * n
-            # Project sliding friction so it cannot undo the normal correction.
-            tangent = v + pulse * kn - limit[k] * n
-            slip = np.linalg.norm(tangent)
-            if slip > 1e-12:
-                p = line.p
-                mu = p.mu_kinetic + (p.mu_static - p.mu_kinetic) * math.exp(-slip / p.stribeck_v)
-                mu *= math.tanh(math.pi * slip / p.friction_regular_v)
-                direction = tangent / slip
-                coupling = (direction @ kn) / (kn @ n)
-                drag = direction - coupling * n
-                kt = max(1e-12, drag @ compliance @ drag)
-                # An oblique correction can return some energy while closing a positive gap.
-                work_speed = max(0., slip - coupling * limit[k])
-                friction = min(slip / kt, work_speed / kt, mu * pulse / max(1e-12, 1. - mu * coupling))
-                impulse -= friction * drag
-                if not line._settling:
-                    line.chafe[j] += friction * (work_speed - .5 * friction * kt)
-            for node, weight, inverse in ((j, a, ma), (j + 1, b, mb)):
-                dv = weight * (inverse @ impulse)
-                relative[node] += dv
-                line.v[node] += dv
+        p = line.p
+        solve = _solve_compiled if p.accelerated and _solve_compiled is not None else _solve_planes
+        solve(line.x, line.v, self.x0, self.velocity, self.inverse, line.broken, self.seg, self.s, self.gap,
+              self.normal, h, step, p.mu_static, p.mu_kinetic, p.stribeck_v, p.friction_regular_v,
+              line._settling, line.chafe)
+
+
+def _solve_planes(x, v, x0, velocity, inverse, broken, seg, s, gap, normal, h, step,
+                  mu_static, mu_kinetic, stribeck_v, regular_v, settling, chafe):
+    """Sequential unilateral impulses in the hull frame. Scalar loops: Numba compiles this same source."""
+    relative = v - velocity
+    dx = x - x0 - step * h * velocity
+    # Prescribed ends are already at the *end* of this substep. Their motion
+    # enters the gap once and cannot drive a large impulse through a short lever.
+    dx[0] -= h * velocity[0]
+    relative[0] = 0.
+    if not broken:
+        dx[-1] -= h * velocity[-1]
+        relative[-1] = 0.
+    # Choose the approaching planes from the state before any impulse, as one Jacobi screen.
+    limit = np.empty(len(seg))
+    active = np.empty(len(seg), dtype=np.bool_)
+    for k in range(len(seg)):
+        j, b = seg[k], s[k]
+        room, speed = gap[k], 0.
+        for c in range(3):
+            room += (dx[j, c] + b * (dx[j + 1, c] - dx[j, c])) * normal[k, c]
+            speed += (relative[j, c] + b * (relative[j + 1, c] - relative[j, c])) * normal[k, c]
+        limit[k] = -max(0., room) / h
+        active[k] = speed < limit[k] - 1e-12
+    vel, kn, tangent, drag, impulse = np.zeros(3), np.zeros(3), np.zeros(3), np.zeros(3), np.zeros(3)
+    compliance = np.zeros((3, 3))
+    for k in range(len(seg)):
+        if not active[k]:
+            continue
+        j, b = seg[k], s[k]
+        a = 1. - b
+        push = limit[k]
+        for c in range(3):
+            vel[c] = a * relative[j, c] + b * relative[j + 1, c]
+            push -= vel[c] * normal[k, c]
+        if push <= 1e-12:
+            continue
+        knn = 0.
+        for c in range(3):
+            kn[c] = 0.
+            for d in range(3):
+                compliance[c, d] = a * a * inverse[j, c, d] + b * b * inverse[j + 1, c, d]
+                kn[c] += compliance[c, d] * normal[k, d]
+            knn += kn[c] * normal[k, c]
+        if knn < 1e-12:
+            continue
+        pulse = push / knn
+        # Project sliding friction so it cannot undo the normal correction.
+        slip = 0.
+        for c in range(3):
+            impulse[c] = pulse * normal[k, c]
+            tangent[c] = vel[c] + pulse * kn[c] - limit[k] * normal[k, c]
+            slip += tangent[c] * tangent[c]
+        slip = math.sqrt(slip)
+        if slip > 1e-12:
+            mu = mu_kinetic + (mu_static - mu_kinetic) * math.exp(-slip / stribeck_v)
+            mu *= math.tanh(math.pi * slip / regular_v)
+            coupling = (tangent[0] * kn[0] + tangent[1] * kn[1] + tangent[2] * kn[2]) / (slip * knn)
+            for c in range(3):
+                drag[c] = tangent[c] / slip - coupling * normal[k, c]
+            kt = 0.
+            for c in range(3):
+                for d in range(3):
+                    kt += drag[c] * compliance[c, d] * drag[d]
+            kt = max(1e-12, kt)
+            # An oblique correction can return some energy while closing a positive gap.
+            work_speed = max(0., slip - coupling * limit[k])
+            friction = min(slip / kt, work_speed / kt, mu * pulse / max(1e-12, 1. - mu * coupling))
+            for c in range(3):
+                impulse[c] -= friction * drag[c]
+            if not settling:
+                chafe[j] += friction * (work_speed - .5 * friction * kt)
+        for end in range(2):
+            node = j + end
+            weight = b if end else a
+            for c in range(3):
+                dv = 0.
+                for d in range(3):
+                    dv += inverse[node, c, d] * impulse[d]
+                relative[node, c] += weight * dv
+                v[node, c] += weight * dv
+
+
+_solve_compiled = njit(cache=True)(_solve_planes) if njit is not None else None

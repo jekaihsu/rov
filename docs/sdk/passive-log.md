@@ -26,7 +26,8 @@ def observe(status_api, navigation, run_id, output):
 ```
 
 - `status` 和 `get_rov_data` 保留原始 JSON 回覆。`state` 只解析鎖定、定深和操作模式。未辨識的狀態保留 null。
-  發生連線或逾時等 OSError 時，回覆留 null，`timing` 內記錄錯誤類型。前後資料另分段，勿跨缺口插值。
+  發生連線、逾時或回覆格式錯誤時，回覆留 null，`timing` 內記錄錯誤類型。
+  數值為 NaN 或無限大時存成 null，並在該次 `timing` 標示 `nonfinite: true`。前後資料另分段，勿跨缺口插值。
 - `timing.origin_s`、兩次讀取各自的 `request_s` 與 `response_s` 同用本機單調時鐘。
   `time_s` 是導航回覆距起始點的秒數。它不代表感測器取樣時間，輪詢週期也不保證感測器更新率。
 - DVL 失鎖時的零速不能證明載具靜止。保留原始有效旗標。實體搖桿軸值、控制器參考目標和影片時間需另行同步。

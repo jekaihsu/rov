@@ -230,12 +230,16 @@ export function buildBoard(ctx) {
         const strip = createTileStrip(showTile);
         strips.set(entry.chapter.id, strip);
         container.append(strip.element);
+        let offered = null;
         function render() {
           const current = boardChapters(career.data, career.save, career.sceneKeys).find(function byId(item) {
             return item.chapter.id === entry.chapter.id;
           });
           const suggested = entry.chapter.id === 'shifts' ? nextShift(current?.contracts || [], career.save) : null;
-          const keep = suggested?.contract.id || strip.current?.dataset.contract;
+          const next = suggested?.contract.id || null;
+          // Move to a new suggestion once. Coming back from a work order keeps the player's own tile.
+          const keep = next && next !== offered ? next : strip.current?.dataset.contract;
+          offered = next;
           const cards = (current?.contracts || []).map(function card(item) {
             return contractTile(item.contract, item.status, { career, onChoose: ctx.openContract });
           });

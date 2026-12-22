@@ -11,6 +11,10 @@
       rgba(var(--bp-main-rgb), .1) 72%),
     linear-gradient(0deg, rgba(var(--bp-main-rgb), .9), rgba(var(--bp-main-rgb), 0) 34%); }
 .results-screen[hidden] { display: none; }
+.results-site { position: absolute; top: 9vmin; right: 6vmin; width: min(34vw, 720px); aspect-ratio: 16 / 9;
+  object-fit: cover; border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .16), 0 18px 48px rgba(0, 0, 0, .4); }
+.results-site[hidden] { display: none; }
+@media (max-width: 850px), (max-height: 520px) { .results-site { display: none; } }
 .results-card { position: absolute; left: 6vmin; bottom: calc(6vmin + 44px);
   width: min(62%, calc(var(--bp-u) * 112)); display: flex; flex-direction: column; align-items: flex-start;
   gap: calc(var(--bp-u) * 1.7); text-shadow: 0 2px 22px rgba(var(--bp-main-rgb), .6); }

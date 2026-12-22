@@ -306,6 +306,17 @@ class VehicleOperations:
         self.joint_rate[limited != candidate] = 0.0
         return limited
 
+    def _coast_joints(self, dt):
+        """Unpowered: the gear train runs down at the actuator ramp. A one-tick stop would put an infinite
+        reaction on the load and shake it out of a gripper that keeps its jaws where they were."""
+        change = JOINT_SPEED / JOINT_RAMP_S * dt
+        self.joint_rate -= np.clip(self.joint_rate, -change, change)
+        candidate = self.joints + dt * self.joint_rate
+        low, high = np.asarray(JOINT_LIMITS).T
+        limited = np.clip(candidate, low, high)
+        self.joint_rate[limited != candidate] = 0.0
+        return limited
+
     def step(self, dt):
         sim, vehicle = self.sim, self.sim.vehicle
         wrench = np.zeros(6)
@@ -326,8 +337,7 @@ class VehicleOperations:
         if powered:
             candidate = self._advance_joints(dt)
         else:
-            self.joint_rate.fill(0.0)
-            candidate = self.joints
+            candidate = self._coast_joints(dt)
         objects = ensure_objects(sim)
         points = arm_points(candidate)
         world_points = vehicle.s.pos + np.array([q_rot(vehicle.s.q, p) for p in points])

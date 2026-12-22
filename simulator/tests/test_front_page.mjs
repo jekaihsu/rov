@@ -102,20 +102,16 @@ test('wind and both cable visits show their actual sites in every journal locale
   assert.equal(backdropScene(ctx, null), 'cable_recheck');
 });
 
-test('locked journal cards print the actual outstanding condition including real hours', async () => {
+test('locked journal cards print the actual outstanding condition', async () => {
   const data = await careerData();
   const save = defaultSave();
   const contract = data.contracts.find(entry => entry.id === 'c3_handoff');
-  save.licence = 'grade1';
-  save.hours.real_s = 3 * 3600;
   save.owned = [...(contract.equipment || [])];
-  save.contracts.c3_window = {completed: 1};
+  save.licence = 'trainee';
   const status = contractStatus(contract, save, data);
-  assert.deepEqual(status.reasons.map(reason => reason.kind), ['hours']);
+  assert.deepEqual(status.reasons.map(reason => reason.kind), ['contract']);
   const card = journalCard(contract, status, 'medal', 'fallback');
   assert.equal(card.sub, status.reasons[0].text);
-  assert.match(card.sub, /10/);
-  assert.match(card.sub, /3/);
   assert.equal(card.image, '');
   assert.equal(card.scenario, '');
 });

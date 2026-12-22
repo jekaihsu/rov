@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {careerDataFrom} from '../viewer/career/data.js';
-import {contractById, contractStatus, licenceProgress} from '../viewer/career/rules.js';
+import {contractById, contractStatus, examReasons, licenceProgress} from '../viewer/career/rules.js';
 import {defaultSave} from '../viewer/career/save.js';
 import {settleDive} from '../viewer/career/settle.js';
 import {restoreFidelity} from '../viewer/career/boot.js';
@@ -85,10 +85,10 @@ test('only real-mode hours count toward the next licence', async () => {
   const grade2 = data.grades.find((grade) => grade.id === 'grade2');
   if (grade2.exam) {
     const exam = contractById(data, grade2.exam);
-    const hours = contractStatus(exam, save, data).reasons.find((reason) => reason.kind === 'hours');
+    const hours = examReasons(exam, save, data).find((reason) => reason.kind === 'hours');
     assert.ok(hours, 'the exam waits for real hours');
     save.hours.real_s = 0.5 * 3600;
-    assert.equal(contractStatus(exam, save, data).reasons.some((reason) => reason.kind === 'hours'), false);
+    assert.deepEqual(examReasons(exam, save, data), []);
   }
 });
 

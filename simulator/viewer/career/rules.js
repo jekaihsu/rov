@@ -84,7 +84,7 @@ export function itemView(item) {
   return localizedItem(item);
 }
 
-/** Real-mode hours a licence grade asks for before its exam. */
+/** Real-mode hours a licence grade asks for before it can be granted. */
 export function examHours(data, contract) {
   const grants = contract?.exam?.grants;
   return grants ? gradeFor(data, grants).realHours || 0 : 0;
@@ -92,6 +92,25 @@ export function examHours(data, contract) {
 
 function roundHours(hours) {
   return Math.floor(hours * 100) / 100;
+}
+
+/**
+ * What still keeps a work order's exam from granting its grade: the grade below it, then real-mode hours.
+ * These never close the job. The main story follows completed work orders; the ladder is a separate record.
+ */
+export function examReasons(contract, save, data) {
+  const grants = contract?.exam?.grants;
+  if (!grants) return [];
+  const reasons = [];
+  const below = data.grades[gradeIndex(data, grants) - 1];
+  if (below && !hasLicence(save, data, below.id)) {
+    reasons.push({ kind: 'licence', text: format(STRINGS.needLicence, { licence: gradeFor(data, below.id).label }) });
+  }
+  const need = examHours(data, contract);
+  if (realHours(save) < need) {
+    reasons.push({ kind: 'hours', text: format(STRINGS.needHours, { need, have: roundHours(realHours(save)) }) });
+  }
+  return reasons;
 }
 
 /** A chapter is shown when it needs no special scene, or its scene exists on this build (sceneKeys). */
@@ -128,11 +147,6 @@ export function contractStatus(contract, save, data, sceneKeys = null) {
   if (have < need) {
     const client = clientLabel(data, contract.client);
     reasons.push({ kind: 'reputation', text: format(STRINGS.needReputation, { client, need, have }) });
-  }
-  const hours = examHours(data, contract);
-  if (hours > 0 && realHours(save) < hours) {
-    const held = roundHours(realHours(save));
-    reasons.push({ kind: 'hours', text: format(STRINGS.needHours, { need: hours, have: held }) });
   }
   const completed = save.contracts[contract.id]?.completed || 0;
   let status = 'open';
@@ -188,7 +202,8 @@ export function recommendedContract(data, save, sceneKeys = null) {
   });
   // Finishing a job in practice can still leave its licence outstanding. Offer the exam again
   // once eligible even if the log already shows a paid completion.
-  const nextExam = licenceProgress(save, data).exam?.id;
+  const exam = licenceProgress(save, data).exam;
+  const nextExam = exam && !examReasons(exam, save, data).length ? exam.id : null;
   const fresh = entries.find(function mainLine(entry) {
     return !entry.contract.optional && entry.status.available &&
       (!entry.status.repeat || entry.contract.id === nextExam);
