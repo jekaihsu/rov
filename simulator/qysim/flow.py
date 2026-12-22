@@ -963,6 +963,8 @@ class StructureFlow:
                      max(float(roughness), 1e-6), bed_reference_height(seabed), solved.small_share, distance, normal)
             if len(solved.geometry):
                 surfaces.append((distance, normal, flow_solver.BODY_LAYER_M))
+            for block in solved.blocks:
+                surfaces.append((*self._block(points, block), flow_solver.BODY_LAYER_M))
             for wreck in solved.plates:
                 surfaces.append((*self._plates(points, wreck), flow_solver.BODY_LAYER_M))
         if self.quay is not None:
@@ -971,6 +973,13 @@ class StructureFlow:
                 turn = flow_solver.quay_loop
             surfaces.append((*turn(points, mean, *self.quay), flow_solver.QUAY_LAYER_M))
         return energy, surfaces
+
+    def _block(self, points, block):
+        if self.use_compiled and flow_solver.block_loop is not None:
+            angle = math.radians(block.yaw_deg)
+            return flow_solver.block_loop(points, np.asarray(block.center, float), np.asarray(block.half, float),
+                                          math.cos(angle), math.sin(angle))
+        return block.sdf_many(points)
 
     def _plates(self, points, wreck):
         if self.use_compiled and flow_solver.plate_loop is not None:
