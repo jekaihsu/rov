@@ -3,7 +3,9 @@
 Checks against an exact solution, one published wake experiment and conservation laws.
 """
 import math
+import threading
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -166,6 +168,40 @@ class BodyFlowTests(unittest.TestCase):
             np.testing.assert_array_equal(world.current_at_many(spots), direct)
         finally:
             solver.BodyFlow.solve = solved
+
+    def test_a_turning_current_does_not_stop_the_simulation(self):
+        """The directions it needs are solved in the helper thread, with the same result as when solved on the spot."""
+        spots = np.random.default_rng(4).uniform([-10.0, -10.0, 18.0], [20.0, 10.0, 27.0], (40, 3))
+        solve = solver.BodyFlow.solve
+        threads = []
+
+        def watched(flow, angle, inflow):
+            threads.append(threading.current_thread() is threading.main_thread())
+            return solve(flow, angle, inflow)
+
+        def turn(start_kn, prepare):
+            solver._CACHE.clear()
+            solver._COMING.clear()
+            world = block_world()
+            if not start_kn:
+                world.current = CurrentProfile()
+            seen = [world.current_at_many(spots)]
+            threads.clear()
+            world.current.inject(1.0 / KNOT, 60.0, 70.0)
+            with mock.patch.object(solver, "prepare", prepare):
+                for _ in range(130):
+                    world.current.step_gust(0.5)
+                    seen.append(world.current_at_many(spots))
+            return np.array(seen)
+
+        with mock.patch.object(solver.BodyFlow, "solve", watched):
+            for start_kn in (1.0, 0.0):
+                with self.subTest(start_kn=start_kn):
+                    ahead = turn(start_kn, solver.prepare)
+                    self.assertGreater(len(threads), 0)
+                    self.assertFalse(any(threads))
+                    np.testing.assert_array_equal(ahead, turn(start_kn, lambda key, make: None))
+                    self.assertTrue(all(threads))
 
     def test_still_water_stays_still(self):
         world = block_world()
