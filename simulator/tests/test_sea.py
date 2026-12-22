@@ -147,6 +147,10 @@ class KinematicsTests(unittest.TestCase):
             slope = (self.wave.surface_down(self.spots + move, 3.0, 12.0)
                      - self.wave.surface_down(self.spots - move, 3.0, 12.0)) / (2 * step)
             np.testing.assert_allclose(-normals[:, axis] / normals[:, 2], slope, atol=1e-6)
+        level, *slopes = sea.sea_surface_reference(self.spots, self.wave.components(12.0), 3.0)
+        np.testing.assert_allclose(down, level, atol=1e-12)
+        np.testing.assert_allclose(-normals[:, :2] / normals[:, 2:], np.stack(slopes, axis=1), atol=1e-12)
+        np.testing.assert_array_equal(self.wave.surface_down(self.spots[:, :2], 3.0, 12.0), down)
 
 
 class StokesDriftTests(unittest.TestCase):

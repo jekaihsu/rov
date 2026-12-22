@@ -280,9 +280,30 @@ def _sea_velocity(points, parts, speeds, reach, time_s, depth):
     return out
 
 
+def _sea_surface(points, parts, time_s):
+    """Compiled ``sea.sea_surface_reference``: the surface at each point and its slope to north and east."""
+    n = points.shape[0]
+    x, y = points[:, 0].copy(), points[:, 1].copy()                   # contiguous, so that the loop is vector code
+    down, north_slope, east_slope = np.zeros(n), np.zeros(n), np.zeros(n)
+    for j in range(parts.shape[0]):
+        amplitude, north, east = parts[j, 0], parts[j, 3], parts[j, 4]
+        steepness = amplitude * parts[j, 2]
+        along_north = parts[j, 2] * north / math.tau                  # turns per metre
+        along_east = parts[j, 2] * east / math.tau
+        start = (parts[j, 5] - parts[j, 1] * time_s) / math.tau
+        for p in range(n):
+            turns = along_north * x[p] + along_east * y[p] + start
+            slope = steepness * _cos_turns(turns - 0.25)
+            down[p] -= amplitude * _cos_turns(turns)
+            north_slope[p] += slope * north
+            east_slope[p] += slope * east
+    return down, north_slope, east_slope
+
+
 walls = njit(cache=True)(_walls) if njit is not None else None
 ambient = njit(cache=True)(_ambient) if njit is not None else None
 eddies = njit(cache=True)(_eddies) if njit is not None else None
 pen_flow = njit(cache=True)(_pen_flow) if njit is not None else None
 wave_velocity = njit(cache=True)(_wave_velocity) if njit is not None else None
 sea_velocity = njit(cache=True)(_sea_velocity) if njit is not None else None
+sea_surface = njit(cache=True)(_sea_surface) if njit is not None else None
