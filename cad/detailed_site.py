@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from detailed_bake import MeshSet, Tracer, crease_normals, drop_hidden, load_mesh_set, simplify
+from detailed_bake import MeshSet, Tracer, crease_normals, drop_hidden, load_mesh_set
 from detailed_deck import reduce_node
 from detailed_shapes import lathe
 
@@ -24,10 +24,23 @@ SITE_AXES = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1000]
 WET_REACH = {'bay': (((-.4, 0), (.4, 0)), .3), 'clamp': (((.4, 0),), .3), 'band': (((-.4, 0),), .205)}
 ANCHOR_EYE_SCALE = .4
 FASTENERS = r'.*(bolt|nut|washer|grub|gasket|screw|pin|nipple).*'
-# Thin parts that a coarse collapse would tear apart; the light level reduces them on their own, more gently.
-SLENDER = r'rail.*|.*_rail|rest_guard|stringer|ladder|landing|gate|tread|post|tee|hold_bar'
-SLENDER_ERROR = .012
-NEAR_ONLY = r'hexbolt'
+# Parts reduced on their own with a smaller error in metres, near and in the light level (None: like the rest): a door
+# thinner than the common error, and flat or slender parts that a coarse collapse would tear apart.
+OWN_ERROR = ((r'door_leaf', (.008, .008)),
+             (r'rail.*|.*_rail|rest_guard|stringer|ladder|landing|gate|tread|tee|hold_bar|land_frame|land_stub'
+              r'|light_pole|deck_plate', (None, .012)))
+OWN_TARGET = 100
+DROPPED = (r'', r'hexbolt')                                       # parts left out near and in the light level
+# Round parts turned anew, so that they stay round: sides near and in the light level (0 keeps the CAD shape there).
+ROUND = {'leg_tube_y': (24, 16), 'leg_can_y': (24, 16), 'hor_4': (16, 12), 'hor_5': (16, 12), 'xb_low': (16, 12),
+         'xb_up': (16, 12), 'xb_thru': (16, 12), 'centre_can': (48, 32), 'post': (0, 10), 'buoy_shell': (0, 20)}
+# Their ends are open, so some must be longer (metres) to reach into the part they meet: the sleeve round a leg joint
+# or the crossing of two braces.
+LONGER = {'leg_tube_y': .4, 'xb_low': .9, 'xb_up': .9}
+UPRIGHT = {'centre_can', 'buoy_shell'}
+SHADE_RING = .35            # near level: extra ring this far from a tube's ends, which keeps the joint's shade there
+SLEEVE, TAPER = 1.11, .1    # near level: thicker sleeve of a brace round a crossing, and its welded slope in metres
+CREASE = 62.                # degrees; tubes with six sides or more are shaded round
 PALETTE = {'#7b8b92': '#5d6b71', '#d9b233': '#e2ab1f', '#f0c94a': '#f2c230'}
 
 
@@ -63,15 +76,14 @@ def near_azimuth(centres, degrees: float, width: float, radii=(0, 99)) -> np.nda
 
 # Part name: bodies, azimuth in degrees, half width, radii, shift after turning, triangles (near, light) and error.
 # Collar parts have their origin 18.4 m from the pen's centre, between the two pipes (RING in pen_fittings.js).
-# A light pair is (bulky, slender).
 PEN_PARTS = {
-    'bay': (r'bracket|hexbolt|post|tee|hold_bar', -.75, 1.2, (17.5, 19.5), (-18.4, 0, 0), (560, (170, 130)), .009),
+    'bay': (r'bracket|hexbolt|post|tee|hold_bar', -.75, 1.2, (17.5, 19.5), (-18.4, 0, 0), (560, 170), .009),
     'band': (r'sinker_band', -.75, 1.2, (17.5, 19.5), (-18.4, 16, 0), (90, 40), .006),
     'clamp': (r'clamp_top|clamp_low|m\d+.*', 45, 1.4, (18.4, 19.4), (-18.4, 0, 0), (420, 160), .006),
     'lamp': (r'lamp_.*|rail_clamp_low', .3, .8, (18.4, 19.2), (-18.4, 0, 0), (420, 150), .004),
     'control': (r'box_.*|solar_.*|lamp_mast|rail_clamp_low|gland', 13.9, 1.4, (17.8, 19.2), (-18.4, 0, 0), (900, 300),
                 .005),
-    'buoy': (r'buoy_.*|lamp_.*', 45, 1.4, (33, 35), (-33.941, 0, 0), (900, 330), .008),
+    'buoy': (r'buoy_.*|lamp_.*', 45, 1.4, (33, 35), (-33.941, 0, 0), (900, 90), .008),
     'anchor': (r'anchor.*', 45, 2, (42, 45.5), (-43.941, 24.7, 0), (260, 110), .008),
 }
 
@@ -115,7 +127,8 @@ def pen_parts(sources: Path) -> dict:
 
 
 JACKET_SKIP = (r'tower_stub|grat_.*|rest_grat|sea_cable|cab_core|cab_term|jt_.*|hang_clamp|flood_lead|lamp_board'
-               r'|lamp_battery|clip|lock|level_mark|anode.*|mudmat|pile|grout|crown|packer|restrictor|bell_plug')
+               r'|lamp_battery|leg_ring|clip|lock|level_mark|anode.*|mudmat|pile|grout|crown|packer|restrictor'
+               r'|bell_plug')
 JACKET_FLOOR = .55          # metres above the sea; the game's own painted skin covers the legs lower down
 PLAIN_PARTS = ('tread', 'tp_floor', 'container', 'cont_door_l', 'cont_door_r')
 LEG_FLOOR = 3.              # the game's sleeve and ragged splash zone lie below
@@ -157,6 +170,11 @@ def is_plain(body: dict) -> bool:
     return body['part'] in PLAIN_PARTS
 
 
+def is_round(body: dict, level: int) -> bool:
+    """Turned anew at this level."""
+    return ROUND.get(body['part'], (0, 0))[level] > 0
+
+
 def disc(low, high) -> np.ndarray:
     """Upright round slab that fills a box."""
     middle = (low + high) / 2
@@ -170,29 +188,107 @@ def box(low, high) -> np.ndarray:
     return corners[[corner for a, b, c, d in quads for corner in (a, b, c, a, c, d)]].reshape(-1, 3, 3)
 
 
-def reduced(mesh: MeshSet, modules, work, target, error: float) -> tuple:
-    """Simplified triangles and owners. A pair of targets is for the bulky and the slender parts of a light level."""
-    if isinstance(target, int):
-        return reduce_node(mesh, np.ones(len(mesh.owner), bool), modules, work, target, error)
-    slender = mesh.bodies_where(lambda body: re.fullmatch(SLENDER, body['part']) is not None)
-    bulky, thin = target
-    solid = ~slender & ~mesh.bodies_where(lambda body: re.fullmatch(NEAR_ONLY, body['part']) is not None)
-    pieces = [reduce_node(mesh, chosen, modules, work, share, limit)
-              for chosen, share, limit in ((solid, bulky, error), (slender, thin, SLENDER_ERROR)) if chosen.any()]
+def outline(points: np.ndarray, tolerance: float) -> np.ndarray:
+    """The fewest of the (height, radius) points that keep the line within ``tolerance``."""
+    along = points[-1] - points[0]
+    offset = points - points[0]
+    away = np.abs(offset[:, 0] * along[1] - offset[:, 1] * along[0]) / np.linalg.norm(along)
+    far = int(away.argmax())
+    if away[far] <= tolerance:
+        return points[[0, -1]]
+    return np.concatenate([outline(points[:far + 1], tolerance), outline(points[far:], tolerance)[1:]])
+
+
+def tube(triangles: np.ndarray, sides: int, longer: float, ringed: bool) -> np.ndarray:
+    """Plain round tube through a cylindrical body. Only its end zones count: a brace carries stubs half way."""
+    points = triangles.reshape(-1, 3)
+    cross = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    weighted = cross / np.sqrt(np.maximum(np.linalg.norm(cross, axis=1), 1e-12))[:, None]
+    chosen = np.ones(len(triangles), bool)
+    for _ in range(2):
+        axis, across, side = np.linalg.eigh(weighted[chosen].T @ weighted[chosen])[1].T
+        height = points @ axis
+        outer = np.abs(height - (height.min() + height.max()) / 2) > .3 * np.ptp(height)
+        chosen = outer.reshape(-1, 3).any(1)
+    side = np.cross(axis, across)
+    flat = np.column_stack([points @ across, points @ side])
+    centre = (flat[outer].min(0) + flat[outer].max(0)) / 2
+    distance = np.linalg.norm(flat - centre, axis=1)
+    radius = distance[outer].max()
+    low, high = height.min(), height.max()
+    rings = [(low - longer, radius), (high + longer, radius)]
+    if ringed:
+        thick = sleeve(height, distance / radius, radius)
+        rings[1:1] = [(low + SHADE_RING, radius), *thick, (high - SHADE_RING, radius)]
+    return lathe(rings, sides, centre) @ np.stack([across, side, axis])
+
+
+def sleeve(height: np.ndarray, reach: np.ndarray, radius: float) -> list:
+    """Rings of the thicker piece half way along a tube, if it has one. ``reach`` is in radii from the axis."""
+    thick = height[(reach > 1.05) & (reach < 1.2)]
+    if not len(thick):
+        return []
+    low, high = thick.min(), thick.max()
+    return [(low, radius), (low + TAPER, radius * SLEEVE), (high - TAPER, radius * SLEEVE), (high, radius)]
+
+
+def spun(triangles: np.ndarray, sides: int) -> np.ndarray:
+    """Upright turned body from the greatest radius at each height."""
+    points = triangles.reshape(-1, 3)
+    centre = (points.min(0) + points.max(0)) / 2
+    radius = np.hypot(points[:, 0] - centre[0], points[:, 2] - centre[2])
+    level = np.round(points[:, 1], 2)
+    heights = np.unique(level)
+    widest = np.array([radius[level == height].max() for height in heights])
+    profile = outline(np.column_stack([heights, widest]), .012)
+    closed = [(profile[0][0], 0), *profile, (profile[-1][0], 0)]
+    return lathe(closed, sides, (centre[0], -centre[2]), 'y')
+
+
+def turned_anew(mesh: MeshSet, chosen, level: int) -> tuple:
+    """Fresh round shapes in place of the chosen bodies, with their owners."""
+    pieces = []
+    for index in np.unique(mesh.owner[chosen]):
+        body = mesh.triangles[mesh.owner == index]
+        part = mesh.bodies[index]['part']
+        sides = ROUND[part][level]
+        fresh = spun(body, sides) if part in UPRIGHT else tube(body, sides, LONGER.get(part, 0), level == 0)
+        pieces.append((fresh, np.full(len(fresh), index)))
     return np.concatenate([low for low, _ in pieces]), np.concatenate([owner for _, owner in pieces])
 
 
-def painted(mesh: MeshSet, tracer: Tracer, modules, work, target, error: float) -> tuple:
+def part_mask(mesh: MeshSet, pattern: str) -> np.ndarray:
+    return mesh.bodies_where(lambda body: re.fullmatch(pattern, body['part']) is not None)
+
+
+def reduced(mesh: MeshSet, modules, work, level: int, target: int, error: float) -> tuple:
+    """Simplified triangles and owners at the near (0) or the light (1) level."""
+    anew = mesh.bodies_where(lambda body: is_round(body, level))
+    left = ~(anew | part_mask(mesh, DROPPED[level]))
+    groups = []
+    for pattern, errors in OWN_ERROR:
+        chosen = left & part_mask(mesh, pattern)
+        if errors[level] and chosen.any():
+            groups.append((chosen, OWN_TARGET, errors[level]))
+            left = left & ~chosen
+    groups.append((left, target, error))
+    pieces = [reduce_node(mesh, chosen, modules, work, share, bound) for chosen, share, bound in groups]
+    if anew.any():
+        pieces.append(turned_anew(mesh, anew, level))
+    return np.concatenate([low for low, _ in pieces]), np.concatenate([owner for _, owner in pieces])
+
+
+def painted(mesh: MeshSet, tracer: Tracer, modules, work, level: int, target: int, error: float) -> tuple:
     """Simplified part: points, normals, faces and linear vertex colours with baked daylight."""
-    low, owner = reduced(mesh, modules, work, target, error)
-    normals = crease_normals(low, 40).reshape(-1, 3)
+    low, owner = reduced(mesh, modules, work, level, target, error)
+    normals = crease_normals(low, CREASE).reshape(-1, 3)
     paint = np.array([linear(PALETTE.get(body['color'], body['color'])) for body in mesh.bodies])
     rows = np.concatenate([low.reshape(-1, 3), normals, np.repeat(paint[owner], 3, 0)], 1).round(4)
-    slab = np.array([is_plain(body) for body in mesh.bodies])[owner]
+    slab = np.array([is_plain(body) or (level == 1 and is_round(body, 1)) for body in mesh.bodies])[owner]
     rows = np.column_stack([rows, np.repeat(slab, 3)])
     unique, faces = np.unique(rows, axis=0, return_inverse=True)
     points, normals, colour, slab = unique[:, :3], unique[:, 3:6], unique[:, 6:9], unique[:, 9] > 0
     open_share = tracer.open_fraction(points + normals * .004, normals, 64, reach=.25, seed=5)
     shade = .6 + .4 * np.clip(open_share * 1.15, 0, 1)
-    shade[slab] = SLAB_SHADE                               # corner shade would streak across a large flat face
+    shade[slab] = SLAB_SHADE                               # shade at far corners would streak along the part
     return points, normals, faces.reshape(-1, 3), colour * shade[:, None]

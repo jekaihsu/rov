@@ -489,14 +489,14 @@ def jacket_topside(sources: Path) -> None:
     """viewer/models/offshore/jacket_topside.glb: the jacket above the water for viewer/site_topside.js."""
     writer = GlbWriter('cad/pack_detailed_models.py')
     paint = writer.material({'name': 'paint'})
-    add_painted(writer, 'topside', paint, site.jacket_topside(sources), (15000, (3600, 4200)), (.014, .045))
+    add_painted(writer, 'topside', paint, site.jacket_topside(sources), (13000, 3000), (.014, .035))
     finish_site(writer, MODELS / 'offshore' / 'jacket_topside.glb')
 
 
 def add_painted(writer: GlbWriter, name: str, material: int, mesh: MeshSet, targets, errors) -> None:
     tracer = Tracer(mesh.triangles)
     for level, (target, error) in enumerate(zip(targets, errors)):
-        points, normals, faces, colour = site.painted(mesh, tracer, MODULES, WORK, target, error)
+        points, normals, faces, colour = site.painted(mesh, tracer, MODULES, WORK, level, target, error)
         writer.node(f'{name}_{level}', mesh=writer.mesh(f'{name}_{level}', material, points, normals, faces,
                                                         None, colour))
         print(name, level, len(faces), 'triangles', points.min(0).round(2), points.max(0).round(2))

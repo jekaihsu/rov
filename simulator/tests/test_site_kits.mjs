@@ -57,6 +57,35 @@ test('both kits carry every part at two levels, coloured and lighter far away', 
   }
 });
 
+// Least over greatest distance of a tube's wall from its middle, seen from a point inside: 1 for a perfect circle,
+// .966 with twelve sides, .866 with six.
+function roundness(geometry, inside, axis) {
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({side: THREE.DoubleSide}));
+  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...axis));
+  const wall = [];
+  for (let i = 0; i < 90; i++) {
+    const angle = i * Math.PI / 45;
+    const outward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)).applyQuaternion(turn);
+    wall.push(new THREE.Raycaster(new THREE.Vector3(...inside), outward).intersectObject(mesh)[0].point);
+  }
+  const middle = new THREE.Box3().setFromPoints(wall).getCenter(new THREE.Vector3());
+  const reach = wall.map((at) => at.distanceTo(middle));
+  return Math.min(...reach) / Math.max(...reach);
+}
+
+test('legs, braces and buoys stay round at both levels', async function round() {
+  for (const detail of ['medium', 'low']) {
+    const steel = (await loadSiteKit('jacket', {loader: geometryGLTF, detail})).get('topside');
+    const buoy = (await loadSiteKit('pen', {loader: geometryGLTF, detail})).get('buoy');
+    const tubes = {
+      leg: roundness(steel, [4.57, 10, 4.57], [0, 1, 0]),
+      brace: roundness(steel, [0, 16.4, 4.35], [1, 0, 0]),
+      buoy: roundness(buoy, [0, .05, 0], [0, 1, 0])
+    };
+    for (const [name, value] of Object.entries(tubes)) assert.ok(value > .96, `${detail} ${name} ${value}`);
+  }
+});
+
 test('the pen draws its fittings as instances and keeps every collider named', async function instances() {
   const {world, set, drawn, counts} = await penSet();
   assert.equal(drawn.length, PEN_PARTS.length);
