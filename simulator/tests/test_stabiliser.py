@@ -26,36 +26,91 @@ def index(seconds):
     return round(seconds / DT) - 1
 
 
+def motor_through_zero(lag, frequency, steps=400, cycles=6):
+    """First harmonic of the thrust when a sine demand drives the shaft model back and forth through a stop.
+
+    Thrust grows with the square of the speed, so both the demand and its response scale alike and the result does
+    not depend on the size of the demand.
+    """
+    turn = 2. * math.pi / steps
+    blend = -np.expm1(-turn / (frequency * lag))
+    shaft, total = np.zeros_like(frequency), np.zeros_like(frequency, dtype=complex)
+    for step in range(steps * cycles):
+        demand = math.sin((step + .5) * turn)
+        shaft += (math.copysign(math.sqrt(abs(demand)), demand) - shaft) * blend
+        if step >= steps * (cycles - 1):
+            total += shaft * np.abs(shaft) * np.exp(-1j * (step + 1) * turn)
+    return 2j * total / steps
+
+
 class LoopGainTests(unittest.TestCase):
-    def test_gain_follows_the_motor_lag(self):
+    def test_gains_follow_the_delay_that_each_loop_has_to_live_with(self):
         for model in MODELS:
             with self.subTest(model=model):
                 vehicle = Vehicle(model_id=model)
                 loops = FlightController(vehicle).stabiliser
-                lag = thrust_rise_time(vehicle.p.motor_tau) + UNSTEADY_FITS[model].delay_s
-                self.assertAlmostEqual(loops.rate_gain * lag, .5)
-                self.assertAlmostEqual(loops.rate_gain / loops.hold_gain, CONTROL_LOOPS["outer_ratio"]["value"])
+                delay = UNSTEADY_FITS[model].delay_s
+                outer = CONTROL_LOOPS["outer_ratio"]["value"]
+                self.assertAlmostEqual(loops.rate_gain * (delay + CONTROL_LOOPS["gyro_filter_s"]["value"]), .5)
+                self.assertAlmostEqual(loops.rate_gain / loops.hold_gain, outer)
+                self.assertAlmostEqual(loops.climb_gain * (delay + thrust_rise_time(vehicle.p.motor_tau)), .5)
+                self.assertAlmostEqual(loops.climb_gain / loops.depth_gain, outer)
+                self.assertEqual({loop.lead for loop in loops.turn}, {vehicle.motor_lag.max()})
+                self.assertEqual(loops.climb.lead, 0.)
 
-    def test_rate_loop_keeps_a_margin_against_motor_lag_and_delay(self):
-        """Sensitivity peak of the cascade below 2 on every axis: a phase margin of at least 29 deg."""
-        frequency = np.geomspace(.05, 200., 4000)
+    def test_every_loop_keeps_a_margin_against_motor_lag_and_delay(self):
+        """Sensitivity peak of the cascade below 2 on every axis: a phase margin of at least 29 deg.
+
+        Once with the propellers loaded, where thrust follows with the lag of the shaft, and once with a thrust that
+        swings through zero, where it follows the shaft model through its stop.
+        """
+        frequency = np.geomspace(.05, 200., 1500)
         s = 1j * frequency
         for model in MODELS:
-            with self.subTest(model=model):
-                vehicle = Vehicle(model_id=model)
-                loops = FlightController(vehicle).stabiliser
-                # The slowest case, a thrust that starts from a stopped propeller.
-                rise = thrust_rise_time(vehicle.motor_lag.max())
-                motor = np.exp(-s * UNSTEADY_FITS[model].delay_s) / (1. + s * rise)
-                inertia = vehicle.mass_matrix.diagonal()
+            vehicle = Vehicle(model_id=model)
+            loops = FlightController(vehicle).stabiliser
+            lag = vehicle.motor_lag.max()
+            wait = np.exp(-s * (UNSTEADY_FITS[model].delay_s + DT / 2.))
+            inertia = vehicle.mass_matrix.diagonal()
+            for state, motor in (("loaded", 1. / (1. + s * lag)), ("through zero", motor_through_zero(lag, frequency))):
                 for axis, loop in ((2, loops.climb), *zip((3, 4, 5), loops.turn)):
                     if loop.limit < 1e-9:
                         continue
-                    self.assertAlmostEqual(loop.inertia, inertia[axis])
-                    righting = loops.righting / loop.inertia if axis in (3, 4) else 0.
-                    hull = s * s + vehicle.p.linear_drag[axis] / loop.inertia * s + righting
-                    demand = loop.gain * (1. + loop.reset_rate / s) * (s + loops.hold_gain)
-                    self.assertLess(np.abs(1. / (1. + demand * motor / hull)).max(), 2., (model, axis))
+                    with self.subTest(model=model, axis=axis, motor=state):
+                        self.assertAlmostEqual(loop.inertia, inertia[axis])
+                        righting = loops.righting / loop.inertia if axis in (3, 4) else 0.
+                        hull = s * s + vehicle.p.linear_drag[axis] / loop.inertia * s + righting
+                        hold = loops.depth_gain if axis == 2 else loops.hold_gain
+                        felt = s * (1. + loop.lead * s) / (1. + loop.smooth * s)
+                        demand = loop.gain * (hold + felt + loop.reset_rate * (hold + s) / s)
+                        self.assertLess(np.abs(1. / (1. + demand * motor * wait / hull)).max(), 2.)
+
+    def test_the_lead_starts_without_a_kick_and_follows_a_commanded_turn(self):
+        loop = RateLoop(2., 10., 0., 0., 0., 100., .05, .013)
+        self.assertAlmostEqual(loop.felt(DT, 1.5), 1.5)
+        # A turn that speeds up as commanded needs its inertia and nothing else, once the filter has settled.
+        loop.reset()
+        for step in range(1, 200):
+            load = loop.act(DT, 1e9, .4 * step * DT, .4, True, False)
+        self.assertAlmostEqual(load, 2. * .4 * (1. + 10. * loop.smooth), delta=.02)
+
+    def test_gyro_noise_does_not_rattle_the_thrusters(self):
+        """0.1 deg/s rms of white noise, more than the gyro of a small autopilot shows at this rate."""
+        for model in MODELS:
+            with self.subTest(model=model):
+                sim = build(site, model)
+                sim.apply_viewer_rc({"rc_lock": 0, **HOLD})
+                attitude, noise = sim.controller.stabiliser.attitude, np.random.default_rng(3)
+
+                def noisy(dt, q_now, omega, *rest, **named):
+                    return attitude(dt, q_now, omega + math.radians(.1) * noise.standard_normal(3), *rest, **named)
+
+                sim.controller.stabiliser.attitude = noisy
+                thrust = []
+                for _ in range(1000):
+                    sim.step()
+                    thrust.append(sim.vehicle.s.thrust.copy())
+                self.assertLess(np.std(thrust[400:], axis=0).max(), .02 * sim.vehicle.p.thruster_max)
 
     def test_ideal_sensors_keep_the_former_law(self):
         controller = FlightController(Vehicle())
@@ -184,6 +239,31 @@ class FlightTests(unittest.TestCase):
                 self.assertLess(heading[release:].max() - heading[-1], 3.6)
                 # The vehicle whose motors have no brake hunts a little inside their dead band.
                 self.assertLess(np.ptp(heading[-300:]), 2.5)
+
+    def test_a_turn_stops_like_the_recorded_ones(self):
+        """51 recorded stops: the angle turned after the release over the rate at release, 0.16-0.32 s for 8 in 10."""
+        for model in ("x1", "bluerov2_heavy"):
+            for push, stick in ((0, 330), (200, 400)):
+                with self.subTest(model=model, push=push):
+                    ahead = {**HOLD, "right_ud": 1500 + push}
+                    data = flown(model, 9, (0, HOLD), (1, ahead), (3, {**ahead, "left_lr": 1500 + stick}), (6, ahead))
+                    heading = np.degrees(np.unwrap(np.radians(data["yaw_deg"])))
+                    release = index(6)
+                    turned = heading[release:].max() - heading[release]
+                    self.assertTrue(.16 < turned / data["yaw_rate_deg_s"][release] < .32)
+
+    def test_an_uneven_stream_tilts_the_hull_only_a_little(self):
+        """1.5 N m at 0.25 Hz about each axis. Loops that waited for the thrust rise time let it swing 17 deg."""
+        sim = build(site, "bluerov2_heavy")
+        sim.apply_viewer_rc({"rc_lock": 0, **HOLD})
+        angles = []
+        for step in range(1600):
+            load = 1.5 * math.sin(.5 * math.pi * step * DT)
+            sim.tool_wrench = np.array([0., 0., 0., load, load, load])
+            sim.step()
+            angles.append(sim.vehicle.euler)
+        angles = np.degrees(np.unwrap(angles, axis=0))[400:]
+        self.assertLess(np.abs(angles - angles.mean(0)).max(), 5.)
 
     def test_a_released_descent_brakes_and_holds_the_depth_it_reached(self):
         for model in MODELS:
