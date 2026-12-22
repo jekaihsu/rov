@@ -18,6 +18,7 @@ Sources and the comparison with recorded pilots: docs/reference/real-flight.md.
 from __future__ import annotations
 
 import math
+from itertools import repeat
 
 import numpy as np
 
@@ -42,11 +43,19 @@ def towards(value, target, step):
     return min(max(target, value - step), value + step)
 
 
-def headroom(base, extra, low=-1.0, high=1.0):
+def per_motor(limit):
+    """One value for every motor, from a limit given per motor or once for all."""
+    return limit.tolist() if isinstance(limit, np.ndarray) else repeat(limit)
+
+
+def headroom(base, extra, low=repeat(-1.0), high=repeat(1.0)):
     """Largest fraction of ``extra`` that keeps every motor of ``base + fraction * extra`` within its limits."""
-    size = np.abs(extra)
-    room = np.where(extra < 0.0, base - low, high - base)
-    return float(np.min(np.divide(room, size, out=np.full_like(size, np.inf), where=size > 1e-12)))
+    room = math.inf
+    for start, step, lowest, highest in zip(base, extra, low, high):
+        size = abs(step)
+        if size > 1e-12:
+            room = min(room, (start - lowest if step < 0.0 else highest - start) / size)
+    return room
 
 
 def share_motors(vehicle, steady, pilot):
@@ -58,25 +67,28 @@ def share_motors(vehicle, steady, pilot):
     that is weaker astern would vanish there, and the vehicle would lose its heading when backing up.
     Returns the commands and whether the stabilising part got everything it asked for.
     """
-    low, high = vehicle.motor_limits()
     scale = vehicle.authority / vehicle.p.thruster_max
-    base = vehicle.B_pinv @ (steady * scale)
-    push = vehicle.B_pinv @ (pilot * scale)
-    peak = float(np.maximum(base / low, base / high).max())
+    # Six or eight plain numbers from here on: NumPy would spend more time on each call than on its sum.
+    base = (vehicle.B_pinv @ (steady * scale)).tolist()
+    push = (vehicle.B_pinv @ (pilot * scale)).tolist()
+    low, high = map(per_motor, vehicle.motor_limits())
+    peak = max(max(x / lowest, x / highest) for x, lowest, highest in zip(base, low, high))
     met = peak <= 1.0
     if not met:
-        base = base / peak
-    top = float(np.abs(push).max())
+        base = [x / peak for x in base]
+    top = max(map(abs, push))
     if top > 1.0:
-        push = push / top
-    push = np.clip(push, low, high)
+        push = [x / top for x in push]
+    push = [min(max(x, lowest), highest) for x, lowest, highest in zip(push, low, high)]
     share = headroom(base, push, low, high)
     if share >= 1.0:
-        return base + push, met
+        return np.array([x + y for x, y in zip(base, push)]), met
     least = CONTROL_LOOPS["thrust_floor"]["value"]
     if share >= least:
-        return base + share * push, met
-    return headroom(least * push, base, low, high) * base + least * push, False
+        return np.array([x + share * y for x, y in zip(base, push)]), met
+    push = [least * y for y in push]
+    part = headroom(push, base, low, high)
+    return np.array([part * x + y for x, y in zip(base, push)]), False
 
 
 class RateLoop:
@@ -178,6 +190,7 @@ class Stabiliser:
         ``sticks`` are rates in rad/s, ``active`` the axes the pilot moves. ``level`` keeps roll at zero.
         ``yaw_limits`` is the (rate, acceleration) cap of a flight-assist profile.
         """
+        omega = omega.tolist()
         for k in range(3):
             moving = abs(omega[k]) > self.turn_still or abs(self.turn[k].reference) > self.turn_still
             self.flown[k] = bool(active[k]) or (self.flown[k] and moving)
@@ -194,11 +207,11 @@ class Stabiliser:
             hold = q_from_euler(0.0, pitch, yaw)
         elif any(self.flown):
             hold = q_now.copy()
-        error = q_mul(q_conj(q_now), hold)
+        error = q_mul(q_conj(q_now), hold).tolist()
         side = -2.0 if error[0] < 0 else 2.0
-        up = q_rot(q_conj(hold), UP)
-        lean = (-self.righting * float(up[1]), self.righting * float(up[0]), 0.0)
-        torque = np.zeros(3)
+        ahead, starboard, _ = q_rot(q_conj(hold), UP).tolist()
+        lean = (-self.righting * starboard, self.righting * ahead, 0.0)
+        torque = [0.0, 0.0, 0.0]
         for k, loop in enumerate(self.turn):
             if loop.limit < 1e-9:
                 continue
@@ -206,16 +219,16 @@ class Stabiliser:
             if self.flown[k]:
                 target = sticks[k] if active[k] else 0.0
             else:
-                target = braking_rate(side * float(error[k + 1]), self.hold_gain, self.turn_slew)
+                target = braking_rate(side * error[k + 1], self.hold_gain, self.turn_slew)
             if k == 2 and yaw_limits is not None:
                 top = yaw_limits[0]
                 slew = yaw_limits[1] if active[2] else slew
             target = min(max(target, -top), top)
             if self.flown[k]:
                 slew = min(slew, abs(target - loop.reference) / self.turn_ease)
-            load = loop.act(dt, target, float(omega[k]), slew, self.flown[k], self.starved, lean[k])
+            load = loop.act(dt, target, omega[k], slew, self.flown[k], self.starved, lean[k])
             torque[k] = load / loop.limit
-        return torque, hold
+        return np.array(torque), hold
 
     # ── depth ─────────────────────────────────────────────────────────────
     def depth(self, dt, heave, depth, vertical_speed, hold, floor):

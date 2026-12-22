@@ -7,6 +7,7 @@ in ``docs/reference/model-o-calibration.md``.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -44,8 +45,9 @@ def polynomial_thrust(command):
             + 176.0 * value ** 3 + 8.9 * value)
 
 
+@lru_cache(maxsize=16)                  # the mixer and the motors ask for the same voltage, several times a tick
 def _column(voltage):
-    """Linear blend of the two neighbouring voltage columns. Ends clamp at 10 V and 20 V."""
+    """Linear blend of the two neighbouring voltage columns. Ends clamp at 10 V and 20 V. Not to be written to."""
     if voltage <= VOLTAGES[0]:
         return FORCE_N[:, 0]
     if voltage >= VOLTAGES[-1]:
@@ -73,7 +75,7 @@ def demand_thrust(command, voltage, scale):
     delivers less than ``scale``, and reverse stops at the weaker bollard.
     A zero demand is exactly 0 N (the deadband centre), not the edge of the plateau.
     """
-    demand = np.clip(np.asarray(command, dtype=float), -1.0, 1.0) * float(scale)
+    demand = np.minimum(np.maximum(np.asarray(command, dtype=float), -1.0), 1.0) * float(scale)
     column = _column(float(voltage))
     # A few sheet samples dip by about 0.1 N. The inverse needs a non-decreasing axis.
     rising = np.maximum.accumulate(column)
