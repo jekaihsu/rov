@@ -128,7 +128,8 @@ def windows(folder, unseen, names=None):
         count = len(measured)
         cut = int(FIT_SHARE.get(name, 0.0) * count)
         begin, end = (cut, count) if unseen else (0, cut)
-        pull = np.interp(run["time"], run["tension_time"], np.hypot(run["tension_horizontal"], run["tension_vertical"]))
+        pull = np.interp(run["time"] + run["tension_lag"], run["tension_time"],
+                         np.hypot(run["tension_horizontal"], run["tension_vertical"]))
         for start in range(begin + LEAD, end - STEPS - 1, int(round(STRIDE_S / DT))):
             if not good[start:start + STEPS + 1].all():
                 continue

@@ -10,8 +10,11 @@ The files are not part of this repository. Unpack them, then run from ``simulato
 
 Each run becomes one compressed npz at ``RATE`` Hz. Frames: NED metres, with north = capture x, east = -capture y and
 down = still-water surface minus capture z; body axes are FRD. The capture tracks the marker plate on top of the
-vehicle, not its centre of gravity. Autopilot data (stick, thruster PWM, IMU) keep a separate clock in the files; the
-offset is recovered per run from the yaw rate, which both record.
+vehicle, not its centre of gravity. The autopilot data (stick, thruster PWM, IMU) and the tension logger have clocks of
+their own in the files. The autopilot's offset is recovered per run from the yaw rate, which both record, and is
+already applied. The tension logger's offset comes from the jerks of the taut cable. It is only stored
+(``tension_lag``), because runs with a free reel have no jerks to find it from: read the tension at
+``time + tension_lag``.
 """
 import io
 import math
@@ -20,7 +23,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import savgol_filter
+from scipy.signal import find_peaks, savgol_filter
 
 RATE = 50.0                     # Hz of the cleaned arrays
 CAPTURE_RATE = 250.0            # Hz of the motion capture
@@ -31,6 +34,8 @@ WATER_DENSITY = 1006.5          # kg/m3 from the published 2.06 S/m, 22.7 degC (
 GRAVITY = 9.81
 SURFACE_PRESSURE = 101325.0     # Pa; the ambient value is not published, so the surface height is +-0.1 m
 CAPTURE_TO_NED = np.diag([1.0, -1.0, -1.0])
+PULLEY_CAPTURE = np.array([3.299, -8.510, 8.459])   # published; the taut length agrees within +-0.2 m
+JERK_N = 15.0                   # a taut-cable jerk in the tension record
 CORNERS = ("front_left", "front_right", "origin", "back_right")
 STICKS = ("pitch", "roll", "heave", "yaw", "surge", "sway")   # RC input channels 1-6 of the autopilot
 
@@ -118,6 +123,24 @@ def clock_lag(time, signal, other_time, other, step=0.02):
     return best[1], best[0]
 
 
+def tension_clock(time, pulled_back, tension_time, tension, step=0.02):
+    """Seconds to add to ``time`` to read the tension at the same instant, and how far that lag stands out (z-score).
+
+    ``pulled_back`` is the vehicle's acceleration towards the pulley. At the right lag it peaks together with the
+    jerks. Without jerks the answer is (0, 0).
+    """
+    spacing = max(1, int(round(1.0 / np.median(np.diff(tension_time)))))
+    jerks, _ = find_peaks(tension, height=JERK_N, distance=spacing)
+    if len(jerks) < 10:
+        return 0.0, 0.0
+    lags = np.arange(-MAX_LAG_S, MAX_LAG_S + step / 2, step)
+    mean = np.array([np.nanmean(np.interp(tension_time[jerks] - lag, time, pulled_back, left=np.nan, right=np.nan))
+                     for lag in lags])
+    best = int(np.argmax(mean))
+    elsewhere = mean[np.abs(lags - lags[best]) > 0.6]
+    return float(lags[best]), float((mean[best] - elsewhere.mean()) / elsewhere.std())
+
+
 def surface_height(pose_time, height, pressure_time, pressure):
     """Capture z of the still-water surface from the vehicle's pressure sensor."""
     depth = (pressure - SURFACE_PRESSURE) / (WATER_DENSITY * GRAVITY)
@@ -184,6 +207,10 @@ def clean_run(folder):
     whole = len(pull) // block * block
     pull = pull[:whole].reshape(-1, block, 2).mean(axis=1)
     pull_time = tension["time"][:whole].reshape(-1, block).mean(axis=1)
+    to_pulley = to_ned(PULLEY_CAPTURE) - position
+    to_pulley /= np.linalg.norm(to_pulley, axis=1)[:, None]
+    pulled_back = (smooth_derivative(velocity, 1) * to_pulley).sum(axis=1)
+    pull_lag, pull_score = tension_clock(time, pulled_back, pull_time, np.hypot(pull[:, 0], pull[:, 1]))
 
     return {
         "time": time, "position": position, "velocity": velocity, "body_velocity": body_velocity,
@@ -192,9 +219,10 @@ def clean_run(folder):
         "pwm": held(rc_out, [f"channel{k}" for k in range(1, 7)]),
         "voltage": np.interp(time + lag, battery["time"], battery["voltages_01"]),
         "tension_time": pull_time, "tension_horizontal": pull[:, 0], "tension_vertical": pull[:, 1],
+        "tension_lag": np.array(pull_lag), "tension_lag_score": np.array(pull_score),
         "tether_arclength": np.array([int(label[1:]) / 10.0 for label in labels]), "tether_nodes": nodes,
         "autopilot_lag": np.array(lag), "autopilot_lag_score": np.array(lag_score),
-        "surface_capture_z": np.array(surface), "plate_mount": mount,
+        "surface_capture_z": np.array(surface), "plate_mount": mount, "pulley": to_ned(PULLEY_CAPTURE),
     }
 
 
@@ -218,6 +246,7 @@ def main(argv):
         tracked = np.isfinite(run["body_velocity"]).all(axis=1).mean()
         print(f"{run_name(folder):18s} {run['time'][-1] - run['time'][0]:6.1f} s  tracked {100 * tracked:3.0f} %  "
               f"autopilot clock {float(run['autopilot_lag']):+.2f} s (r {float(run['autopilot_lag_score']):.3f})  "
+              f"tension clock {float(run['tension_lag']):+.2f} s (z {float(run['tension_lag_score']):.1f})  "
               f"surface z {float(run['surface_capture_z']):.2f} m  markers {len(run['tether_arclength'])}", flush=True)
     return 0
 

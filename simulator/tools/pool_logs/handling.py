@@ -24,7 +24,7 @@ RUNS = ("free_circle", "free_random", "free_serpentine", "fixed_9m", "fixed_10m"
 def load(folder, name):
     run = dict(np.load(Path(folder) / f"{name}.npz"))
     run["command"] = (run["stick"] - 1500.0) / 400.0
-    run["pull"] = np.interp(run["time"], run["tension_time"],
+    run["pull"] = np.interp(run["time"] + run["tension_lag"], run["tension_time"],
                             np.hypot(run["tension_horizontal"], run["tension_vertical"]))
     return run
 

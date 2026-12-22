@@ -105,6 +105,18 @@ class PoolLogTest(unittest.TestCase):
         self.assertAlmostEqual(self.run_data["tether_nodes"][100, 0, 2], SURFACE_Z - 6.5, delta=0.02)
         self.assertAlmostEqual(float(np.median(self.run_data["tension_vertical"])), 4.0)
 
+    def test_a_slack_run_has_no_tension_clock(self):
+        self.assertEqual((float(self.run_data["tension_lag"]), float(self.run_data["tension_lag_score"])), (0.0, 0.0))
+
+    def test_tension_clock_is_found_from_the_jerks(self):
+        time = np.arange(0.0, 60.0, 0.02)
+        jerk_times = np.cumsum(np.random.default_rng(3).uniform(1.5, 3.5, 20))
+        pulled_back = sum(np.exp(-((time - at) / 0.12) ** 2) for at in jerk_times)
+        tension = 40 * sum(np.exp(-((time - at - 0.7) / 0.05) ** 2) for at in jerk_times)
+        lag, score = dataset.tension_clock(time, pulled_back, time, tension)
+        self.assertAlmostEqual(lag, 0.7, delta=0.03)
+        self.assertGreater(score, 4.0)
+
     def test_runs_are_named_after_their_folder(self):
         runs = dataset.find_runs(self.folder.name)
         self.assertEqual([dataset.run_name(path) for path in runs], ["free_circle"])
