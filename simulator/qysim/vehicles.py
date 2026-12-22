@@ -17,6 +17,11 @@ def shaft_time_constant(force_tau):
     return -force_tau / math.log1p(-math.sqrt(-math.expm1(-1.0)))
 
 
+def thrust_rise_time(shaft_tau):
+    """Time for a bollard thrust step to reach 63.2 %, the inverse of ``shaft_time_constant``."""
+    return -shaft_tau * math.log1p(-math.sqrt(-math.expm1(-1.0)))
+
+
 # Keys are the VehicleParams fields this entry overrides. Every value is traced in the calibration note.
 MODEL_O_ASSIST_GAIN = 3.0  # Reference-filter stiffness scale at full acceleration fraction.
 MODEL_O_PARAMS = {
@@ -252,6 +257,14 @@ class HydroFit:
     bore: tuple | None = None          # propeller diameter of each thruster over ``diameter``; None: all equal
     reach: tuple | None = None         # (lowest, highest) force fraction each thruster settles at; None: ±1
     astern_speed: float | None = None  # published top speed astern [m/s]; None: same drag both ways
+    oblique: float = 1.                # quadratic drag of an axis goes with 0: its own speed, 1: the whole speed
+    munk: float = 0.                   # share of the potential-flow Munk moment a hull with separated flow develops
+    drag_height: tuple | None = None   # z of the line on which (surge, sway) drag acts [m]; None: through the CG
+    rotary_drag: tuple | None = None   # quadratic (roll, pitch, yaw) drag [N m s^2]; None: fitted to ``wmax``
+    coast: tuple | None = None         # propeller slowed only by (water: time to half speed [s], friction: torque
+                                       # over full-speed water torque); None: the driver brakes it
+    reaction: tuple | None = None      # propeller torque of each thruster over (bollard thrust x diameter), signed
+                                       # about its axis; None: the propellers turn in pairs that cancel
 
 
 HYDRO_FITS = {
@@ -260,7 +273,9 @@ HYDRO_FITS = {
                    bore=(.775, .775, .775, .775, 1., 1.),
                    reach=((-1., 1.),) * 4 + ((-1., .8),) * 2,
                    astern_speed=X1_SHEET["speed_astern_kn"]["value"] * _KNOT),
-    "falcon": HydroFit(-.0475, (1., 1.75, 2.), .14, 50., .30, .015, .12),
+    "falcon": HydroFit(-.0475, (1., 1.75, 2.), .14, 50., .30, .015, .12,
+                       drag_height=(.069, .069), rotary_drag=(34., 20., 26.), coast=(.09, .008),
+                       reaction=(0., 0., 0., 0., .12)),
     # Table A1 uses coincident principal axes. Published in-water coefficients
     # already include installation effects; allow only residual losses on this fit.
     "bluerov2_heavy": HydroFit(0., ADDED_INERTIA, .076, 65., .08, .002, .03),
@@ -278,6 +293,11 @@ X1_HYDRO_SOURCES = {
     "wake_loss": "暫定：同軸近距離雙槳損失比例上界，再依軸距與橫距衰減",
     "dry_depth_d": "暫定：槳心高於水面半個槳徑時全槳離水",
     "wet_depth_d": "暫定：槳心在水面下一個槳徑時吸氣消失",
+    "oblique": "由公開水池紀錄反推，非 X1 實測：同框架小型載具斜向移動時，二次阻力跟著合成速率而不是各軸自己的速率。"
+               "可在 0 到 1 之間自由擬合時得 0.97；沒參與擬合的資料中，最斜的一成片段橫移誤差少 26 %（95 % 區間 19–32 %）。"
+               "單軸運動不受影響",
+    "munk": "暫定：開架機身後方水流分離，勢流的 Munk 俯仰力矩不成立。公開水池紀錄七段迴歸得 −2.3（−3.4 到 −1.4）1/m²，"
+            "勢流要 +33.8。X1 三軸附加質量目前取同值，此項對它沒有作用",
     "rating": "推論：官方側視圖（±5 %）可見縱向推進器較大，馬達筒徑約 1.4 倍、導管約 1.3 倍；向量取縱向的 0.5 倍"
               "是為了同時符合官方前進 30、橫移 15、垂直 21 kgf，六具等大做不到。待單具繫樁推力",
     "bore": "官方側視圖量得向量導管外徑約 118 mm、縱向約 153 mm（±5 %），槳徑比假設相同；"
@@ -290,6 +310,20 @@ X1_HYDRO_SOURCES = {
 X1_HYDRO_OFFICIAL = ("reach", "astern_speed")
 
 X1_THRUSTERS = X1_PARAMETERS["thrusters"]["value"]
+
+
+# Hull and shaft values of the larger vehicle that go beyond an estimate from its frame. They come from the one
+# published identification of its class: Proctor 2014 (University of Victoria), 116 kg with a sled underneath.
+FALCON_HYDRO_SOURCES = {
+    "drag_height": "同級公開值換算：Proctor 2014 表 3.1、3.12 的前進阻力作用線在推進器軸線上方 6 mm，照此取在推力線上方；"
+                   "橫移作用線受其掛架影響不能沿用，暫設與前進相同",
+    "rotary_drag": "同級公開值換算：Proctor 2014 表 3.12 橫搖 101.6、俯仰 59.9、偏航 76.9 N·m·s²，"
+                   "依排水體積比 (60/116)^(5/3) 縮小，暫定",
+    "coast": "同級公開值換算：Proctor 2014 圖 3.3，無轉速控制的推進器由 100 % 降到 0 約 1 s，靠水阻與摩擦減速；"
+             "此組使轉速 0.4 s 剩兩成、1.5 s 停止，摩擦取最小可維持推力的比例，暫定",
+    "reaction": "Proctor 2014 第 3.3.4 節：槳的反作用力矩以垂直推進器使機體偏航最明顯，但未給數值。0.12 由滿推力所需軸功率估算"
+                "（約 0.10–0.2），旋向是假設；四具水平推進器假設成對抵消。暫定",
+}
 
 # Trim inputs. Every value is provisional: none is an X1 measurement. The published vehicle
 # (mass, net_buoyancy, gm) is the seawater baseline with the camera and lamps already inside it.

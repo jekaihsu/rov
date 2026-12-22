@@ -36,10 +36,11 @@ class VehicleStepTests(unittest.TestCase):
         rigid = momentum_coriolis(vehicle.rigid_matrix @ motion)
         added = momentum_coriolis(vehicle.added_matrix @ motion)
         lin = np.asarray(vehicle.p.linear_drag)
-        force = -lin[:3] * state.vel - vehicle.quad_drag * state.vel * abs(state.vel)
+        speed = np.sqrt(state.vel @ state.vel)
+        force = -lin[:3] * state.vel - vehicle.quad_drag * state.vel * speed
         torque = -lin[3:] * state.omega - vehicle.quad_rdrag * state.omega * abs(state.omega)
         loads = np.concatenate((force, torque)) - (rigid @ motion + added @ motion)
-        damping = lin + np.concatenate((vehicle.quad_drag, vehicle.quad_rdrag)) * abs(motion)
+        damping = lin + np.concatenate((vehicle.quad_drag * speed, vehicle.quad_rdrag * abs(state.omega)))
         lhs = vehicle.mass_matrix + dt * (rigid + added + np.diag(damping))
         expected = motion + dt * np.linalg.solve(lhs, loads)
         omega = expected[3:]

@@ -205,10 +205,11 @@ Stick meaning depends on `operation_mode` (see `qysim/rc.py`); the viewer only s
 ```text
 t                sim seconds            paused        bool
 pos [n,e,d]      NED m                  q [w,x,y,z]   body→world
+                 (d is the centre of gravity below still water; slightly negative while floating on a wave crest)
 euler [roll,pitch,yaw_0_360] deg        vel [u,v,w]   body m/s
 speed_kn         speed through water
 thrust [6]       -1..1 per thruster (order = world.thrusters)
-thrust_delivered [6]  optional. Hydrodynamic thrust / nominal forward bollard thrust, after
+thrust_delivered [6]  optional. Hydrodynamic thrust / the same thruster's nominal forward bollard thrust, after
                  inflow, hull and wake losses. `state.thrust` stays the lagged force demand
                  and does not include those losses. Absent on older hosts.
 health [6]       0..1 thruster health (impact damage)
@@ -606,7 +607,8 @@ provisional and labelled with their sources in `qysim/sensors.py`; none is an X1
 ideal bool              true when imperfections are off (values are then truth)
 heading deg 0-360       estimated heading (gyro + magnetometer fusion, steel deviation)
 roll, pitch deg         optional attitude estimates including acceleration-induced tilt
-depth m                 pressure depth (thermal and zero offsets, density setting, 2 mm quantisation, noise)
+depth m                 pressure depth (thermal and zero offsets, density setting, pressure of a passing wave,
+                        2 mm quantisation, noise)
 altitude m|null         altimeter: nearest echo in a 25 deg cone; null = no echo or blind zone
 altitude_blind bool     true when the nearest echo is inside the 0.3 m blind zone (realistic layer only)
 range m|null            forward echo sounder, same cone model; range_blind as above
@@ -624,6 +626,12 @@ with the attitude estimate at that sample. Dead reckoning holds the resulting ea
 velocity between pings. DVL altitude is axial, inferred from opposing slant returns on a locally
 planar bottom with at least three valid beams. Pressure depth accounts for the actual water
 density and the configured sensor conversion density. See `docs/reference/ph1-sensors.md`.
+
+On these estimates the vehicle flies the loops of `qysim/stabiliser.py`. A stick is a rate command (with
+`keep_depth` the vertical stick is a climb rate). When yaw, pitch or heave is released the vehicle brakes
+first and then holds the heading, pitch or depth where it stopped, so `depth_hold` follows the measured depth
+until the climb has ended. Fields and channel meanings are unchanged, and the ideal path keeps the earlier law,
+in which the vertical stick moves the set-point. See `docs/reference/real-flight.md`.
 
 Existing fields keep their meaning: `pos`, `q`, `euler`, `vel`, `speed_kn`, `current_here` and
 `current_kn` remain physics truth (they drive rendering and replay). The viewer's real fidelity preset

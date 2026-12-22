@@ -9,7 +9,9 @@ from tools.physics_bench.station import AFTER, RELEASE
 
 class SeaTrials(unittest.TestCase):
     def test_dry_aft_pair_has_no_initial_thrust_but_recovers_on_immersion(self):
-        rows, surface = launch(0.)
+        # Let go with its origin at the waterline, the hull sinks to its floating draught and wets the pair within
+        # 0.07 s. Five centimetres higher the pair is still dry when the thrust is read.
+        rows, surface = launch(-.05)
         _, deep = launch(2.)
         self.assertEqual(surface['aft_pair_100ms_N'], 0.)
         self.assertGreater(deep['aft_pair_100ms_N'], 0.)

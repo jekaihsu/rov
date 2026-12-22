@@ -61,7 +61,7 @@ python -m qysim.server --scenario tether_untangle     # 或 --scenario random --
 
 - **開機時電機是上鎖的**，先解鎖（手把 Y / 鍵盤 Space）。
 - 左撥鈕 **A / S / C**：A 姿態平穩（不能橫滾）、S 運動模式（全向、可 360° 翻滾）、C 在模擬器中同 A。
-- 定深（X / H）：鎖住深度，上下波輪改為調整設定深度。
+- 定深（X / H）：鎖住深度，上下波輪改為升降速度；放開後先煞停，再鎖住停下時的深度。轉向放開後同樣先煞停再鎖航向。
 - LED（Start / L）：0 → 1 → 2 檔。自然光隨深度衰減（約每 10 m 剩 1/e），20 m 以下沒開燈只看得到輪廓；開燈後看得到光錐與被照亮的結構表面。
 - SDK 取得遠端控制權時（`set_remote_control_status("ON")`），手把輸入會被忽略，畫面顯示 SDK REMOTE。
 

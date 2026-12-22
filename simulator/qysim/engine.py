@@ -36,6 +36,8 @@ from .expedition import ensure_expedition
 from .comms import CommsLink
 from .power import PowerSystem
 from .thermal import ThermalModel, water_temperature
+from .unsteady import Unsteadiness
+from .waterline import Waterline
 
 MOTOR_FIELDS = {  # self-test field -> thruster index (see physics.THRUSTERS)
     "motor_left_front": 0, "motor_right_front": 1, "motor_left_rear": 2,
@@ -216,6 +218,8 @@ class Simulator:
         self.vehicle = Vehicle(model_id=self.model_id)
         from .trim import scenario_trim
         self.vehicle.trim_load = scenario_trim(self.vehicle, sc)
+        self.vehicle.unsteady = Unsteadiness(self.vehicle, sc.seed, self.vehicle_id, self.dt)
+        self.vehicle.waterline = Waterline(self.vehicle)
         self.hull_contact = HullContact(self.vehicle)
         self._flow_accel = FlowAccelerometer()
         self._flow_points = hull_flow_points(self.vehicle.definition)
@@ -406,6 +410,15 @@ class Simulator:
     def depth(self) -> float:
         return float(self.vehicle.s.pos[2])
 
+    @property
+    def surface_depth(self) -> float:
+        """Depth below the water surface as it is now. Afloat in a swell ``depth`` goes up and down, this does not."""
+        profile = self.world.current
+        if profile.wave is None or not profile.wave.height_m:
+            return self.depth
+        crest = profile.wave.surface_down(self.vehicle.s.pos, profile._clock, self.world.seabed_depth)
+        return self.depth - float(crest[0])
+
     def latlng(self) -> tuple[float, float]:
         p = self.vehicle.s.pos
         return self.geo.to_geo(p[0], p[1])
@@ -527,6 +540,8 @@ class Simulator:
         bus = getattr(self.power, "bus_v", None)
         if bus is not None:
             v.supply_voltage = float(bus)
+        if measured is not None:
+            thr = v.unsteady.drive(thr)
         v.step(dt, thr, w_tether + self.tool_wrench + operation_wrench, hull_contact=True)
         self.hull_contact.resolve(self.world, v, start, q0, dt, self.t, self.vehicle_id)
         if self.vessel is not None:
@@ -602,6 +617,11 @@ class Simulator:
         if wave is not None and wave.height_m and s.pos[2] < self.vehicle._full_immersion_depth + wave.height_m:
             self.vehicle.disk_surface = wave.surface_down(
                 query[first_disk:], profile._clock, self.world.seabed_depth, with_normals=True)
+        hull = self.vehicle.waterline
+        hull.surface = None
+        if wave is not None and wave.height_m and s.pos[2] < hull.clear_depth + wave.height_m:
+            hull.surface = wave.surface_down(
+                hull.places(s.pos, q_matrix(s.q)), profile._clock, self.world.seabed_depth)
         return flows[0]
 
     @property
@@ -944,7 +964,7 @@ class Simulator:
                            "power": self._sdk_power()}
         if "gps" in types:
             la, ln = self.latlng()
-            online = self.depth < 0.3
+            online = self.surface_depth < 0.3
             data["gps"] = {"online": online, "lat": la if online else 0.0, "lng": ln if online else 0.0, "alt": 0.0,
                            "hdop": 0.9 if online else 99.0, "status": 1 if online else 0,
                            "time": int(time.time() * 1000), "satellite_num": 14 if online else 0}
