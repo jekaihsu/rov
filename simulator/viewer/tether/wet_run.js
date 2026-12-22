@@ -40,7 +40,7 @@ export function createWetRun(line, cable, gate) {
   function draw(points, tether,
       {into = null, vessel = null, camera = null, sleeves = [], now = performance.now()} = {}) {
     if (lift.sleeves !== sleeves && (sleeves.length || lift.sleeves.length)) lift = new SurfaceLift(sleeves);
-    path.trace(points, tether, into, lift);
+    path.trace(points, tether, into, {lift, eye: camera?.position});
     drawLine(tether, points);
     if (!gate.shouldRebuild(now) && cable.mesh.visible) {
       cable.pinStart(points[0]);

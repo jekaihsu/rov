@@ -276,8 +276,9 @@ export class DeployIntro {
     };
   }
 
-  constructor(scene, { spool, start, seabed = 30, assets = {} }) {
+  constructor(scene, { spool, start, seabed = 30, assets = {}, gland = null }) {
     this.scene = scene;
+    this.gland = gland;             // where the cable is clamped, in the vehicle's frame
     this.spool = toThree(spool);
     this.start = toThree(start);
     this.seabed = seabed;
@@ -449,7 +450,7 @@ export class DeployIntro {
       V(-Math.min(0.12, half.x * 0.4), -0.02, half.z * 0.95)];
     this.thrusterPoints = [V(half.x * 0.8, 0, half.z * 0.6), V(-half.x * 0.8, 0, half.z * 0.6),
       V(half.x * 0.8, 0, -half.z * 0.6), V(-half.x * 0.8, 0, -half.z * 0.6)];
-    this.glandPoint = V(0, Math.min(0.06, half.y * 0.3), -half.z * 0.95);
+    this.glandPoint = this.gland ?? V(0, Math.min(0.06, half.y * 0.3), -half.z * 0.95);
   }
 
   /** A-frame angle over the sequence: inboard for the pick-up, outboard to lower, stowed after release. */

@@ -1,17 +1,48 @@
 // Display-only connection for the moving umbilical. The solver still applies loads at the gland.
 // A fixed neck and bend protector are already part of some hulls, so the free cable starts at the cap.
 import * as THREE from 'three';
+import {onItsBack} from './deck_clamp.js';
 
-const DECK_CLAMP_HEIGHT = 0.15;     // a gland this far above the hull's centre sits on its back
+const CLAMP_LEAN = Math.PI / 6;     // a cable that trails aft rises from it at some 60 degrees (footage, an estimate)
+const PULL_AT_M = 0.25;             // the pull is read this far along the cable
+const STAND_M = 0.35;               // the clamp shapes this much cable: it runs along its pull after a third of it
 const EASE_PER_METRE = 4;           // metres of cable over which one metre of offset at the end is taken up
 const EASE_LEAST = 0.3;
 
-/** Unit direction, in model space, in which the cable leaves a hull without a modelled sleeve. */
-export function leaveDirection(gland, out = new THREE.Vector3()) {
-  // Clamped on the back the cable rises at some 60 degrees and trails aft (manufacturer's footage, an
-  // estimate); from a gland in the stern it leaves straight aft.
-  if (gland.y >= DECK_CLAMP_HEIGHT) return out.set(0, Math.sin(Math.PI / 3), -Math.cos(Math.PI / 3));
-  return out.set(0, 0, -1);
+/**
+ * Unit direction, in model space, in which the cable leaves a hull without a modelled sleeve.
+ * toward: from the gland to a point of the cable a little further on.
+ */
+export function leaveDirection(gland, toward, out = new THREE.Vector3()) {
+  // From a gland in the stern it leaves straight aft. The clamp on the back holds it upright and lets it lean toward
+  // the pull. The manufacturer's footage shows this for a cable that trails aft; other directions are assumed alike.
+  if (!onItsBack(gland)) return out.set(0, 0, -1);
+  const aside = Math.hypot(toward.x, toward.z);
+  const lean = Math.min(CLAMP_LEAN, Math.atan2(aside, toward.y));
+  const share = aside > 1e-9 ? Math.sin(lean) / aside : 0;
+  return out.set(toward.x * share, Math.cos(lean), toward.z * share);
+}
+
+// The first node at least PULL_AT_M along the cable from the vehicle.
+function pullPoint(points) {
+  let i = points.length - 1;
+  for (let back = 0; i > 0 && back < PULL_AT_M; i--) back += points[i].distanceTo(points[i - 1]);
+  return points[i];
+}
+
+// Held upright by its clamp, the cable stands clear of the deck before it bends over into its pull; in the footage it
+// has turned within 10 to 15 cm. The solver lets it leave the gland in any direction, so its first nodes are moved
+// out here, by 5 cm at most when the pull is level.
+function standUp(points, into, bend, last) {
+  bend.subVectors(points.at(-1), pullPoint(points)).normalize().sub(into);
+  last.copy(points.at(-1));
+  let along = 0;
+  for (let i = points.length - 2; i > 0; i--) {
+    along += points[i].distanceTo(last);
+    if (along >= STAND_M) break;
+    last.copy(points[i]);
+    points[i].addScaledVector(bend, along * (1 - along / STAND_M) ** 2);
+  }
 }
 
 // The drawn end can lie some centimetres off the solver's last node. Take that up over a stretch of cable,
@@ -39,6 +70,7 @@ export function createTetherOutlet() {
   const local = new THREE.Vector3();
   const world = new THREE.Vector3();
   const into = new THREE.Vector3();
+  const pull = new THREE.Vector3();
   const shift = new THREE.Vector3();
   let hull = null;
   let core = null;
@@ -58,16 +90,21 @@ export function createTetherOutlet() {
       }
     }
     pinTether.into = null;
+    let clamped = false;
     if (core?.geometry) {
       core.localToWorld(world.copy(local));
       pinTether.into = into.set(0, -1, 0).transformDirection(core.matrixWorld);
     } else if (pose && gland) {
       pose.localToWorld(world.copy(gland));
-      pinTether.into = leaveDirection(gland, into).transformDirection(pose.matrixWorld).negate();
+      pose.worldToLocal(pull.copy(points.length > 1 ? pullPoint(points) : world)).sub(gland);
+      pinTether.into = leaveDirection(gland, pull, into).transformDirection(pose.matrixWorld).negate();
+      clamped = onItsBack(gland);
     } else return null;
 
     // Once severed, the last spool-side point is a free tip. Only tail_nodes[0] stays on the hull.
-    if (!state?.broken && points.length > 1) easeOnto(points, world, shift);
+    if (state?.broken || points.length < 2) return world;
+    easeOnto(points, world, shift);
+    if (clamped) standUp(points, into, shift, pull);
     return world;
   }
   pinTether.into = null;

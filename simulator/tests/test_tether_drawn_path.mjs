@@ -11,6 +11,7 @@ const {createDeckLead} = await import('../viewer/tether/deck_lead.js');
 const {DrawnPath, bendShape} = await import('../viewer/tether/drawn_path.js');
 const {CABLE_EI, CABLE_RADIUS_M} = await import('../viewer/tether/jacket.js');
 const {blendNodes, pairNodes} = await import('../viewer/tether/node_blend.js');
+const {createTetherOutlet, leaveDirection} = await import('../viewer/tether/outlet.js');
 
 function vectors(rows) {
   return rows.map(row => new THREE.Vector3(...row));
@@ -109,6 +110,78 @@ test('the ends leave in the directions given to them', () => {
   const {rings} = ringsOf(vectors([[0, 0, 0], [1, -1, 0], [2, -1, 0], [3, 0, 0]]), {pull: () => 2, start, end}, 2001);
   assert.ok(rings[1].clone().sub(rings[0]).angleTo(start) < .05);
   assert.ok(rings.at(-1).clone().sub(rings.at(-2)).angleTo(end) < .05);
+});
+
+// The gap between the drawn pieces and the curve they stand for, seen from the eye: the worst angle in degrees.
+function worstCorner(path, rings, along, eye) {
+  const p = new THREE.Vector3();
+  let worst = 0;
+  for (let k = 1; k < rings.length; k++) {
+    const line = new THREE.Line3(rings[k - 1], rings[k]);
+    for (const part of [.25, .5, .75]) {
+      const u = (along[k - 1] + part * (along[k] - along[k - 1])) * (path.count - 1);
+      const i = Math.min(path.count - 2, Math.floor(u));
+      path.at(i, u - i, p);
+      const gap = line.closestPointToPoint(p, true, new THREE.Vector3()).distanceTo(p);
+      worst = Math.max(worst, gap / Math.max(.2, p.distanceTo(eye)));
+    }
+  }
+  return THREE.MathUtils.radToDeg(worst);
+}
+
+test('a bend close to the lens is drawn as round as the long bows far away', () => {
+  // 30 m of cable in wide bows, and a loop of 25 cm radius half a metre in front of the camera.
+  const far = Array.from({length: 40}, (_, i) => [30 - .75 * i, 2 * Math.sin(.4 * i), .3 * Math.cos(.7 * i)]);
+  const loop = Array.from({length: 14}, (_, i) => [.6 - .25 * Math.sin(.25 * i), .25 - .25 * Math.cos(.25 * i), 0]);
+  const nodes = vectors([...far, ...loop]);
+  const eye = new THREE.Vector3(.4, .2, .5);
+  const pixel = 60 / 1080;                                              // degrees
+  for (const [count, most] of [[97, 4.5], [161, 2.2], [241, 1.3]]) {
+    const rings = vectors(Array.from({length: count}, () => [0, 0, 0]));
+    const path = new DrawnPath().set(nodes, {pull: () => .2, eye});
+    const seen = worstCorner(path, rings, path.place(rings), eye);
+    const blind = new DrawnPath().set(nodes, {pull: () => .2});
+    assert.ok(seen < most * pixel, `${count} rings: ${seen / pixel} pixels`);
+    assert.ok(seen < .4 * worstCorner(blind, rings, blind.place(rings), eye));
+  }
+});
+
+test('the clamp on the back holds the cable upright, leaning toward its pull', () => {
+  const back = new THREE.Vector3(0, .2, .02);
+  const degrees = (x, y, z) => {
+    const out = leaveDirection(back, new THREE.Vector3(x, y, z));
+    assert.ok(Math.abs(out.length() - 1) < 1e-12);
+    return THREE.MathUtils.radToDeg(Math.asin(out.y));
+  };
+  assert.ok(Math.abs(degrees(0, 0, -1) - 60) < 1e-9);                   // trailing aft, as in the footage
+  assert.ok(Math.abs(degrees(.5, -.4, 0) - 60) < 1e-9);                 // over the side
+  assert.ok(Math.abs(degrees(0, 1, 0) - 90) < 1e-9);
+  assert.ok(Math.abs(degrees(.1, 1, 0) - 90 + THREE.MathUtils.radToDeg(Math.atan(.1))) < 1e-9);
+  assert.ok(leaveDirection(back, new THREE.Vector3(1, 0, 0)).x > .49);
+  // A gland in the stern, and one whose hull brings a sleeve that points aft.
+  for (const y of [.05, .15]) {
+    assert.deepEqual(leaveDirection(new THREE.Vector3(0, y, -.2), back).toArray(), [0, 0, -1]);
+  }
+
+  const pose = new THREE.Group();
+  pose.position.set(3, -7, 1);
+  pose.rotation.set(.1, 1.3, -.2);
+  pose.updateMatrixWorld(true);
+  const flat = [[2.4, .2], [1.2, .2], [.6, .2], [.36, .2], [.24, .2], [.12, .2], [0, .2]];
+  const nodes = flat.map(([x, y]) => pose.localToWorld(new THREE.Vector3(x, y, .02)));
+  const host = nodes.map(p => p.clone());
+  const pin = createTetherOutlet();
+  const tip = pin({model: new THREE.Group()}, nodes, {}, pose, back);
+  assert.ok(tip.distanceTo(host.at(-1)) < 1e-9);
+  const height = p => pose.worldToLocal(p.clone()).y - back.y;
+  assert.ok(height(nodes.at(-2)) > .035 && height(nodes.at(-2)) < .055);
+  for (const i of [0, 1, 2, 3]) assert.ok(nodes[i].distanceTo(host[i]) < 1e-9);
+  const path = new DrawnPath().trace(nodes, {tension_rov: 40, tension_spool: 40}, pin.into);
+  const rings = vectors(Array.from({length: 241}, () => [0, 0, 0]));
+  path.place(rings);
+  assert.ok(rings.at(-1).clone().sub(rings.at(-2)).angleTo(pin.into) < THREE.MathUtils.degToRad(4));
+  assert.ok(sharpestTurn(rings) < 6);
+  for (const p of rings) assert.ok(height(p) > -.002);
 });
 
 test('the tube is as thick as the real cable and follows the path', () => {
