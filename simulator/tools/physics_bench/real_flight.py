@@ -260,8 +260,9 @@ def idle_hold(model):
     """Depth hold, sticks centred, still water."""
     data = fly(site, model, 20, [(0, {"keep_depth": 1})])
     rms = np.sqrt(np.mean([data[k][window(data, 10, 20)] ** 2 for k in data if k.startswith("thrust")]))
-    return data, dict(depth_pp_m=peak_to_peak(data, "depth_m", 10, 20), yaw_pp_deg=peak_to_peak(data, "yaw_deg", 10, 20),
-                      thrust_rms_N=float(rms), reversals_hz=reversals(data, 10, 20), chatter_N=chatter(data, 10, 20))
+    return data, dict(depth_pp_m=peak_to_peak(data, "depth_m", 10, 20),
+                      yaw_pp_deg=peak_to_peak(data, "yaw_deg", 10, 20), thrust_rms_N=float(rms),
+                      reversals_hz=reversals(data, 10, 20), chatter_N=chatter(data, 10, 20))
 
 
 def current_hold(model):
@@ -313,9 +314,8 @@ def float_metrics(data, start, stop):
 def float_calm(model):
     """Motors locked, released half a metre down."""
     data = fly(partial(site, 0.5, tether_m=12.0), model, 40, [(0, {"rc_lock": 1})])
-    arrive = np.flatnonzero(data["depth_m"] <= 0.05)
-    return data, dict(rise_s=float(data["time_s"][arrive[0]]) if len(arrive) else math.nan,
-                      **float_metrics(data, 30, 40))
+    rest = data["depth_m"][window(data, 30, 40)].mean()
+    return data, dict(rise_s=first(np.abs(data["depth_m"] - rest) <= 0.05), **float_metrics(data, 30, 40))
 
 
 def float_waves(model):
@@ -354,9 +354,9 @@ def wave_hold(model, depth):
     """Depth hold under the same wave, sticks centred."""
     data = fly(partial(site, depth, WAVE, tether_m=12.0), model, 40, [(0, {"keep_depth": 1})])
     span = (20, 40)
-    return data, dict(depth_pp_m=peak_to_peak(data, "depth_m", *span), roll_pp_deg=peak_to_peak(data, "roll_deg", *span),
-                      pitch_pp_deg=peak_to_peak(data, "pitch_deg", *span), north_pp_m=peak_to_peak(data, "north_m", *span),
-                      east_pp_m=peak_to_peak(data, "east_m", *span), reversals_hz=reversals(data, *span))
+    swings = {f"{name}_pp_{unit}": peak_to_peak(data, f"{name}_{unit}", *span)
+              for name, unit in (("depth", "m"), ("roll", "deg"), ("pitch", "deg"), ("north", "m"), ("east", "m"))}
+    return data, dict(**swings, reversals_hz=reversals(data, *span))
 
 
 def wave_hold_1m(model):
