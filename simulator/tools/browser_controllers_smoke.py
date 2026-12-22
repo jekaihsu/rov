@@ -47,7 +47,7 @@ def check_reconnect(page):
 
 def check(page, profile, number):
     name, mapping, family, accept, back, axis, label = profile
-    page.goto(f'{http_base(8092)}/?ws={ws_base(8792)}&room=x2{number}&quality=performance&play=1&nointro')
+    page.goto(f'{http_base(8092)}/?ws={ws_base(8792)}&room=controllers&quality=performance&play=1&nointro')
     page.wait_for_function('window.__viewer?.S?.vehicle_id', timeout=timeout(120000))
     page.evaluate("""([id, mapping]) => {
       window.__skipRender = true;
