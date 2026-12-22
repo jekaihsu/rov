@@ -45,13 +45,16 @@ class Unsteadiness:
         self._pending = np.zeros((max(1, round(fit.delay_s / dt)), self.motors))
         self._slot = 0
         self._row = BLOCK
-        self._draws = None
+        self._eddies = self._unevenness = None
 
-    def _normals(self):
+    def _next_row(self):
+        """Index of this tick's row in the noise drawn for the current block."""
         if self._row == BLOCK:
-            self._draws = self.rng.standard_normal((BLOCK, 12 + self.motors))
+            draws = self.rng.standard_normal((BLOCK, 12 + self.motors))
+            self._eddies = draws[:, :6] + 1j * draws[:, 6:12]
+            self._unevenness = self._flicker_kick * draws[:, 12:]
             self._row = 0
-        row = self._draws[self._row]
+        row = self._row
         self._row += 1
         return row
 
@@ -68,8 +71,8 @@ class Unsteadiness:
 
     def step(self, dt, speed, density):
         """Advance one tick at relative water ``speed``. Returns (hull wrench in N and N m, thrust factors)."""
-        normals = self._normals()
-        self._flicker = self._flicker_keep * self._flicker + self._flicker_kick * normals[12:]
+        row = self._next_row()
+        self._flicker = self._flicker_keep * self._flicker + self._unevenness[row]
         reach = self.fit.wake_lengths * self.fit.length
         if speed >= self.wake_speed:
             self.wake_speed += (speed - self.wake_speed) * -math.expm1(-speed * dt / reach)
@@ -80,6 +83,6 @@ class Unsteadiness:
         keep = math.exp(-self.fit.breadth * phase)
         kick = math.sqrt(1.0 - keep * keep)
         turn = keep * complex(math.cos(phase), math.sin(phase))
-        self._sway = turn * self._sway + kick * (normals[:6] + 1j * normals[6:12])
+        self._sway = turn * self._sway + kick * self._eddies[row]
         wrench = self._load * (density * self.wake_speed ** 2) * self._sway.real
         return wrench, self.strength * (1.0 + self._flicker)
