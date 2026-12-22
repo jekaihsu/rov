@@ -14,6 +14,7 @@ from qysim import tether_contact, tether_mesh
 from qysim._cable_accel import compiled_available
 from qysim.tether import Tether, TetherParams
 from qysim.tether_reference import CableCase, steady_current_cable
+from qysim.tether_snag import run_turn
 from qysim.world import Box, Cylinder, World
 
 DT = 0.01
@@ -209,6 +210,33 @@ class ContactPoints(unittest.TestCase):
         self.assertLess(np.abs(points[:, 0] - 5.17).min(), 0.02)
         self.assertLess(contacts.dist0[inside].min(), 0.03)
 
+    def test_a_straight_piece_meets_a_corner_square_on(self):
+        block = Box("block", (10.5, 0.53, 15.0), (0.5, 0.5, 2.0), 0.0)
+        x = np.stack([np.linspace(0.13, 20.13, 21), np.zeros(21), np.full(21, 15.0)], axis=1)
+        contacts = tether_contact.build(water(0.0, 60.0, block), x, [0], False, 0.03, 0.35, 0.01)
+        beside = np.flatnonzero(contacts.dist0 < 0.05)
+        self.assertGreater(len(beside), 2)
+        np.testing.assert_allclose(contacts.normal[beside], np.tile([0.0, -1.0, 0.0], (len(beside), 1)), atol=1e-6)
+        np.testing.assert_allclose(contacts.dist0[beside], 0.03, atol=1e-6)
+
+    def test_a_cable_sliding_past_a_corner_is_not_stopped_by_it(self):
+        """The corner presses the line 3 cm aside, so its friction is negligible. It used to be run into head-on."""
+
+        def pulls(*obstacles):
+            gland = np.array([20.0, 0.0, 15.0])
+            line = cable(water(0.0, 60.0, *obstacles), [SPOOL, gland], 20.0, reel_mode="free", snag_hook_tension_n=1e9)
+            loads = []
+            for tick in range(800):
+                velocity = np.array([min(1.0, tick * DT / 4.0), 0.0, 0.0])      # slowly, or the drum rings
+                line.step(DT, tick * DT, gland, IDENTITY, velocity)
+                gland = gland + velocity * DT
+                loads.append(line.tension_rov)
+            return np.array(loads)
+
+        block = Box("block", (10.5, 0.5, 15.0), (0.5, 0.5, 2.0), 0.0)
+        free, passing = pulls(), pulls(block)
+        self.assertLess(np.abs(passing - free)[100:].max(), 2.0)
+
     def test_no_contact_goes_unseen_while_points_stay_inside_their_allowance(self):
         """Move the nodes as far as a contact set allows: whatever then lies in a surface has a contact point by it."""
         obstacles = [Cylinder("pile", (10.0, 0.0, 0.0), (10.0, 0.0, 60.0), 0.5),
@@ -237,6 +265,24 @@ class ContactPoints(unittest.TestCase):
                 length = np.linalg.norm(moved[piece + 1] - moved[piece])
                 self.assertLess(gap.max() * length, spacing, (trial, piece))
         self.assertGreater(inside, 50)
+
+
+class WrapCount(unittest.TestCase):
+    """The snag's wrap must not depend on how many nodes happen to lie beside the obstacle."""
+
+    def turn(self, points, node):
+        x = np.array([(a, b, 5.0) for a, b in points])
+        away = x - np.array([0.0, 0.0, 5.0])                    # a thin upright bar at the origin
+        distance = np.linalg.norm(away, axis=1)
+        return math.degrees(run_turn(distance < 0.3, away / distance[:, None], node, x=x))
+
+    def test_a_straight_cable_past_a_thin_bar_is_not_wound_round_it(self):
+        self.assertEqual(self.turn([(-1.0, .1), (-.15, .1), (0.0, .1), (.15, .1), (1.0, .1)], 1), 0.0)
+
+    def test_a_cable_led_round_the_bar_is(self):
+        led = [(-1.0, .1), (-.05, .1), (.07, .07), (.1, -.05), (.1, -1.0)]
+        self.assertAlmostEqual(self.turn(led, 1), -90.0, places=6)      # the normals turn by 143 degrees
+        self.assertAlmostEqual(self.turn(led[::-1], 1), 90.0, places=6)
 
 
 class SharedWaterSamples(unittest.TestCase):
