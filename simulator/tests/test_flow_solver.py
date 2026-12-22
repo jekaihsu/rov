@@ -3,7 +3,6 @@
 Checks against an exact solution, one published wake experiment and conservation laws.
 """
 import math
-import threading
 import unittest
 from unittest import mock
 
@@ -19,6 +18,9 @@ from qysim.world import Box, Wall, World
 # 1 heights: (heights behind it, deficit). Read off figures of Hansen, Peterka & Cermak 1975 (NASA CR-2540, public
 # domain). The first station lies inside the recirculation bubble, where the instrument was unreliable.
 BLOCK_WAKE = ((0.56, 0.89), (2.55, 0.60), (4.86, 0.42), (7.17, 0.28))
+
+
+ORIGINAL_FINISH = solver.finish
 
 
 def steady(speed=1.0, direction=0.0, turbulence=0.0):
@@ -162,46 +164,44 @@ class BodyFlowTests(unittest.TestCase):
         world.current = steady(direction=77.0)
         np.testing.assert_array_equal(world.current_at_many(spots), direct)
         world.obstacles = list(world.obstacles)
-        solved = solver.BodyFlow.solve
-        try:
-            solver.BodyFlow.solve = None                    # a rebuilt scene must find its solution in the cache
+        with mock.patch.object(solver.BodyFlow, "pieces", None):     # a rebuilt scene finds its solution in the cache
             np.testing.assert_array_equal(world.current_at_many(spots), direct)
-        finally:
-            solver.BodyFlow.solve = solved
 
     def test_a_turning_current_does_not_stop_the_simulation(self):
-        """The directions it needs are solved in the helper thread, with the same result as when solved on the spot."""
+        """Its directions are solved ahead in short pieces, with the same result as when solved on the spot."""
         spots = np.random.default_rng(4).uniform([-10.0, -10.0, 18.0], [20.0, 10.0, 27.0], (40, 3))
-        solve = solver.BodyFlow.solve
-        threads = []
+        finished = []
 
-        def watched(flow, angle, inflow):
-            threads.append(threading.current_thread() is threading.main_thread())
-            return solve(flow, angle, inflow)
+        def finish(pieces):
+            finished.append(pieces)
+            return ORIGINAL_FINISH(pieces)
 
-        def turn(start_kn, prepare):
+        def turn(start_kn, solve_ahead):
             solver._CACHE.clear()
-            solver._COMING.clear()
+            solver._AHEAD.clear()
             world = block_world()
             if not start_kn:
                 world.current = CurrentProfile()
             seen = [world.current_at_many(spots)]
-            threads.clear()
-            world.current.inject(1.0 / KNOT, 60.0, 70.0)
-            with mock.patch.object(solver, "prepare", prepare):
-                for _ in range(130):
-                    world.current.step_gust(0.5)
-                    seen.append(world.current_at_many(spots))
-            return np.array(seen)
+            finished.clear()
+            # The fastest change an instructor can ask for: 180 degrees in 30 s.
+            world.current.inject(1.0 / KNOT, 30.0, 180.0)
+            with mock.patch.object(solver, "solve_ahead", solve_ahead):
+                for i in range(3100):
+                    world.current.step_gust(0.01)
+                    flow = world.current_at_many(spots)
+                    if i % 50 == 0:
+                        seen.append(flow)
+            return np.array(seen), len(finished)
 
-        with mock.patch.object(solver.BodyFlow, "solve", watched):
+        with mock.patch.object(solver, "finish", finish):
             for start_kn in (1.0, 0.0):
                 with self.subTest(start_kn=start_kn):
-                    ahead = turn(start_kn, solver.prepare)
-                    self.assertGreater(len(threads), 0)
-                    self.assertFalse(any(threads))
-                    np.testing.assert_array_equal(ahead, turn(start_kn, lambda key, make: None))
-                    self.assertTrue(all(threads))
+                    ahead, stops = turn(start_kn, solver.solve_ahead)
+                    self.assertEqual(stops, 0)
+                    on_the_spot, stops = turn(start_kn, lambda wanted: None)
+                    self.assertGreaterEqual(stops, 1 if not start_kn else 12)
+                    np.testing.assert_array_equal(ahead, on_the_spot)
 
     def test_still_water_stays_still(self):
         world = block_world()
@@ -308,6 +308,24 @@ class CompiledLoopTests(unittest.TestCase):
             with self.subTest(scene=name):
                 np.testing.assert_allclose(compiled, reference, rtol=0.0, atol=1e-9)
                 self.assertGreater(float(np.abs(compiled).max()), 0.1)
+
+    def test_solver_steps_match_numpy(self):
+        if solver.advance_loop is None:
+            self.skipTest("numba not installed")
+        flow = block_world().structure_flow().solved[0]
+        inflow = np.stack([np.linspace(1.1, 0.7, len(flow.centres[2])), np.full(len(flow.centres[2]), 0.1)], axis=1)
+        compiled = flow.solve(0.6, inflow)
+        flow.solver().advance = solver.advance
+        np.testing.assert_allclose(compiled, flow.solve(0.6, inflow), rtol=0.0, atol=1e-6)
+        self.assertGreater(float(np.abs(compiled).max()), 0.5)
+
+    def test_products_in_portions(self):
+        rng = np.random.default_rng(2)
+        matrix, stack = rng.random((7, 7)), rng.random((5, 7, 11))
+        with mock.patch.object(solver, "BLAS_ALONE", 7 * 7 * 3):
+            out = np.empty_like(stack)
+            solver.products(matrix, stack, out)
+        np.testing.assert_allclose(out, np.einsum("ij,sjk->sik", matrix, stack), rtol=1e-12)
 
 
 if __name__ == "__main__":
