@@ -48,13 +48,13 @@ def on_pieces(x, per_piece=21):
     return ((1.0 - share) * x[:-1, None] + share * x[1:, None]).reshape(-1, 3)
 
 
-def pull_round_a_pole(leg, radius, metres, speed=0.5):
+def pull_round_a_pole(leg, radius, metres, speed=0.5, **params):
     """The vehicle passes a vertical pole ``leg`` metres out, turns a right angle and drags the cable round it."""
     centre = np.array([leg, 0.3 + radius])
     pole = Cylinder("pole", (*centre, 0.0), (*centre, 60.0), radius)
     gland = np.array([leg + 3.0, 0.0, 15.0])
     line = cable(water(0.0, 60.0, pole), [SPOOL, gland], (leg + 3.0) * 1.02, reel_mode="free",
-                 snag_hook_tension_n=1e9)
+                 snag_hook_tension_n=1e9, **params)
     loads = []
     for tick in range(int(metres / speed / DT)):
         velocity = np.array([0.0, speed * min(1.0, tick * DT / 2.0), 0.0])
@@ -146,6 +146,17 @@ class Corner(unittest.TestCase):
         self.assertAlmostEqual(ratio, math.exp(line.p.mu_kinetic * wrap), delta=0.15 * ratio)
         depth = 0.5 - np.linalg.norm(on_pieces(line.x)[:, :2] - centre, axis=1).min()
         self.assertLess(depth, 0.01)
+
+    def test_a_full_mesh_still_gives_a_contact_its_nodes(self):
+        # Near many obstacles the mesh reaches its limit. A corner that then gets no node leaves a long piece running
+        # through the pole: 118 mm deep with 20 pieces, and pulls that swing by 59 N with 32.
+        for leg, most in ((15.0, 20), (40.0, 32)):
+            line, loads, centre = pull_round_a_pole(leg, 0.5, 8.0, mesh_max_segments=most)
+            self.assertLessEqual(len(line.l0), most + tether_mesh.SPARE)
+            depth = 0.5 - np.linalg.norm(on_pieces(line.x)[:, :2] - centre, axis=1).min()
+            self.assertLess(depth, 0.0)
+            late = np.abs(np.diff(loads[len(loads) // 2:, 0]))
+            self.assertLess(np.percentile(late, 99), 4.0)
 
     def test_a_cable_winding_onto_an_anode_stays_out_of_the_steel(self):
         # A piece of 20-30 cm that leaves a round member had no contact between its ends: it passed 6 cm under the

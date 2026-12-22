@@ -46,6 +46,12 @@ REEL_SIZE = 9
 # to near zero length; below this its direction is not a cable tangent and EI / length would
 # exceed the explicit substep's stability limit.
 BEND_MIN_STRETCH = 0.1
+# A slack piece as a column (``_columns``): what its natural bend takes of its length is kept between these shares,
+# and it stiffens by no more than this share of what the explicit substep would carry.
+BOW_LEAST = 0.02
+BOW_MOST = 0.05
+COLUMN_SLOPE = 0.1
+COLUMN_ROWS = 3
 # Shortest rest length a held node may leave on either side of it.
 HELD_MIN_REST_M = 0.02
 # Largest correction of a cable point found inside a surface, m per substep.
@@ -207,6 +213,58 @@ def _bending(l0, lw, ei, w, root_bend, gland_bend):
             gland_bend[2] = sz
 
 
+def _columns(l0, ms, lw, ei, set_radius, loss, h, column):
+    """What each piece carries as a column when it is slack: (greatest push in N, shortening it has at rest, damping).
+
+    A piece of rest length l buckles at Euler's load pi^2 EI / l^2. It is never quite straight: the drum leaves the
+    cable curved with ``set_radius``, which takes l^2 / (24 R^2) of its length. The finest pieces are far stiffer
+    than anything the water does to them; their push is cut where the explicit substep would feel it. Bending the
+    cable costs work that does not come back: ``loss`` is the damping ratio against the column's own stiffness."""
+    for i in range(len(l0)):
+        bow = min(max(l0[i] * l0[i] / (24.0 * set_radius * set_radius), BOW_LEAST), BOW_MOST)
+        mass = ms[i] / lw[i] * l0[i]
+        steepest = COLUMN_SLOPE * mass / (h * h)
+        column[i, 0] = min(math.pi * math.pi * ei / (l0[i] * l0[i]), 2.0 * bow * l0[i] * steepest)
+        column[i, 1] = bow
+        column[i, 2] = 2.0 * loss * math.sqrt(column[i, 0] / (2.0 * bow * l0[i]) * mass)
+
+
+def _push_columns(v, l0, column, w, root_bend, gland_bend):
+    """Push of the slack pieces on their nodes. The two ends get theirs with the bending reactions.
+
+    A column with an initial bow a0 bends to a = a0 / (1 - P / Pc), and it shortens with a^2. Solved for the push:
+    P = Pc (1 - sqrt(e0 / e)) at the shortening e, nothing up to its shortening at rest e0. The push starts gently and
+    never passes Euler's load, so cable pushed together in long pieces still folds, and short pieces keep their length
+    and bend between them. All slack pieces resist changes of their length by the damping."""
+    n = len(l0)
+    for i in range(n):
+        short = 1.0 - w[W_LENGTH, i] / l0[i]
+        if short <= 0.0:
+            continue
+        push = column[i, 2] * ((v[i, 0] - v[i + 1, 0]) * w[W_UX, i] + (v[i, 1] - v[i + 1, 1]) * w[W_UY, i]
+                               + (v[i, 2] - v[i + 1, 2]) * w[W_UZ, i])
+        if short > column[i, 1]:
+            push += column[i, 0] * (1.0 - math.sqrt(column[i, 1] / short))
+        push *= min(w[W_LENGTH, i] / (BEND_MIN_STRETCH * l0[i]), 1.0)       # folded up, it has no direction
+        fx = push * w[W_UX, i]
+        fy = push * w[W_UY, i]
+        fz = push * w[W_UZ, i]
+        w[W_FX, i] -= fx
+        w[W_FY, i] -= fy
+        w[W_FZ, i] -= fz
+        w[W_FX, i + 1] += fx
+        w[W_FY, i + 1] += fy
+        w[W_FZ, i + 1] += fz
+        if i == 0:
+            root_bend[0] += fx
+            root_bend[1] += fy
+            root_bend[2] += fz
+        if i == n - 1:
+            gland_bend[0] += fx
+            gland_bend[1] += fy
+            gland_bend[2] += fz
+
+
 def _pin_forces(x, v, pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, w):
     """Snag pins: a point of the cable held by a feature, force capped at the holding force."""
     for k in range(len(pin_seg)):
@@ -292,13 +350,16 @@ def _axial_solve(w, n, tension, cap):
 
 
 def _substep(x, v, water, water_accel, l0, lw, node, w, broken, h, ea, c_int, cap, reel,
-             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend):
+             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend,
+             column):
     """Forces, axial solve and new velocities of one substep. The kinematic ends are already in place."""
     n = len(x) - 1
     last_free = n if broken else n - 1
     shape(x, w)
     fluid_forces(v, water, water_accel, node, w)
     bending(l0, lw, ei, w, root_bend, gland_bend)
+    if len(column):
+        push_columns(v, l0, column, w, root_bend, gland_bend)
     if len(pin_seg):
         pin_forces(x, v, pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, w)
     # predicted velocities
@@ -400,7 +461,7 @@ def _substep(x, v, water, water_accel, l0, lw, node, w, broken, h, ea, c_int, ca
 def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, broken, h, ea, c_int,
              diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
              pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0,
-             root_velocity=None, spool_sum=None, loads=None, gain=None):
+             root_velocity=None, spool_sum=None, loads=None, gain=None, column=None):
     """One stand-alone substep: places both ends, then runs the shared substep and returns the pull on the ROV."""
     n = len(x) - 1
     node = np.empty((NODE_ROWS, n + 1))
@@ -409,6 +470,7 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
     gland_bend = np.zeros(3)
     wet = np.empty((0, 2)) if loads is None else loads
     factor = np.empty(0) if gain is None else gain
+    pushing = np.empty((0, COLUMN_ROWS)) if column is None else column
     prepare(ms, ma, lw, wet, factor, diameter, cd_normal, cd_tangent, wet_n_per_m, rho, h, node)
     x[0] = spool
     v[0] = 0.0
@@ -418,7 +480,8 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
         x[n] = gland
         v[n] = gland_vel
     substep(x, v, water, water_accel, l0, lw, node, w, broken, h, ea, c_int, cap, reel,
-            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend)
+            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend,
+            pushing)
     if spool_sum is not None:
         for axis in range(3):
             spool_sum[axis] += tension[0] * w[W_UX + axis, 0] - root_bend[axis]
@@ -429,7 +492,7 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
     elif root_velocity is not None and spool_sum is None:
         # Only the reversed offcut transmits its root load to the ROV.
         for axis in range(3):
-            out[axis] = tension[0] * w[W_UX + axis, 0]
+            out[axis] = tension[0] * w[W_UX + axis, 0] - root_bend[axis]
     return out
 
 
@@ -980,7 +1043,7 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
                   substeps, pt_seg, pt_s, anchor, dist0, normal, pt_hard, travel, radius,
                   mu_static, mu_kinetic, stribeck_v, regular_v, chafe, rov_force, peaks, start_step, pin_peak,
                   ei, on_gland, spool_velocity, spool_sum, moving, loads, boat, settling, gain, held, own_hull_data,
-                  reaction, most):
+                  reaction, most, column):
     """Run until a contact pass needs the caller; return the pending substep, or substeps when done.
 
     ``boat``: contact planes of a nearby moving hull (``vessel_contact``), applied at every substep.
@@ -1014,7 +1077,8 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
                 x[n, axis] = end
                 v[n, axis] = gland_vel[axis]
         substep(x, v, water, water_accel, l0, lw, node, w, broken, h, ea, c_int, cap, reel,
-                pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend)
+                pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend,
+                column)
         if moving and not on_gland:
             for axis in range(3):
                 x[0, axis] = spool[axis] + spool_velocity[axis] * h * (step + 1)
@@ -1022,7 +1086,7 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
                     x[n, axis] = gland[axis] + gland_vel[axis] * h * (step + 1)
         for axis in range(3):
             if on_gland:
-                rov_force[axis] += tension[0] * w[W_UX + axis, 0] / substeps
+                rov_force[axis] += (tension[0] * w[W_UX + axis, 0] - root_bend[axis]) / substeps
                 continue
             spool_sum[axis] += tension[0] * w[W_UX + axis, 0] - root_bend[axis]
             if not broken:
@@ -1058,6 +1122,8 @@ prepare = _prepare
 shape = _shape
 fluid_forces = _fluid_forces
 bending = _bending
+columns = _columns
+push_columns = _push_columns
 pin_forces = _pin_forces
 axial_solve = _axial_solve
 substep = _substep
@@ -1076,6 +1142,8 @@ if njit is not None:
     shape = njit(cache=True)(_shape)
     fluid_forces = njit(cache=True)(_fluid_forces)
     bending = njit(cache=True)(_bending)
+    columns = njit(cache=True)(_columns)
+    push_columns = njit(cache=True)(_push_columns)
     pin_forces = njit(cache=True)(_pin_forces)
     axial_solve = njit(cache=True)(_axial_solve)
     substep = njit(cache=True)(_substep)
