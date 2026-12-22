@@ -5,6 +5,7 @@
 // is restored unchanged. Scenario weather adds the refracted sun and rain rings to the window.
 import * as THREE from 'three';
 import { WATER_COMMON, shareWaterUniforms, DAYLIGHT_PHASE, WATER_BACKGROUND_ORDER } from './water_optics.js';
+import { SEA_WAVES_GLSL, seaUniforms, setSea } from './sea_waves.js';
 
 const surfaces = new WeakMap();
 const forward = new THREE.Vector3();
@@ -13,7 +14,7 @@ const CRITICAL_COS = Math.cos(Math.asin(1 / 1.333)).toFixed(4);
 
 function surfaceMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: shareWaterUniforms({uWave: {value: 0}}),
+    uniforms: shareWaterUniforms(seaUniforms()),
     side: THREE.DoubleSide,
     depthWrite: false,
     fog: false,
@@ -25,7 +26,7 @@ function surfaceMaterial() {
       }`,
     fragmentShader: /* glsl */ `
       ${WATER_COMMON}
-      uniform float uWave;
+      ${SEA_WAVES_GLSL}
       varying vec3 vWorld;
       void main() {
         vec3 view = normalize(vWorld - cameraPosition);
@@ -33,9 +34,8 @@ function surfaceMaterial() {
                                      1.0,
                                      0.025 * sin(vWorld.z * 1.7 - uWaterTime * 0.7)));
         if (uWave > 0.0) {
-          vec2 slope = vec2(0.46, 0.21) * cos(dot(vWorld.xz, vec2(0.46, 0.21)) - uWaterTime * 1.25)
-            + 0.36 * vec2(-0.26, 0.61) * cos(dot(vWorld.xz, vec2(-0.26, 0.61)) - uWaterTime * 1.55);
-          normal = normalize(normal - vec3(slope.x, 0.0, slope.y) * uWave);
+          vec3 surface = seaSurface(vWorld.xz);
+          normal = normalize(normal - vec3(surface.y, 0.0, surface.z));
         }
         if (uWaterRain > 0.0) {
           // Raindrop impacts: expanding rings that tilt the surface and break up the window.
@@ -127,7 +127,8 @@ export function updateWaterSurface(surface, camera, scene, low, beauty = false) 
   let data = surfaces.get(surface);
   if (!data && low) return;
   if (!data) data = install(surface, scene);
-  data.material.uniforms.uWave.value = scene.userData.waveAmplitude ?? 0;
+  const sea = scene.userData.seaWaves;
+  setSea(data.material.uniforms, sea?.waves, sea?.time ?? 0);
   const below = camera.position.y < 0;
   const depth = -camera.position.y;
   data.shafts.visible = !low && beauty && below && depth < 15;

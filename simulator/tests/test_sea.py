@@ -1,5 +1,11 @@
-"""Irregular sea (qysim/sea.py) against linear wave theory and the statistics of a Gaussian sea."""
+"""Irregular sea (qysim/sea.py) against linear wave theory and the statistics of a Gaussian sea.
+
+``python -m tests.test_sea --write`` renews the host description that the viewer's test_sea_waves.mjs draws from.
+"""
+import json
 import math
+from pathlib import Path
+import sys
 import unittest
 
 import numpy as np
@@ -7,6 +13,22 @@ import numpy as np
 from qysim import sea, vessel
 from qysim.flow import AiryWave, CurrentProfile
 from qysim.sea import IrregularSea
+
+
+DESCRIPTION = Path(__file__).with_name("fixtures") / "sea_waves.json"
+
+
+def host_description():
+    """What clients learn about a regular wave and a sea, and where the host has the surface (m, up)."""
+    out = []
+    for wave in (AiryWave(0.6, 5.0, 75.0), IrregularSea(0.45, 4.0, 75.0)):
+        profile = CurrentProfile(wave=wave)
+        profile.reseed(5)
+        spots = [[3.0, -7.0], [40.0, 12.0], [-25.0, 60.0]]
+        rows = [[t, np.round(-profile.wave.surface_down(spots, t, 32.0), 5).tolist()]
+                for t in (0.0, 1.7, 900.0, 3600.0)]
+        out.append({"world": {"seabed_depth": 32.0, "current": profile.as_dict(32.0)}, "spots": spots, "rows": rows})
+    return out
 
 
 def heights(wave, seconds, dt=0.25, depth=32.0, spot=(3.0, -2.0)):
@@ -68,6 +90,15 @@ class StatisticsTests(unittest.TestCase):
         self.assertGreater(float(np.abs(profile.sample_many(spots, 30.0) - other.sample_many(spots, 30.0)).max()), 0.05)
         self.assertEqual(profile.as_dict()["wave"], {"height_m": 0.5, "period_s": 4.0, "direction_deg": 75.0,
                                                      "irregular": True, "peakedness": 2.1, "seed": 42})
+
+    def test_clients_get_every_wave_of_the_sea(self):
+        stored = json.loads(DESCRIPTION.read_text(encoding="utf-8"))
+        for old, new in zip(stored, host_description(), strict=True):
+            self.assertEqual(old["world"]["current"].keys(), new["world"]["current"].keys())
+            for a, b in zip(old["rows"], new["rows"], strict=True):
+                np.testing.assert_allclose(a[1], b[1], atol=2e-5)
+            np.testing.assert_allclose(old["world"]["current"]["wave"].get("components", 0),
+                                       new["world"]["current"]["wave"].get("components", 0), atol=1e-6)
 
     def test_bad_values_are_rejected(self):
         for bad in ((-0.1, 4.0, 0.0), (0.5, 0.0, 0.0), (0.5, 4.0, math.nan), (0.5, 4.0, 0.0, 0.5)):
@@ -162,4 +193,7 @@ class SpectrumTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if "--write" in sys.argv:
+        DESCRIPTION.write_text(json.dumps(host_description(), separators=(",", ":")) + "\n", encoding="utf-8")
+    else:
+        unittest.main()

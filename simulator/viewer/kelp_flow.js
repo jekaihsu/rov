@@ -1,12 +1,13 @@
 // Kelp and seagrass bending driven by the host's water flow (see flow_field.js).
 //
-// A 5 x 5 grid of three-space flow vectors near the seabed is uploaded as a uniform array; the
+// A 9 x 9 grid of three-space flow vectors near the seabed (3 m apart, enough for the wake of a large
+// pile or a pen) is uploaded as a uniform array; the
 // kelp vertex shader and the CPU replica used by photo observations (observation_camera.js) read
 // it with the same bilinear lookup, so blades lean and stir with the local current, gusts and
 // structure wakes. Without a host grid every cell holds the vehicle's `current_here`.
 import * as THREE from 'three';
 
-export const KELP_GRID = 5;
+export const KELP_GRID = 9;
 const STIR_SPEED = 0.25;     // m/s at which the idle flutter reaches full amplitude
 const STIR_MIN = 0.15;       // residual flutter in slack water
 

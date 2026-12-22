@@ -487,6 +487,8 @@ export class Environment {
     this.reef?.update(t, this.fishSchools?.vehicle);
     this.uniforms.uTime.value = t;
     if (flow) this.uniforms.uFlow.value.lerp(flow, 1 - Math.exp(-dt));
+    flowField?.anchor?.(state, performance.now());
+    this.scene.userData.waterFlow = {field: flowField, t};         // carries the marine snow (fx/suspension.js)
     updateKelpFlow(this.uniforms, flowField, this.uniforms.uFlow.value, -this.seabedY, performance.now());
     const under = camera.position.y < 0;
     for (const updateRange of this.habitatRanges) updateRange(camera.position);

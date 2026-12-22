@@ -147,6 +147,32 @@ class StaticOnceMergeTests(unittest.TestCase):
         self.assertEqual(merged['vehicle'], full['vehicle'])
         self.assertEqual(merged['campaign'], full['campaign'])
 
+    def test_fine_flow_grid_goes_only_to_clients_that_ask(self):
+        host = SimHost(Simulator('monopile_current', 42))
+        player = host.room.join('Pilot')
+        plain, near, both = object(), object(), object()
+        host.remember_caps(plain, {'caps': [STATIC_ONCE]})
+        host.remember_caps(near, {'caps': ['flow_near']})
+        self.assertEqual(host.remember_caps(both, {'caps': [STATIC_ONCE, 'flow_near', 'unknown']}),
+                         (STATIC_ONCE, 'flow_near'))
+        for sock in (None, plain):
+            self.assertNotIn('flow_near', json.loads(host.viewer_payload(host.room, player, ws=sock)))
+        self.assertNotIn('flow_near', host.viewer_state(host.room, player))
+        grid = json.loads(host.viewer_payload(host.room, player, ws=near))['flow_near']
+        self.assertEqual(grid['size'], [9, 9, 3])
+        self.assertEqual(len(grid['cm_s']), 9 * 9 * 3 * 3)
+        previous = json.loads(host.viewer_payload(host.room, player, ws=both))
+        self.assertEqual(previous['flow_near'], grid)
+        sent = 0
+        sim = host.room.vehicles[player.vehicle_id]
+        for _ in range(100):                         # one second: two refreshes, otherwise omitted
+            host.room.step(.01)
+            wire = json.loads(host.viewer_payload(host.room, player, ws=both))
+            sent += 'flow_near' in wire
+            previous = self._merge(previous, wire)
+            self.assertEqual(previous['flow_near']['seq'], sim.flow_near_state()['seq'])
+        self.assertEqual(sent, 2)
+
     def test_world_change_forces_full_snapshot(self):
         host = SimHost(Simulator('open_water', 42))
         player = host.room.join('Pilot')

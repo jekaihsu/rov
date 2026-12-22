@@ -5,6 +5,11 @@
 // interpolates it trilinearly (clamped at the grid edges) and blends between refreshes so the
 // cues move with the same turbulence, tide and structure wakes that push the vehicle. Without a
 // grid (older hosts, replays) `ready` stays false and callers keep their own fallback.
+//
+// A client with the `flow_near` capability also gets a finer grid of the water in front of the vehicle, fine
+// enough for the eddies behind a pile. LocalFlow puts it inside the coarse one. The grids are up to a second
+// old when they are drawn, but every state brings the water velocity at the vehicle itself: near the vehicle
+// the grids only supply the differences to it, so waves and gusts reach the particles without delay.
 
 const BLEND_MS = 500;
 
@@ -94,6 +99,86 @@ export class FlowField {
   }
 }
 
+const EDGE_M = 1;            // the fine grid fades into the coarse one over this distance
+const ANCHOR_M = 6;          // the reading at the vehicle counts for the water within about this distance
+
+/** How far (n, e, d) is inside the grid: 0 at its faces or outside, 1 from EDGE_M inwards. */
+function insideGrid(grid, n, e, d) {
+  const at = [n, e, d];
+  let share = 1;
+  for (let c = 0; c < 3; c++) {
+    const from = at[c] - grid.origin[c];
+    const margin = Math.min(from, grid.step[c] * (grid.size[c] - 1) - from);
+    share = Math.min(share, margin / EDGE_M);
+  }
+  return Math.max(0, share);
+}
+
+/** The water around the vehicle as it is drawn: coarse grid, fine grid inside it, and the reading at the vehicle. */
+export class LocalFlow {
+  constructor(blendMs = BLEND_MS) {
+    this.far = new FlowField(blendMs);
+    this.near = new FlowField(blendMs);
+    this.pos = null;
+    this.offset = [0, 0, 0];
+    this._fine = [0, 0, 0];
+    this._own = [0, 0, 0];
+  }
+
+  get ready() {
+    return this.far.ready;
+  }
+
+  /** Accept the grids of a host state. */
+  ingest(state, nowMs) {
+    this.far.ingest(state?.flow_field, nowMs);
+    this.near.ingest(state?.flow_near, nowMs);
+    if (state && !state.flow_near) this.near.current = null;
+  }
+
+  /** Match the grids to the water velocity that the displayed state reports at the vehicle. */
+  anchor(state, nowMs) {
+    const here = state?.current_here;
+    this.pos = Array.isArray(here) && Array.isArray(state.pos) ? state.pos : null;
+    if (!this.pos) return;
+    const own = this._grids(this.pos[0], this.pos[1], this.pos[2], nowMs, this._own);
+    for (let c = 0; c < 3; c++) this.offset[c] = here[c] - (own ? own[c] : 0);
+  }
+
+  _grids(n, e, d, nowMs, out) {
+    if (!this.far.sample(n, e, d, nowMs, out)) return null;
+    const share = this.near.current ? insideGrid(this.near.current, n, e, d) : 0;
+    if (share > 0) {
+      const fine = this.near.sample(n, e, d, nowMs, this._fine);
+      for (let c = 0; c < 3; c++) out[c] += (fine[c] - out[c]) * share;
+    }
+    return out;
+  }
+
+  /** NED velocity at (n, e, d), or null without a coarse grid. */
+  sample(n, e, d, nowMs, out = [0, 0, 0]) {
+    if (!this._grids(n, e, d, nowMs, out)) return null;
+    if (this.pos) {
+      const away = Math.hypot(n - this.pos[0], e - this.pos[1], d - this.pos[2]) / ANCHOR_M;
+      const share = Math.exp(-away * away);
+      for (let c = 0; c < 3; c++) out[c] += this.offset[c] * share;
+    }
+    return out;
+  }
+
+  /** Horizontal extent of the coarse grid: [n0, e0, stepN, stepE, countN, countE]. */
+  horizontalBox() {
+    return this.far.horizontalBox();
+  }
+}
+
+/** The state without its fine flow grid, for mission recordings: a replay shows the coarse grid. */
+export function withoutFineFlow(state) {
+  if (!state?.flow_near) return state;
+  const {flow_near: _, ...rest} = state;
+  return rest;
+}
+
 export function createFlowField() {
-  return new FlowField();
+  return new LocalFlow();
 }

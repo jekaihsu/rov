@@ -1004,7 +1004,7 @@ class World:
 
     def as_dict(self) -> dict:
         return {"seabed_depth": self.seabed_depth, "obstacles": [o.as_dict() for o in self.obstacles],
-                "current": self.current.as_dict(), "world_seed": self.world_seed, "generation_version": 1,
+                "current": self.current.as_dict(self.seabed_depth), "world_seed": self.world_seed, "generation_version": 1,
                 "biome": self.biome, "terrain": self.terrain.as_dict() if self.terrain is not None else None,
                 "habitat": {"entities": self.habitat_entities,
                             "fish_schools": [{"id": s["id"], "pos": s["pos"].round(4).tolist(),

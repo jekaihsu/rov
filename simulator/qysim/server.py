@@ -39,7 +39,7 @@ from .link_loss import LINK_LOSS_S
 from .room import Room
 from .start_point import apply_near_target_start
 from .weather import parse_weather
-from .state_wire import STATIC_ONCE, StaticOnceTracker, parse_caps
+from .state_wire import FLOW_NEAR, STATIC_ONCE, StaticOnceTracker, parse_caps
 
 ROOT = Path(__file__).resolve().parents[1]
 VIEWER_DIR = ROOT / "viewer"
@@ -218,6 +218,8 @@ class SimHost:
         """
         room = room or self.room
         state = self.viewer_state(room, player)
+        if FLOW_NEAR in self.client_caps.get(ws, ()):
+            state["flow_near"] = room.vehicles[state["vehicle_id"]].flow_near_state()
         tracker = self.static_once.get(ws) if ws is not None else None
         if tracker is not None:
             stripped = tracker.strip(state)

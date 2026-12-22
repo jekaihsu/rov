@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { renderQualityState } from '../render_quality.js';
 import { underwaterWeather, refractedCosine, weatherPreset } from './weather.js';
 import { waterUniforms } from './water_optics.js';
+import { SEA_WAVES_GLSL, seaUniforms, seaWaves, setSea } from './sea_waves.js';
 
 // Light rig the underwater optics were calibrated against (fx/water_optics.js LAMP_SCALE, SURFACE_DAYLIGHT).
 export const UNDERWATER_DAYLIGHT = Object.freeze({
@@ -245,21 +246,12 @@ const SKY_FRAGMENT = /* glsl */ `
   }
 `;
 
-const WAVE_GLSL = /* glsl */ `
-  uniform float uTime;
-  uniform float uWave;
-  float crest(vec2 p) {
-    return sin(dot(p, vec2(0.46, 0.21)) - uTime * 1.25)
-      + 0.36 * sin(dot(p, vec2(-0.26, 0.61)) - uTime * 1.55);
-  }
-`;
-
 const SEA_VERTEX = /* glsl */ `
-  ${WAVE_GLSL}
+  ${SEA_WAVES_GLSL}
   varying vec3 vWorld;
   void main() {
     vec4 world = modelMatrix * vec4(position, 1.0);
-    if (uWave > 0.0) world.y += uWave * crest(world.xz);
+    if (uWave > 0.0) world.y += seaSurface(world.xz).x;
     vWorld = world.xyz;
     gl_Position = projectionMatrix * viewMatrix * world;
   }
@@ -269,7 +261,8 @@ const SEA_FRAGMENT = /* glsl */ `
   ${SKY_GLSL}
   uniform sampler2D tNormals;
   uniform float uHasNormals;
-  ${WAVE_GLSL}
+  uniform float uTime;
+  ${SEA_WAVES_GLSL}
   uniform float uRain;
   uniform float uSimple;
   uniform vec3 uBody;
@@ -301,11 +294,9 @@ const SEA_FRAGMENT = /* glsl */ `
     vec3 normal = seaNormal(vWorld.xz, distance);
     float foam = 0.0;
     if (uWave > 0.0) {
-      vec2 p = vWorld.xz;
-      float h = crest(p);
-      vec2 slope = vec2(crest(p + vec2(0.1, 0.0)) - h, crest(p + vec2(0.0, 0.1)) - h) * 10.0;
-      normal = normalize(normal - vec3(slope.x, 0.0, slope.y) * uWave);
-      foam = smoothstep(0.75, 1.3, h + normal.z * 0.24) * smoothstep(0.12, 0.9, uWave);
+      vec3 surface = seaSurface(vWorld.xz);
+      normal = normalize(normal - vec3(surface.y, 0.0, surface.z));
+      foam = smoothstep(0.75, 1.3, surface.x / uWave + normal.z * 0.24) * smoothstep(0.12, 0.9, uWave);
     }
     if (uRain > 0.0 && distance < 45.0) {
       vec2 cell = vWorld.xz * 5.0;
@@ -386,10 +377,9 @@ function createSea(uniforms) {
       uBody: {value: new THREE.Vector3()},
       uHazeRate: {value: 0},
       uRain: {value: 0},
-      uWave: {value: 0},
       uSimple: {value: 0},
       uGlint: {value: 1}
-    }),
+    }, seaUniforms()),
     vertexShader: SEA_VERTEX,
     fragmentShader: SEA_FRAGMENT,
     transparent: true,
@@ -476,6 +466,9 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
   const surfaceColours = new WeakMap();
   const reviewSky = new URLSearchParams(globalThis.location?.search || '').get('sky');
   let appliedWeather;
+  let seaOf = null;
+  let seaWeather = null;
+  let waves = seaWaves(null);
   let flickerTime = 0;
   const waterTint = new THREE.Color(1, 1, 1);
   const scratchColour = new THREE.Color();
@@ -507,9 +500,7 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
       ? {...weather, cloud_cover: table[reviewSky].overcast} : weather;
     preset = weatherPreset(table, name, skyWeather);
     scene.userData.weatherLight = weather ? waterTint : null;
-    sea.material.uniforms.uWave.value = (Math.min(9, Math.max(0, weather?.sea_state ?? 0)) / 5) ** 2;
     sea.material.uniforms.uRain.value = Math.max(0, Math.min(1, weather?.rain ?? 0));
-    scene.userData.waveAmplitude = sea.material.uniforms.uWave.value;
     sunDirection(preset, direction);
     if (weather?.time_of_day === 'dusk') {
       direction.x *= -1;
@@ -622,10 +613,11 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
   /**
    * Per frame, before rendering. `view` is the camera mode: the top-down map view keeps the underwater rig and
    * no sea so the vehicle stays visible from above. `surface` (the viewer's flat surface) is hidden while the
-   * sea shows. Automatic quality's fallback (effects suppressed) drops the shadow pass.
+   * sea shows. Automatic quality's fallback (effects suppressed) drops the shadow pass. `time` is the displayed
+   * host time: physical waves are drawn at the moment the vehicle is.
    */
   function update({camera, world = null, dt = 0, view = 'chase', surface = null, renderer = null,
-    sky: named = null} = {}) {
+    sky: named = null, time = null} = {}) {
     const effectsSuppressed = !!(renderer && renderQualityState(renderer)?.effectsSuppressed);
     const name = Object.hasOwn(table, named || '') ? named : daylightPresetFor(world);
     const waterType = world?.scenario?.water_type ?? null;
@@ -637,6 +629,16 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
       applyPreset(name, waterType, weather);
       above = null;
     }
+    if (seaOf !== world || seaWeather !== weather) {
+      seaOf = world;
+      seaWeather = weather;
+      waves = seaWaves(world);
+    }
+    sea.material.uniforms.uTime.value += dt;
+    // The same waves for the surface seen from below (fx/surface.js).
+    const seaTime = waves.physical && Number.isFinite(time) ? time : sea.material.uniforms.uTime.value;
+    setSea(sea.material.uniforms, waves, seaTime);
+    scene.userData.seaWaves = {waves, time: seaTime};
     const nowAbove = camera.position.y > 0 && view !== 'top';
     sky.visible = nowAbove;
     sea.visible = nowAbove;
@@ -683,7 +685,6 @@ export function createDaylight(scene, {base = 'models/', normals = null, presets
     }
     sky.position.copy(camera.position);
     sea.position.set(camera.position.x, 0, camera.position.z);
-    sea.material.uniforms.uTime.value += dt;
     sky.material.uniforms.uCloudTime.value += dt * 0.0016;
     if (scene.background?.isColor) scene.background.copy(body);
     if (scene.fog) {

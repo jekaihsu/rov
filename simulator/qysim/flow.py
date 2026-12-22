@@ -786,13 +786,14 @@ class CurrentProfile:
     def at(self, depth: float, seabed: float) -> np.ndarray:
         return self.at_many(np.array([depth], float), seabed)[0]
 
-    def as_dict(self):
+    def as_dict(self, depth: float | None = None):
+        """Definition for clients; with the water depth (m) a sea also lists its waves, so it can be drawn exactly."""
         out = {k: getattr(self, k) for k in ("surface_kn", "surface_dir", "mid_kn", "mid_dir",
                                              "bottom_kn", "bottom_dir", "turbulence")}
         if self.tide is not None:
             out["tide"] = self.tide.as_dict()
         if self.wave is not None:
-            out["wave"] = self.wave.as_dict() if hasattr(self.wave, "as_dict") else asdict(self.wave)
+            out["wave"] = self.wave.as_dict(depth) if hasattr(self.wave, "as_dict") else asdict(self.wave)
         if self.bypass_flow:
             out["bypass_flow"] = True
         if self.pycnocline_m:
