@@ -6,6 +6,7 @@ import {sternJacket} from './deck_lead.js';
 import {DrawnPath} from './drawn_path.js';
 import {blendNodes} from './node_blend.js';
 import {cableTensionColor} from './snag_focus.js';
+import {SurfaceLift} from './surface_lift.js';
 
 const TRACE = 256;              // points of the thin line; every node gets one
 
@@ -17,6 +18,7 @@ export function createWetRun(line, cable, gate) {
   const trace = Array.from({length: TRACE}, () => new THREE.Vector3());
   const along = [];
   const color = new THREE.Color();
+  let lift = new SurfaceLift();
 
   function drawLine(tether, points) {
     const {position, color: tint} = line.geometry.attributes;
@@ -31,9 +33,14 @@ export function createWetRun(line, cable, gate) {
     tint.needsUpdate = true;
   }
 
-  /** points: display nodes, spool to vehicle. into: direction in which the cable enters the hull, or null. */
-  function draw(points, tether, {into = null, vessel = null, camera = null, now = performance.now()} = {}) {
-    path.trace(points, tether, into);
+  /**
+   * points: display nodes, spool to vehicle. into: direction in which the cable enters the hull, or null.
+   * sleeves: parts of the site drawn thicker than they collide (StructureSet.sleeves).
+   */
+  function draw(points, tether,
+      {into = null, vessel = null, camera = null, sleeves = [], now = performance.now()} = {}) {
+    if (lift.sleeves !== sleeves && (sleeves.length || lift.sleeves.length)) lift = new SurfaceLift(sleeves);
+    path.trace(points, tether, into, lift);
     drawLine(tether, points);
     if (!gate.shouldRebuild(now) && cable.mesh.visible) {
       cable.pinStart(points[0]);

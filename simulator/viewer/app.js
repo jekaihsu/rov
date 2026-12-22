@@ -1087,7 +1087,8 @@ function renderTether(dt) {
     fracture ??= createFracture(scene, cable);
     fracture.update(tetherDisp, t, outlet);
   }
-  wetRun.draw(tetherDisp, t, {into: pinTether.into, vessel: renderState.state?.vessel, camera});
+  wetRun.draw(tetherDisp, t, {into: pinTether.into, vessel: renderState.state?.vessel, camera,
+    sleeves: structureSet?.sleeves});
 }
 
 /* ═════════════════════════ deploy intro + pilot PiP ═════════════════════════ */

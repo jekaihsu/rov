@@ -9,7 +9,8 @@
 // the lead over the stern.
 //
 // Every node gets a ring of the tube, so the drawn cable never cuts a corner off, and the other rings go where the
-// cable bends. Presentation only; loads and contacts come from the host.
+// cable bends. Where a structure is drawn thicker than it collides, the line is lifted onto it (surface_lift.js).
+// Presentation only; loads and contacts come from the host.
 import * as THREE from 'three';
 import {CABLE_EI} from './jacket.js';
 
@@ -64,17 +65,20 @@ export class DrawnPath {
     this.lengths = [];
     this.sigmas = [];
     this.bends = [];                        // per half piece: angle turned near the node
+    this.lift = null;                       // SurfaceLift or null
     this._curvature = [];
   }
 
   /**
    * points: Vector3 per node, spool to vehicle. pull(i): tension in N at node i.
    * start, end: optional unit directions along the cable (towards the vehicle) at its two ends.
+   * lift: optional SurfaceLift for the parts of the site drawn thicker than they collide. The two ends stay put.
    */
-  set(points, {pull = null, start = null, end = null, ei = CABLE_EI} = {}) {
+  set(points, {pull = null, start = null, end = null, ei = CABLE_EI, lift = null} = {}) {
     const n = points.length;
     this.count = n;
     this.points = points;
+    this.lift = lift?.watch(points) ?? null;
     if (n < 2) return this;
     grow(this.tangents, n);
     grow(this.arcs, n);
@@ -96,15 +100,16 @@ export class DrawnPath {
 
   /**
    * The cable of a host packet, whose tension is taken to run evenly from spool to vehicle.
-   * into: unit direction in which it enters the hull, or null. A severed cable ends free.
+   * into: unit direction in which it enters the hull, or null. A severed cable ends free. lift: see set().
    */
-  trace(points, tether, into = null) {
+  trace(points, tether, into = null, lift = null) {
     const spool = tether?.tension_spool || 0;
     const vehicle = tether?.tension_rov || 0;
     const last = Math.max(1, points.length - 1);
     return this.set(points, {
       pull: i => spool + (vehicle - spool) * i / last,
       end: tether?.broken ? null : into,
+      lift,
     });
   }
 
@@ -156,7 +161,14 @@ export class DrawnPath {
     out.lerpVectors(points[i], points[i + 1], t);
     out.addScaledVector(arcs[i], -length * length / 2 * t * (1 - t));
     out.addScaledVector(tangents[i], first).addScaledVector(this._arcEnd(i, 0, chordA), -first);
-    return out.addScaledVector(tangents[i + 1], second).addScaledVector(this._arcEnd(i, 1, chordA), -second);
+    out.addScaledVector(tangents[i + 1], second).addScaledVector(this._arcEnd(i, 1, chordA), -second);
+    return this.lift ? this.lift.apply(out) : out;
+  }
+
+  /** The drawn place of node i. */
+  node(i, out) {
+    out.copy(this.points[i]);
+    return this.lift && i > 0 && i < this.count - 1 ? this.lift.apply(out) : out;
   }
 
   /**
@@ -169,7 +181,7 @@ export class DrawnPath {
     if (spans < pieces) return this._even(rings, along);
     const extra = this._share(spans - pieces);
     let k = 0;
-    rings[k].copy(this.points[0]);
+    this.node(0, rings[k]);
     along[k++] = 0;
     for (let i = 0; i < pieces; i++) {
       const early = extra[2 * i];
@@ -180,7 +192,7 @@ export class DrawnPath {
       for (let j = late; j >= 1; j--) {
         k = this._ring(rings, along, k, i, 1 - spread(j / (late + 1), this._tightness(2 * i + 1)));
       }
-      rings[k].copy(this.points[i + 1]);
+      this.node(i + 1, rings[k]);
       along[k++] = (i + 1) / pieces;
     }
     return along;

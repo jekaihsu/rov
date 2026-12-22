@@ -160,6 +160,7 @@ class StructureSet {
     this.entries = new Map();
     this.seabedY = -(world.seabed_depth ?? 30);
     this.rocks = [];
+    this.sleeves = [];              // drawn thicker than the collider: {a, b, radius}, see tether/surface_lift.js
   }
 
   /** Add one mesh drawn for the named colliders; the first name owns the mesh for snag highlighting. */
@@ -281,8 +282,10 @@ function steelTube(set, ob, kind = 'steel') {
     const cans = braceNodes(set.world, ob).map((t) => {
       const c = a.clone().lerp(b, t);
       const dir = b.clone().sub(a).normalize();
-      return tube(c.clone().addScaledVector(dir, -0.7), c.clone().addScaledVector(dir, 0.7), ob.radius + 0.04,
-        radial, true);
+      const sleeve = {a: c.clone().addScaledVector(dir, -0.7), b: c.clone().addScaledVector(dir, 0.7),
+        radius: ob.radius + 0.04};
+      set.sleeves.push(sleeve);
+      return tube(sleeve.a, sleeve.b, sleeve.radius, radial, true);
     });
     if (cans.length) set.addBatched('weld-cans', merged(cans), kind, [ob.name], 'attached', []);
   }
