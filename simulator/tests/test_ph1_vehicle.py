@@ -124,6 +124,30 @@ class ManipulatorTests(unittest.TestCase):
         op.step(.01)
         self.assertEqual(op.held, item["id"])
 
+    def test_power_loss_in_mid_slew_keeps_a_rated_load_in_the_jaws(self):
+        for mass in (4., 8.):
+            sim = operator()
+            sim.power = PowerSystem(sim.model_id)
+            sim.tether = SimpleNamespace(broken=False, length=50.)
+            sim.battery = 100.
+            item = item_at_tip(sim, mass, mass * .75)
+            op = sim.operations
+            op.step(.01)
+            self.assertEqual(op.held, item["id"])
+            op.target[0] = 60.
+            for _ in range(60):
+                op.step(.01)
+            self.assertGreater(abs(op.joint_rate[0]), 20.)
+            sim.power.trip()
+            start = op.joints[0]
+            for _ in range(40):
+                op.step(.01)
+                self.assertEqual(op.held, item["id"], op.status)
+            # It runs down over the actuator ramp, then stays put short of the target.
+            self.assertEqual(op.joint_rate[0], 0.)
+            self.assertLess(op.joints[0] - start, 4.)
+            self.assertLess(op.joints[0], 60.)
+
     def test_disconnect_freezes_a_moving_arm(self):
         sim = operator()
         sim.controller = FlightController(sim.vehicle)
