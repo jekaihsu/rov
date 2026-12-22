@@ -15,7 +15,8 @@ import numpy as np
 RATE = 50
 SLACK_N = 1.5
 STICK = {"heave": 2, "yaw": 3, "surge": 4, "sway": 5}
-BANDS_HZ = ((0.25, 1.0), (1.0, 2.5), (2.5, 6.0))
+# Above 2.5 Hz the capture shows more motion than the autopilot's own attitude: mostly capture noise, so not used.
+BANDS_HZ = ((0.25, 1.0), (1.0, 2.5))
 MOTIONS = ("roll deg/s", "pitch deg/s", "yaw deg/s", "surge cm/s", "sway cm/s", "heave cm/s")
 RUNS = ("free_circle", "free_random", "free_serpentine", "fixed_9m", "fixed_10m", "fixed_12m", "fixed_13m")
 

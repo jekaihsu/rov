@@ -134,9 +134,9 @@ class HandlingTest(unittest.TestCase):
 
     def test_band_rms_puts_a_sine_in_its_band(self):
         time = np.arange(0.0, 20.0, 1 / handling.RATE)
-        slow, middle, fast = handling.band_rms(2.0 * np.sin(2 * np.pi * 1.5 * time) + 0.3 * time)
-        self.assertAlmostEqual(middle, np.sqrt(2.0), delta=0.05)
-        self.assertLess(max(slow, fast), 0.05)
+        slow, fast = handling.band_rms(2.0 * np.sin(2 * np.pi * 1.5 * time) + 0.3 * time)
+        self.assertAlmostEqual(fast, np.sqrt(2.0), delta=0.05)
+        self.assertLess(slow, 0.05)
 
     def test_replay_keeps_the_thumb_travel_and_its_direction(self):
         stick = np.zeros(6)
