@@ -249,8 +249,9 @@ class StructureFlowTests(unittest.TestCase):
         R, z = 3.0, 12.0
         at = lambda x, y: np.linalg.norm(time_series(world, (x, y, z), 120.0).mean(axis=0))
         self.assertLess(at(-1.05 * R, 0), 0.15)                     # stagnation upstream
-        self.assertGreater(at(0, 1.05 * R), 1.8)                    # up to 2U at the shoulder
-        self.assertLess(at(0, 1.05 * R), 2.0 + 1e-9)
+        # Separated flow: 1.45 U at the separation point (Cantwell & Coles 1983), not the 2 U of potential flow.
+        self.assertGreater(at(0, 1.05 * R), 1.4)
+        self.assertLess(at(0, 1.05 * R), 1.6 + 1e-9)
         self.assertLess(at(4 * R, 0), 0.5)                           # near wake (2D behind the axis)
         wake5d = at(10 * R, 0)
         self.assertGreater(wake5d, 0.5)
@@ -556,11 +557,19 @@ class ViewerFlowFieldTests(unittest.TestCase):
         points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
         np.testing.assert_allclose(values.reshape(-1, 3), sim.world.current_at_many(points), atol=0.0051)
         self.assertLess(len(json.dumps(grid, separators=(",", ":"))), 900)
-        # The vehicle sits between the two levels at the grid centre: trilinear = midpoint average.
-        centre = values[nx // 2, ny // 2].mean(axis=0)
-        here = sim.world.current_at(sim.vehicle.s.pos)
         self.assertAlmostEqual(axes[2].mean(), sim.vehicle.s.pos[2], delta=0.05)
-        self.assertLess(np.linalg.norm(centre - here), 0.25 * np.linalg.norm(here))
+        # In the wake of the pile (this position) eddies are smaller than the 6 m grid: the fine grid holds them.
+        sim.vehicle.s.pos = np.array([5.0, 1.0, 12.0])
+        near = sim.flow_near_state()
+        fine = np.array(near["cm_s"]).reshape(*near["size"], 3) / 100
+        node = tuple(np.rint((sim.vehicle.s.pos - near["origin"]) / near["step"]).astype(int))
+        np.testing.assert_allclose(fine[node], sim.world.current_at(sim.vehicle.s.pos), atol=0.0051)
+        # Beside the wake the vehicle's flow is the midpoint average of the two levels at the grid centre.
+        sim.vehicle.s.pos = np.array([5.0, 14.0, 12.0])
+        sim._flow_grid = None
+        beside = np.array(sim.flow_field_state()["cm_s"]).reshape(nx, ny, nz, 3) / 100
+        here = sim.world.current_at(sim.vehicle.s.pos)
+        self.assertLess(np.linalg.norm(beside[nx // 2, ny // 2].mean(axis=0) - here), 0.25 * np.linalg.norm(here))
 
     def test_grid_refreshes_every_half_second_only(self):
         from qysim.engine import Simulator
