@@ -191,6 +191,10 @@ class MassSolver:
         self.solid = solid_layers(self.wet)
         self.advance = advance_loop or advance
         self.iterations = 0
+        # A trial step, so that the loop is compiled now and not when a current first starts in mid-flight.
+        scratch = [np.zeros(self.wet.shape) for _ in range(2)]
+        self.advance(scratch[0], self.wet.astype(float), scratch[1], self.wet.astype(np.float32), self.weak, self.wet,
+                     *self.gain, np.inf)
 
     def _slopes(self, axis, fixed):
         """1 / distance between the cell centres on both sides of every face, shaped for broadcasting."""
@@ -361,6 +365,7 @@ class SolvedFlow:
         self.blocks = []
         self.plates = []
         self.small_share = 0.0
+        self.still = np.zeros([len(n) for n in self.nodes] + [4], np.float32)
         self._solver = None
         self._shapes = []
         self._now = (None, None, None)
@@ -376,7 +381,7 @@ class SolvedFlow:
                          + self.cos * local[:, 1], local[:, 2]], axis=1) + self.origin
 
     def tables(self, profile):
-        """(first table, second table, their gains in m/s) for the current now, or None in still water."""
+        """(first table, second table, their gains in m/s) for the current now."""
         layers = profile._layers()
         kind = profile.weight_key()
         if self._now[0] is not layers or self._now[1] != kind:
@@ -387,9 +392,10 @@ class SolvedFlow:
         share = profile.layer_weights(np.array([self.level]), self.seabed)[0]
         now = share @ layers[:, :2]
         speed = math.hypot(now[0], now[1])
+        still = self.still, self.still, np.zeros(2)
         if speed < 1e-4:
             self.solver()
-            return None
+            return still
         angle = math.atan2(now[1], now[0])
         along = np.array([now[0], now[1]]) / speed
         shape = np.stack([layers[:, :2] @ along, layers[:, 1] * along[0] - layers[:, 0] * along[1]], axis=1) / speed
@@ -404,7 +410,7 @@ class SolvedFlow:
         if turning or speed < STARTING_SPEED:
             solve_ahead(self._next_solutions(anchor, low, turning, shape, profile))
             if speed < STARTING_SPEED:
-                return None
+                return still
         if min(part, 1.0 - part) < SAME_DIRECTION:
             low, part = low + round(part), 0.0
         width = math.radians(self.step)

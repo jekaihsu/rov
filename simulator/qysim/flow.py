@@ -956,11 +956,8 @@ class StructureFlow:
         for solved in self.solved:
             distance = np.full(len(points), flow_solver.FAR)
             normal = np.zeros((len(points), 3))
-            # Without a current only the surface is looked up.
-            first, second, gains = solved.tables(current) or (solved.geometry, solved.geometry, np.zeros(2))
-            if len(first):
-                read(points, heights, mean, energy, solved.place, *solved.nodes, first, second, gains, solved.geometry,
-                     max(float(roughness), 1e-6), bed_reference_height(seabed), solved.small_share, distance, normal)
+            read(points, heights, mean, energy, solved.place, *solved.nodes, *solved.tables(current), solved.geometry,
+                 max(float(roughness), 1e-6), bed_reference_height(seabed), solved.small_share, distance, normal)
             if len(solved.geometry):
                 surfaces.append((distance, normal, flow_solver.BODY_LAYER_M))
             for block in solved.blocks:
