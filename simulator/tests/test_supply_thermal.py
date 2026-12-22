@@ -157,7 +157,8 @@ class ThermalTests(unittest.TestCase):
         sim = Simulator()
         sim.rc_physical.rc_lock = 0
         sim.rc_physical.right_ud = 1900
-        sim.step()
+        for _ in range(10):         # the command takes 30 ms to reach the motors
+            sim.step()
         self.assertGreater(sim.power.thruster_w, 0)
         sim.thermal.injected_c = 90
         before = np.linalg.norm(sim.vehicle.s.thrust)

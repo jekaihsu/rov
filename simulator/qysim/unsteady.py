@@ -55,13 +55,16 @@ class Unsteadiness:
         self._row += 1
         return row
 
-    def drive(self, command):
-        """The command that reaches the motors now: ``delay_s`` old, and zero below their slowest speed."""
-        late = self._pending[self._slot].copy()
+    def received(self, command):
+        """The command the motor drivers get now, ``delay_s`` after the controller sent it."""
+        now = self._pending[self._slot].copy()
         self._pending[self._slot] = command
         self._slot = (self._slot + 1) % len(self._pending)
-        late[np.abs(late) < self.fit.stall] = 0.0
-        return late
+        return now
+
+    def turned(self, command):
+        """The command the propellers follow: none below their slowest speed."""
+        return np.where(np.abs(command) < self.fit.stall, 0.0, command)
 
     def step(self, dt, speed, density):
         """Advance one tick at relative water ``speed``. Returns (hull wrench in N and N m, thrust factors)."""
