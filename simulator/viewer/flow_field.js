@@ -6,12 +6,14 @@
 // cues move with the same turbulence, tide and structure wakes that push the vehicle. Without a
 // grid (older hosts, replays) `ready` stays false and callers keep their own fallback.
 //
-// A client with the `flow_near` capability also gets a finer grid of the water in front of the vehicle, fine
-// enough for the eddies behind a pile. LocalFlow puts it inside the coarse one. The grids are up to a second
-// old when they are drawn, but every state brings the water velocity at the vehicle itself: near the vehicle
-// the grids only supply the differences to it, so waves and gusts reach the particles without delay.
+// A client with the `flow_near` capability also gets a finer grid around the lens of its vehicle, close enough
+// for the eddies behind a pile. LocalFlow puts it inside the coarse one. Its eddies travel on (`drift`), so the
+// pattern is shifted from the moment it was taken to the moment that is drawn. Without the fine grid the coarse
+// one is matched to the water velocity that every state reports at the vehicle.
 
 const BLEND_MS = 500;
+const CARRY_LIMIT_S = 1.5;   // the eddies of a grid are carried on for at most this time
+const EDGE_M = 0.5;          // the fine grid fades into the coarse one over this distance
 
 /** Decode one state.flow_field packet into a grid object, or null if it is malformed. */
 export function decodeFlowGrid(packet) {
@@ -19,7 +21,8 @@ export function decodeFlowGrid(packet) {
   const [nx, ny, nz] = packet.size;
   if (!(nx > 0 && ny > 0 && nz > 0) || packet.cm_s.length !== nx * ny * nz * 3) return null;
   const values = Float32Array.from(packet.cm_s, (v) => v / 100);
-  return { seq: packet.seq, origin: packet.origin, step: packet.step, size: [nx, ny, nz], values };
+  const drift = Array.isArray(packet.drift) ? packet.drift : null;
+  return { seq: packet.seq, t: packet.t, origin: packet.origin, step: packet.step, size: [nx, ny, nz], drift, values };
 }
 
 function axisWeight(value, origin, step, count) {
@@ -62,6 +65,7 @@ export class FlowField {
     this.previous = null;
     this.current = null;
     this.receivedAt = 0;
+    this.time = null;                // displayed host time (s); grids with a drift are carried on to it
     this._a = [0, 0, 0];
     this._b = [0, 0, 0];
   }
@@ -80,13 +84,40 @@ export class FlowField {
     this.receivedAt = nowMs;
   }
 
+  /** Seconds by which the eddies of a grid have travelled on since it was taken. */
+  _age(grid) {
+    if (!grid.drift || this.time === null) return 0;
+    return Math.min(Math.max(this.time - grid.t, -CARRY_LIMIT_S), CARRY_LIMIT_S);
+  }
+
+  _read(grid, n, e, d, out) {
+    const age = this._age(grid);
+    return age ? sampleGrid(grid, n - age * grid.drift[0], e - age * grid.drift[1], d, out)
+      : sampleGrid(grid, n, e, d, out);
+  }
+
+  /** How far (n, e, d) is inside the current grid: 0 at its faces or outside, 1 from EDGE_M inwards. */
+  cover(n, e, d) {
+    const grid = this.current;
+    if (!grid) return 0;
+    const age = this._age(grid);
+    const at = [n - age * (grid.drift?.[0] ?? 0), e - age * (grid.drift?.[1] ?? 0), d];
+    let share = 1;
+    for (let c = 0; c < 3; c++) {
+      const from = at[c] - grid.origin[c];
+      const margin = Math.min(from, grid.step[c] * (grid.size[c] - 1) - from);
+      share = Math.min(share, margin / EDGE_M);
+    }
+    return Math.max(0, share);
+  }
+
   /** Blended NED velocity at (n, e, d), or null without a grid. */
   sample(n, e, d, nowMs, out = [0, 0, 0]) {
     if (!this.current) return null;
-    sampleGrid(this.current, n, e, d, out);
+    this._read(this.current, n, e, d, out);
     const t = this.previous ? Math.min(Math.max((nowMs - this.receivedAt) / this.blendMs, 0), 1) : 1;
     if (t >= 1) return out;
-    const old = sampleGrid(this.previous, n, e, d, this._a);
+    const old = this._read(this.previous, n, e, d, this._a);
     for (let c = 0; c < 3; c++) out[c] = old[c] + (out[c] - old[c]) * t;
     return out;
   }
@@ -99,20 +130,7 @@ export class FlowField {
   }
 }
 
-const EDGE_M = 1;            // the fine grid fades into the coarse one over this distance
 const ANCHOR_M = 6;          // the reading at the vehicle counts for the water within about this distance
-
-/** How far (n, e, d) is inside the grid: 0 at its faces or outside, 1 from EDGE_M inwards. */
-function insideGrid(grid, n, e, d) {
-  const at = [n, e, d];
-  let share = 1;
-  for (let c = 0; c < 3; c++) {
-    const from = at[c] - grid.origin[c];
-    const margin = Math.min(from, grid.step[c] * (grid.size[c] - 1) - from);
-    share = Math.min(share, margin / EDGE_M);
-  }
-  return Math.max(0, share);
-}
 
 /** The water around the vehicle as it is drawn: coarse grid, fine grid inside it, and the reading at the vehicle. */
 export class LocalFlow {
@@ -139,6 +157,7 @@ export class LocalFlow {
   /** Match the grids to the water velocity that the displayed state reports at the vehicle. */
   anchor(state, nowMs) {
     const here = state?.current_here;
+    this.near.time = Number.isFinite(state?.t) ? state.t : null;
     this.pos = Array.isArray(here) && Array.isArray(state.pos) ? state.pos : null;
     if (!this.pos) return;
     const own = this._grids(this.pos[0], this.pos[1], this.pos[2], nowMs, this._own);
@@ -146,8 +165,9 @@ export class LocalFlow {
   }
 
   _grids(n, e, d, nowMs, out) {
+    const share = this.near.cover(n, e, d);
+    if (share >= 1) return this.near.sample(n, e, d, nowMs, out);
     if (!this.far.sample(n, e, d, nowMs, out)) return null;
-    const share = this.near.current ? insideGrid(this.near.current, n, e, d) : 0;
     if (share > 0) {
       const fine = this.near.sample(n, e, d, nowMs, this._fine);
       for (let c = 0; c < 3; c++) out[c] += (fine[c] - out[c]) * share;
@@ -158,7 +178,7 @@ export class LocalFlow {
   /** NED velocity at (n, e, d), or null without a coarse grid. */
   sample(n, e, d, nowMs, out = [0, 0, 0]) {
     if (!this._grids(n, e, d, nowMs, out)) return null;
-    if (this.pos) {
+    if (this.pos && !this.near.ready) {
       const away = Math.hypot(n - this.pos[0], e - this.pos[1], d - this.pos[2]) / ANCHOR_M;
       const share = Math.exp(-away * away);
       for (let c = 0; c < 3; c++) out[c] += this.offset[c] * share;

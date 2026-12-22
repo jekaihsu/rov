@@ -9,7 +9,7 @@
 
 export const BOX = 4;                    // edge of the cube of particles around the camera, m
 export const LIFE_S = 30;                // a particle fades out and starts again elsewhere after this time
-const NODES = [5, 3, 5];                 // lattice nodes along x, y and z
+const NODES = [6, 6, 6];                 // lattice nodes along x, y and z, as close as those of the fine grid
 const STEP_LIMIT_S = 0.25;               // longer gaps between frames move the particles no further
 const CUT_M = 0.5;                       // a camera that moves further in one frame was cut to another place
 const TRIES = 24;                        // random points tried to find one where water flows in

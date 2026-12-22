@@ -159,8 +159,9 @@ class StaticOnceMergeTests(unittest.TestCase):
             self.assertNotIn('flow_near', json.loads(host.viewer_payload(host.room, player, ws=sock)))
         self.assertNotIn('flow_near', host.viewer_state(host.room, player))
         grid = json.loads(host.viewer_payload(host.room, player, ws=near))['flow_near']
-        self.assertEqual(grid['size'], [9, 9, 3])
-        self.assertEqual(len(grid['cm_s']), 9 * 9 * 3 * 3)
+        self.assertEqual(grid['size'], [8, 8, 6])
+        self.assertEqual(len(grid['cm_s']), 8 * 8 * 6 * 3)
+        self.assertEqual(len(grid['drift']), 2)
         previous = json.loads(host.viewer_payload(host.room, player, ws=both))
         self.assertEqual(previous['flow_near'], grid)
         sent = 0
