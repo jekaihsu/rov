@@ -8,14 +8,14 @@ import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchL
 
 const point = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
 const defaults = {
-  x1: { id: 'x1', model: 'models/rov.glb', camera_body: [.39, 0, -.03], lamp_body: [[.36, -.12, .02], [.36, .12, .02]], gland_body: [.02, 0, -.20], arm_mount_body: [.27, 0, .16] },
+  x1: { id: 'x1', model: 'models/rov.glb', camera_body: [.39, 0, -.03], lamp_body: [[.36, -.12, .02], [.36, .12, .02]], gland_body: [.02, 0, -.2], arm_mount_body: [.27, 0, .16] },
   bluerov2_heavy: { id: 'bluerov2_heavy', model: 'models/bluerov2_heavy.glb', camera_body: [.245, 0, -.015], lamp_body: [[.24, -.18, -.09], [.24, .18, -.09]], gland_body: [-.2, 0, -.15], arm_mount_body: [.18, 0, .15] },
   falcon: { id: 'falcon', model: 'models/falcon.glb', camera_body: [.485, 0, -.175], lamp_body: [[.418, -.225, .025], [.418, .225, .025]], gland_body: [-.25, 0, -.27], arm_mount_body: [.30, -.12, .40] },
 };
 
 // Training X1 LODs (nearest first). Distances are metres from the camera.
-// LOD0 (210k triangles) only for close-ups: the third-person chase camera sits about 2.7 m away, where the vehicle
-// is a few hundred pixels tall and LOD1 (58k) already has about one triangle per pixel.
+// LOD0 (232k triangles) only for close-ups: the third-person chase camera sits about 2.7 m away, where the vehicle
+// is a few hundred pixels tall and LOD1 (65k) already has about one triangle per pixel.
 const TRAINING_X1_LODS = [
   { url: 'models/rov.glb', distance: 0 },
   { url: 'models/rov_lod1.glb', distance: 2.2 },

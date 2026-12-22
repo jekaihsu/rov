@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .flow import wave_number
-from ._flow_accel import sea_velocity as _compiled_sea
+from ._flow_accel import sea_surface as _compiled_surface, sea_velocity as _compiled_sea
 
 COMPONENTS = 24
 PEAKEDNESS = 2.1                 # JONSWAP gamma
@@ -91,15 +91,13 @@ class IrregularSea:
 
     def surface_down(self, points, time_s, depth: float = math.inf, *, with_normals=False):
         """Free-surface down coordinate (m) per NE or NED point, optionally with unit normals into water."""
-        amplitude, omega, k, north, east, start = self.components(depth).T
-        p = np.atleast_2d(np.asarray(points, float))
-        phase = p[:, :1] * (k * north) + p[:, 1:2] * (k * east) - omega * time_s + start
-        z = -np.cos(phase) @ amplitude
+        read = _compiled_surface if _compiled_surface is not None else sea_surface_reference
+        P = np.ascontiguousarray(np.atleast_2d(np.asarray(points, float)))
+        down, north, east = read(P, self.components(depth), float(time_s))
         if not with_normals:
-            return z
-        slope = np.sin(phase) * (amplitude * k)
-        normals = np.column_stack((-slope @ north, -slope @ east, np.ones(len(p))))
-        return z, normals / np.linalg.norm(normals, axis=1)[:, None]
+            return down
+        normals = np.column_stack((-north, -east, np.ones(len(P))))
+        return down, normals / np.linalg.norm(normals, axis=1)[:, None]
 
     def velocity(self, points, time_s, depth: float = math.inf, compiled: bool = True):
         """NED orbital velocity (m/s) at points, at ``time_s`` on the profile clock, over ``depth`` metres of water."""
@@ -144,6 +142,14 @@ def _orbits(sea: IrregularSea, depth: float) -> tuple:
     speeds = np.stack([decay * (1.0 + image), decay * (1.0 - image)], axis=1)
     speeds.setflags(write=False)
     return reach, speeds
+
+
+def sea_surface_reference(points, parts, time_s):
+    """Down coordinate of the surface and its slope to north and east at each point (compiled: ``sea_surface``)."""
+    amplitude, omega, k, north, east, start = parts.T
+    phase = points[:, :1] * (k * north) + points[:, 1:2] * (k * east) - omega * time_s + start
+    slope = np.sin(phase) * (amplitude * k)
+    return -np.cos(phase) @ amplitude, slope @ north, slope @ east
 
 
 def sea_velocity_reference(points, parts, speeds, reach, time_s, depth):

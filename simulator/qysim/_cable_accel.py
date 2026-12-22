@@ -46,6 +46,12 @@ REEL_SIZE = 9
 # to near zero length; below this its direction is not a cable tangent and EI / length would
 # exceed the explicit substep's stability limit.
 BEND_MIN_STRETCH = 0.1
+# A slack piece as a column (``_columns``): what its natural bend takes of its length is kept between these shares,
+# and it stiffens by no more than this share of what the explicit substep would carry.
+BOW_LEAST = 0.02
+BOW_MOST = 0.05
+COLUMN_SLOPE = 0.1
+COLUMN_ROWS = 3
 # Shortest rest length a held node may leave on either side of it.
 HELD_MIN_REST_M = 0.02
 # Largest correction of a cable point found inside a surface, m per substep.
@@ -207,6 +213,58 @@ def _bending(l0, lw, ei, w, root_bend, gland_bend):
             gland_bend[2] = sz
 
 
+def _columns(l0, ms, lw, ei, set_radius, loss, h, column):
+    """What each piece carries as a column when it is slack: (greatest push in N, shortening it has at rest, damping).
+
+    A piece of rest length l buckles at Euler's load pi^2 EI / l^2. It is never quite straight: the drum leaves the
+    cable curved with ``set_radius``, which takes l^2 / (24 R^2) of its length. The finest pieces are far stiffer
+    than anything the water does to them; their push is cut where the explicit substep would feel it. Bending the
+    cable costs work that does not come back: ``loss`` is the damping ratio against the column's own stiffness."""
+    for i in range(len(l0)):
+        bow = min(max(l0[i] * l0[i] / (24.0 * set_radius * set_radius), BOW_LEAST), BOW_MOST)
+        mass = ms[i] / lw[i] * l0[i]
+        steepest = COLUMN_SLOPE * mass / (h * h)
+        column[i, 0] = min(math.pi * math.pi * ei / (l0[i] * l0[i]), 2.0 * bow * l0[i] * steepest)
+        column[i, 1] = bow
+        column[i, 2] = 2.0 * loss * math.sqrt(column[i, 0] / (2.0 * bow * l0[i]) * mass)
+
+
+def _push_columns(v, l0, column, w, root_bend, gland_bend):
+    """Push of the slack pieces on their nodes. The two ends get theirs with the bending reactions.
+
+    A column with an initial bow a0 bends to a = a0 / (1 - P / Pc), and it shortens with a^2. Solved for the push:
+    P = Pc (1 - sqrt(e0 / e)) at the shortening e, nothing up to its shortening at rest e0. The push starts gently and
+    never passes Euler's load, so cable pushed together in long pieces still folds, and short pieces keep their length
+    and bend between them. All slack pieces resist changes of their length by the damping."""
+    n = len(l0)
+    for i in range(n):
+        short = 1.0 - w[W_LENGTH, i] / l0[i]
+        if short <= 0.0:
+            continue
+        push = column[i, 2] * ((v[i, 0] - v[i + 1, 0]) * w[W_UX, i] + (v[i, 1] - v[i + 1, 1]) * w[W_UY, i]
+                               + (v[i, 2] - v[i + 1, 2]) * w[W_UZ, i])
+        if short > column[i, 1]:
+            push += column[i, 0] * (1.0 - math.sqrt(column[i, 1] / short))
+        push *= min(w[W_LENGTH, i] / (BEND_MIN_STRETCH * l0[i]), 1.0)       # folded up, it has no direction
+        fx = push * w[W_UX, i]
+        fy = push * w[W_UY, i]
+        fz = push * w[W_UZ, i]
+        w[W_FX, i] -= fx
+        w[W_FY, i] -= fy
+        w[W_FZ, i] -= fz
+        w[W_FX, i + 1] += fx
+        w[W_FY, i + 1] += fy
+        w[W_FZ, i + 1] += fz
+        if i == 0:
+            root_bend[0] += fx
+            root_bend[1] += fy
+            root_bend[2] += fz
+        if i == n - 1:
+            gland_bend[0] += fx
+            gland_bend[1] += fy
+            gland_bend[2] += fz
+
+
 def _pin_forces(x, v, pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, w):
     """Snag pins: a point of the cable held by a feature, force capped at the holding force."""
     for k in range(len(pin_seg)):
@@ -292,13 +350,16 @@ def _axial_solve(w, n, tension, cap):
 
 
 def _substep(x, v, water, water_accel, l0, lw, node, w, broken, h, ea, c_int, cap, reel,
-             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend):
+             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend,
+             column):
     """Forces, axial solve and new velocities of one substep. The kinematic ends are already in place."""
     n = len(x) - 1
     last_free = n if broken else n - 1
     shape(x, w)
     fluid_forces(v, water, water_accel, node, w)
     bending(l0, lw, ei, w, root_bend, gland_bend)
+    if len(column):
+        push_columns(v, l0, column, w, root_bend, gland_bend)
     if len(pin_seg):
         pin_forces(x, v, pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, w)
     # predicted velocities
@@ -400,7 +461,7 @@ def _substep(x, v, water, water_accel, l0, lw, node, w, broken, h, ea, c_int, ca
 def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, broken, h, ea, c_int,
              diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
              pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0,
-             root_velocity=None, spool_sum=None, loads=None, gain=None):
+             root_velocity=None, spool_sum=None, loads=None, gain=None, column=None):
     """One stand-alone substep: places both ends, then runs the shared substep and returns the pull on the ROV."""
     n = len(x) - 1
     node = np.empty((NODE_ROWS, n + 1))
@@ -409,6 +470,7 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
     gland_bend = np.zeros(3)
     wet = np.empty((0, 2)) if loads is None else loads
     factor = np.empty(0) if gain is None else gain
+    pushing = np.empty((0, COLUMN_ROWS)) if column is None else column
     prepare(ms, ma, lw, wet, factor, diameter, cd_normal, cd_tangent, wet_n_per_m, rho, h, node)
     x[0] = spool
     v[0] = 0.0
@@ -418,7 +480,8 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
         x[n] = gland
         v[n] = gland_vel
     substep(x, v, water, water_accel, l0, lw, node, w, broken, h, ea, c_int, cap, reel,
-            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend)
+            pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend,
+            pushing)
     if spool_sum is not None:
         for axis in range(3):
             spool_sum[axis] += tension[0] * w[W_UX + axis, 0] - root_bend[axis]
@@ -429,7 +492,7 @@ def _advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, 
     elif root_velocity is not None and spool_sum is None:
         # Only the reversed offcut transmits its root load to the ROV.
         for axis in range(3):
-            out[axis] = tension[0] * w[W_UX + axis, 0]
+            out[axis] = tension[0] * w[W_UX + axis, 0] - root_bend[axis]
     return out
 
 
@@ -618,29 +681,57 @@ def _integrate(x, v, h, broken, held=None, l0=None, chafe=None):
             x[j, axis] += v[j, axis] * h
 
 
-def _give(x, v, ms, ma, i, weight_a, weight_b, push_v, arm, reaction):
-    """Change the velocity of a point on segment ``i`` by ``push_v`` (per node weight) and book the momentum.
-
-    Added mass acts across the segment only."""
-    ux = x[i + 1, 0] - x[i, 0]
-    uy = x[i + 1, 1] - x[i, 1]
-    uz = x[i + 1, 2] - x[i, 2]
-    un = max(math.sqrt(ux * ux + uy * uy + uz * uz), 1e-9)
-    lengthwise = (push_v[0] * ux + push_v[1] * uy + push_v[2] * uz) / un
-    solid = weight_a * ms[i] + weight_b * ms[i + 1]
-    fluid = weight_a * ma[i] + weight_b * ma[i + 1]
-    ix = (solid + fluid) * push_v[0] - fluid * lengthwise * ux / un
-    iy = (solid + fluid) * push_v[1] - fluid * lengthwise * uy / un
-    iz = (solid + fluid) * push_v[2] - fluid * lengthwise * uz / un
+def _node_tangent(x, j, out):
+    """Unit tangent of node ``j`` as the axial solve sees it: the bisector of its two segments (``_shape``)."""
+    n = len(x) - 1
     for axis in range(3):
-        v[i, axis] += weight_a * push_v[axis]
-        v[i + 1, axis] += weight_b * push_v[axis]
-    reaction[0] -= ix
-    reaction[1] -= iy
-    reaction[2] -= iz
-    reaction[3] -= arm[1] * iz - arm[2] * iy
-    reaction[4] -= arm[2] * ix - arm[0] * iz
-    reaction[5] -= arm[0] * iy - arm[1] * ix
+        out[axis] = 0.0
+    for i in (max(0, j - 1), min(n - 1, j)):
+        length = math.sqrt((x[i + 1, 0] - x[i, 0]) ** 2 + (x[i + 1, 1] - x[i, 1]) ** 2 + (x[i + 1, 2] - x[i, 2]) ** 2)
+        for axis in range(3):
+            out[axis] += (x[i + 1, axis] - x[i, axis]) / max(length, 1e-9)
+    size = max(math.sqrt(out[0] ** 2 + out[1] ** 2 + out[2] ** 2), 1e-9)
+    for axis in range(3):
+        out[axis] /= size
+
+
+def _yield_to(ms, ma, i, share, tangent, push, out):
+    """Velocity ``out`` that a point of segment ``i`` gains for an impulse along ``push`` of 1 N s.
+
+    ``share``: how the two nodes carry the point; 0 for a clamped one. They move with the same direction-dependent
+    mass as in the axial solve, added mass across the node's tangent only. Any other mass here and the impulse of the
+    contact would not be the one that balances the pull of the cable."""
+    for axis in range(3):
+        out[axis] = 0.0
+    for end in range(2):
+        if share[end] == 0.0:
+            continue
+        j = i + end
+        across = 1.0 / (ms[j] + ma[j])
+        facing = (1.0 / ms[j] - across) \
+            * (push[0] * tangent[end, 0] + push[1] * tangent[end, 1] + push[2] * tangent[end, 2])
+        for axis in range(3):
+            out[axis] += share[end] ** 2 * (across * push[axis] + facing * tangent[end, axis])
+
+
+def _press(x, v, ms, ma, i, share, tangent, impulse, centre, reaction):
+    """Give a point of segment ``i`` an impulse (N s) and take the same from the vehicle, moment about ``centre``.
+
+    The share of a clamped node goes straight back into the vehicle through the clamp and is left out of both."""
+    for end in range(2):
+        if share[end] == 0.0:
+            continue
+        j = i + end
+        across = 1.0 / (ms[j] + ma[j])
+        facing = (1.0 / ms[j] - across) * share[end] \
+            * (impulse[0] * tangent[end, 0] + impulse[1] * tangent[end, 1] + impulse[2] * tangent[end, 2])
+        for axis in range(3):
+            v[j, axis] += across * share[end] * impulse[axis] + facing * tangent[end, axis]
+            reaction[axis] -= share[end] * impulse[axis]
+        for axis in range(3):
+            after, last = (axis + 1) % 3, (axis + 2) % 3
+            reaction[3 + axis] -= share[end] * ((x[j, after] - centre[after]) * impulse[last]
+                                                - (x[j, last] - centre[last]) * impulse[after])
 
 
 def _hull_crossing(x, first, centre, hull, toward):
@@ -675,12 +766,40 @@ def _hull_crossing(x, first, centre, hull, toward):
     return -1
 
 
+def _touching_at(x, i, centre, hull):
+    """How far along segment ``i`` (0 to 1) it touches the hull's rounding: where it comes closest to the flat core.
+
+    Starts from the middle and drops a perpendicular from the core three times. That is exact beside an edge, where
+    the direction of the push depends on the place, and stays near the middle over the flat, where it does not. A push
+    at any other place would lean and pull the cable lengthwise."""
+    at = 0.5
+    length = 0.0
+    for axis in range(3):
+        length += (x[i + 1, axis] - x[i, axis]) ** 2
+    for _ in range(3):
+        along = 0.0
+        beside = 0.0
+        for axis in range(3):
+            arm = (1.0 - at) * x[i, axis] + at * x[i + 1, axis] - centre[axis]
+            along += arm * hull[HULL_FORWARD + axis]
+            beside += arm * hull[HULL_RIGHT + axis]
+        along = min(max(along, -hull[HULL_HALF_LENGTH]), hull[HULL_HALF_LENGTH])
+        beside = min(max(beside, -hull[HULL_HALF_WIDTH]), hull[HULL_HALF_WIDTH])
+        at = 0.0
+        for axis in range(3):
+            core = centre[axis] + along * hull[HULL_FORWARD + axis] + beside * hull[HULL_RIGHT + axis]
+            at += (core - x[i, axis]) * (x[i + 1, axis] - x[i, axis])
+        at = min(max(at / max(length, 1e-12), 0.0), 1.0)
+    return at
+
+
 def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribeck_v, regular_v, reaction):
     """Keep the cable outside the vehicle it is attached to; add the push on the vehicle to ``reaction`` (N s, N m s).
 
     The hull is a flat rectangle with rounded thickness, moving as a rigid body. Points are the nodes near the gland
-    and the middle of their segments. Close to the gland the hull thins down to the gland itself, so the clamp is
-    never inside the shape. A piece that starts right through the vehicle is led out over its nearest edge first."""
+    and the closest point of each segment between them. Close to the gland the hull thins down to the gland itself, so
+    the clamp is never inside the shape. A piece that starts right through the vehicle is led out over its nearest
+    edge first."""
     n = len(x) - 1
     centre = np.empty(3)
     for axis in range(3):
@@ -689,7 +808,11 @@ def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribe
     arm = np.empty(3)
     normal = np.empty(3)
     slip = np.empty(3)
-    push_v = np.empty(3)
+    impulse = np.empty(3)
+    out_of = np.empty(3)                # velocity of the point for a unit impulse along the normal
+    back = np.empty(3)                  # and along the slip
+    share = np.empty(2)
+    tangent = np.empty((2, 3))
     first = int(hull[HULL_FIRST_NODE])
     crossing = hull_crossing(x, first, centre, hull, normal)
     if crossing >= 0:
@@ -699,17 +822,32 @@ def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribe
                 continue
             speed = 0.0
             for axis in range(3):
-                arm[axis] = x[i, axis] - centre[axis]
                 speed += (v[i, axis] - hull[HULL_VELOCITY + axis]) * normal[axis]
+            if speed >= HULL_PUSH_OUT_SPEED:
+                continue
+            share[end] = 1.0
+            share[1 - end] = 0.0
+            node_tangent(x, i, tangent[end])
+            yield_to(ms, ma, crossing, share, tangent, normal, out_of)
+            size = (HULL_PUSH_OUT_SPEED - speed) \
+                / (out_of[0] * normal[0] + out_of[1] * normal[1] + out_of[2] * normal[2])
             for axis in range(3):
-                push_v[axis] = max(HULL_PUSH_OUT_SPEED - speed, 0.0) * normal[axis]
-            give(x, v, ms, ma, crossing, 1.0 - end, 1.0 * end, push_v, arm, reaction)
+                impulse[axis] = size * normal[axis]
+            press(x, v, ms, ma, crossing, share, tangent, impulse, centre, reaction)
         return
     for point in range(2 * (n - first)):
         i = first + point // 2
-        s = 0.5 * (point % 2)
-        if i == 0 and s == 0.0:
+        node = point % 2 == 0
+        if i == 0 and node:
             continue
+        s = 0.0
+        if not node:
+            s = touching_at(x, i, centre, hull)
+            # Not next to a clamped end: the one free node would have to jump to move such a point at all.
+            if i + 1 == n:
+                s = min(s, 0.5)
+            if i == 0:
+                s = max(s, 0.5)
         near_gland = 0.0
         along = 0.0
         beside = 0.0
@@ -743,23 +881,47 @@ def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribe
         allowed = -gap / h if gap > 0.0 else min(-0.1 * gap / h, HULL_PUSH_OUT_SPEED)
         if vn >= allowed:
             continue
-        weight_a = 0.0 if i == 0 else 1.0 - s
-        weight_b = 0.0 if i + 1 == n else s
-        total = weight_a * weight_a + weight_b * weight_b
-        if total < 1e-12:
+        share[0] = 0.0 if i == 0 else 1.0 - s
+        share[1] = 0.0 if i + 1 == n else s
+        if share[0] + share[1] == 0.0:
             continue
-        push = allowed - vn
         speed = 0.0
         for axis in range(3):
             slip[axis] -= vn * normal[axis]
             speed += slip[axis] ** 2
         speed = math.sqrt(speed)
+        for axis in range(3):
+            slip[axis] /= max(speed, 1e-12)
+        for end in range(2):
+            if share[end] > 0.0:
+                node_tangent(x, i + end, tangent[end])
         mu = (mu_kinetic + (mu_static - mu_kinetic) * math.exp(-speed / stribeck_v)) \
             * math.tanh(math.pi * speed / regular_v)
-        cut = min(speed, mu * push) / max(speed, 1e-12)
+        if node:
+            left = 0.0
+            right = 0.0
+            for axis in range(3):
+                left += (x[i, axis] - x[i - 1, axis]) ** 2
+                right += (x[i + 1, axis] - x[i, axis]) ** 2
+            cosine = 0.0
+            for axis in range(3):
+                cosine += (x[i, axis] - x[i - 1, axis]) * (x[i + 1, axis] - x[i, axis])
+            mu *= corner_friction(cosine / max(math.sqrt(left * right), 1e-12), mu)
+        yield_to(ms, ma, i, share, tangent, normal, out_of)
+        yield_to(ms, ma, i, share, tangent, slip, back)
+        give_n = 0.0
+        give_s = 0.0
+        mixed = 0.0
         for axis in range(3):
-            push_v[axis] = (push * normal[axis] - cut * slip[axis]) / total
-        give(x, v, ms, ma, i, weight_a, weight_b, push_v, arm, reaction)
+            give_n += out_of[axis] * normal[axis]
+            give_s += back[axis] * slip[axis]
+            mixed += back[axis] * normal[axis]
+        # friction first, then exactly the push that leaves the wanted speed off the hull
+        drag = min(mu * (allowed - vn) / give_n, speed / give_s)
+        push = max((allowed - vn + drag * mixed) / give_n, 0.0)
+        for axis in range(3):
+            impulse[axis] = push * normal[axis] - drag * slip[axis]
+        press(x, v, ms, ma, i, share, tangent, impulse, centre, reaction)
 
 
 def _project(x, broken, pt_seg, pt_s, anchor, dist0, normal, radius, most=PROJECT_STEP_M):
@@ -881,7 +1043,7 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
                   substeps, pt_seg, pt_s, anchor, dist0, normal, pt_hard, travel, radius,
                   mu_static, mu_kinetic, stribeck_v, regular_v, chafe, rov_force, peaks, start_step, pin_peak,
                   ei, on_gland, spool_velocity, spool_sum, moving, loads, boat, settling, gain, held, own_hull_data,
-                  reaction, most):
+                  reaction, most, column):
     """Run until a contact pass needs the caller; return the pending substep, or substeps when done.
 
     ``boat``: contact planes of a nearby moving hull (``vessel_contact``), applied at every substep.
@@ -915,7 +1077,8 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
                 x[n, axis] = end
                 v[n, axis] = gland_vel[axis]
         substep(x, v, water, water_accel, l0, lw, node, w, broken, h, ea, c_int, cap, reel,
-                pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend)
+                pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei, root_bend, gland_bend,
+                column)
         if moving and not on_gland:
             for axis in range(3):
                 x[0, axis] = spool[axis] + spool_velocity[axis] * h * (step + 1)
@@ -923,7 +1086,7 @@ def _batch_resume(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_
                     x[n, axis] = gland[axis] + gland_vel[axis] * h * (step + 1)
         for axis in range(3):
             if on_gland:
-                rov_force[axis] += tension[0] * w[W_UX + axis, 0] / substeps
+                rov_force[axis] += (tension[0] * w[W_UX + axis, 0] - root_bend[axis]) / substeps
                 continue
             spool_sum[axis] += tension[0] * w[W_UX + axis, 0] - root_bend[axis]
             if not broken:
@@ -959,11 +1122,16 @@ prepare = _prepare
 shape = _shape
 fluid_forces = _fluid_forces
 bending = _bending
+columns = _columns
+push_columns = _push_columns
 pin_forces = _pin_forces
 axial_solve = _axial_solve
 substep = _substep
 move_held = _move_held
-give = _give
+node_tangent = _node_tangent
+yield_to = _yield_to
+press = _press
+touching_at = _touching_at
 hull_crossing = _hull_crossing
 own_hull = _own_hull
 corner_friction = _corner_friction
@@ -974,11 +1142,16 @@ if njit is not None:
     shape = njit(cache=True)(_shape)
     fluid_forces = njit(cache=True)(_fluid_forces)
     bending = njit(cache=True)(_bending)
+    columns = njit(cache=True)(_columns)
+    push_columns = njit(cache=True)(_push_columns)
     pin_forces = njit(cache=True)(_pin_forces)
     axial_solve = njit(cache=True)(_axial_solve)
     substep = njit(cache=True)(_substep)
     move_held = njit(cache=True)(_move_held)
-    give = njit(cache=True)(_give)
+    node_tangent = njit(cache=True)(_node_tangent)
+    yield_to = njit(cache=True)(_yield_to)
+    press = njit(cache=True)(_press)
+    touching_at = njit(cache=True)(_touching_at)
     hull_crossing = njit(cache=True)(_hull_crossing)
     own_hull = njit(cache=True)(_own_hull)
     solve_planes = njit(cache=True)(_solve_planes)

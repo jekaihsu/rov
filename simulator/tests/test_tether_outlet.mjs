@@ -12,6 +12,7 @@ const {MeshoptDecoder} = await import('three/addons/libs/meshopt_decoder.module.
 const {Cable} = await import('../viewer/cable.js');
 const {createFracture} = await import('../viewer/tether/fracture.js');
 const {createTetherOutlet} = await import('../viewer/tether/outlet.js');
+const {onItsBack} = await import('../viewer/tether/deck_clamp.js');
 
 function modelBytes(level) {
   return readFileSync(new URL('../viewer/' + level.url, import.meta.url));
@@ -103,4 +104,56 @@ test('switching to an ordinary hull or placeholder drops the cached protector an
   const previous = points.at(-1).clone();
   assert.equal(pin(null, points, {}), null);
   assert.deepEqual(points.at(-1), previous);
+});
+
+function nodesOf(file) {
+  const bytes = readFileSync(new URL('../viewer/models/' + file, import.meta.url));
+  return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()).nodes;
+}
+
+test('hulls clamped on the back bring their own post, at the same place in every level', () => {
+  for (const hull of ['rov', 'observation_rov']) {
+    const tips = ['', '_lod1', '_lod2'].map(level => {
+      const nodes = nodesOf(hull + level + '.glb');
+      const [tip, gland] = ['tether_outlet', 'anchor_tether'].map(name => nodes.find(n => n.name === name).translation);
+      assert.ok(tip[1] - gland[1] > .02 && tip[1] - gland[1] < .08);
+      assert.ok(Math.hypot(tip[0] - gland[0], tip[2] - gland[2]) < 1e-6);
+      return tip;
+    });
+    assert.deepEqual(tips[1], tips[0]);
+    assert.deepEqual(tips[2], tips[0]);
+  }
+});
+
+test('the cable stands on the tip of the post and leans toward its pull, also for a peer without a pose', () => {
+  const hull = new THREE.Group();
+  const outlet = new THREE.Object3D();
+  outlet.name = 'tether_outlet';
+  outlet.position.set(0, .268, .02);
+  hull.add(outlet);
+  hull.position.set(2, -6, 1);
+  hull.rotation.set(.1, 1.3, -.2);
+  hull.updateMatrixWorld(true);
+  const gland = new THREE.Vector3(0, .2, .02);
+  assert.ok(onItsBack(gland));
+  const up = new THREE.Vector3(0, 1, 0).transformDirection(hull.matrixWorld);
+  for (const [x, y, z, lean] of [[0, 0, -1, 30], [1, 0, 0, 30], [0, 0, 1, 30], [0, 1, 0, 0]]) {
+    const along = [1.2, .9, .6, .3, .1, 0];
+    const nodes = along.map(s => hull.localToWorld(new THREE.Vector3(x, y, z).multiplyScalar(s).add(gland)));
+    const pin = createTetherOutlet();
+    const tip = pin({model: hull}, nodes, {});
+    assert.ok(tip.distanceTo(outlet.getWorldPosition(new THREE.Vector3())) < 1e-9);
+    assert.ok(nodes.at(-1).distanceTo(tip) < 1e-9);
+    const found = THREE.MathUtils.radToDeg(pin.into.clone().negate().angleTo(up));
+    assert.ok(Math.abs(found - lean) < .01, `${found} degrees`);
+  }
+});
+
+test('the clamp the viewer assumes before the host answers is the one the host uses', () => {
+  const number = '(-?[\\d.]+)';
+  const viewer = readFileSync(new URL('../viewer/vehicle_models.js', import.meta.url), 'utf8')
+    .match(new RegExp(`x1: \\{[^\\n]*gland_body: \\[${number}, ${number}, ${number}\\]`));
+  const host = readFileSync(new URL('../qysim/vehicles.py', import.meta.url), 'utf8')
+    .match(new RegExp(`X1_PARAMETERS[\\s\\S]*?'gland_body': \\{'value': \\(${number}, ${number}, ${number}\\)`));
+  assert.deepEqual(viewer.slice(1).map(Number), host.slice(1).map(Number));
 });

@@ -189,8 +189,15 @@ X1_TETHER_PARAMETERS = {
                         'source': 'TP §2: VideoRay「工作負載不得超過斷裂強度一半」；Fathom 為 23%'},
  'float_area': {'value': 0.0, 'level': 'estimated', 'source': '暫定：均布浮套每米增加的排水體積，預設裸纜 (m²)'},
  'float_density': {'value': 300.0, 'level': 'estimated', 'source': '暫定：浮套材料模型假設 (kg/m³)，待量測'},
- 'ei': {'value': 0.004, 'level': 'estimated',
-        'source': '暫定：柔性纜等效 EI；假設 10 MPa × πd⁴/64，待 X1 三點彎曲試驗'},
+ 'ei': {'value': 0.03, 'level': 'estimated',
+        'source': '暫定：公開纜線按直徑四次方換算到 9.5 mm 為 0.016–0.11 N·m²（Buckham 2003 的 13.6 mm 纜 0.124 換算得 0.030，'
+                  'Zand 2009 的 14 mm 纜 0.54 換算得 0.11）；7.6 mm 纜的水池紀錄支持 0.01–0.07；待 X1 三點彎曲試驗'},
+ 'set_radius_m': {'value': 1.0, 'level': 'estimated',
+                  'source': '暫定：纜盤留下的彎曲半徑，決定鬆弛段開始抵抗壓縮的快慢。Zand 2009 表 B-2：0.5 m 跨距的 14 mm 纜'
+                            '彎到約 0.3 m 半徑後，卸載仍留 35 mm 撓度，約合 1 m 半徑；待 X1 纜平放量測'},
+ 'bend_damping_ratio': {'value': 0.15, 'level': 'estimated',
+                        'source': '暫定：由 Zand 2009 表 B-2 自行換算：14 mm 纜加載做功 375 mJ、卸載只還 100 mJ，等效阻尼比 0.12–0.18；'
+                                  '待 X1 三點彎曲試驗的卸載段'},
  'deck_drag_n': {'value': 1.0, 'level': 'estimated',
                  'source': '暫定：甲板平放段的滑動阻力；待 X1 導纜路線拉力量測'},
  'reel_drum_mass_kg': {'value': 5.0, 'level': 'estimated',
@@ -239,6 +246,10 @@ X1_TETHER_PARAMETERS = {
  'snag_cooldown_s': {'value': 3.0, 'level': 'estimated', 'source': 'tether_snag.py：訓練用假設'},
  'end_segment_m': {'value': 0.25, 'level': 'estimated',
                    'source': 'ROV 端第一段的長度；鬆纜都在這裡動。收斂比較見 tether-improvement.md；' + _NUMERIC},
+ 'hull_segment_rad': {'value': 0.7, 'level': 'estimated',
+                      'source': '纜線靠在自己機身上時，每段最多跨過機身圓角的弧度；段長一致，承力夾的拉力才符合絞盤公式；' + _NUMERIC},
+ 'hull_shelter_m': {'value': 0.17, 'level': 'estimated',
+                    'source': '暫定：貼著機身的水跟著機身走，纜線離機身這麼遠才受到完整水流；取機身圓角半徑，無實測'},
  'mesh_growth': {'value': 0.2, 'level': 'estimated',
                  'source': '分段長度隨離 ROV 距離的增加率（每米）；收斂比較見 tether-improvement.md；' + _NUMERIC},
  'mesh_segments': {'value': 48, 'level': 'estimated', 'source': '漸變網格的基本分段數；' + _NUMERIC},

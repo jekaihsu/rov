@@ -12,7 +12,7 @@ from qysim import flow_solver as solver
 from qysim.engine import Simulator
 from qysim.flow import CurrentProfile, StructureFlow
 from qysim.physics import KNOT
-from qysim.world import Box, Wall, World
+from qysim.world import Box, ShipHull, Wall, World, ship_hull_local_sdf
 
 # Relative velocity deficit on the wake centreline at 0.94 of the height of a block of 0.75 (along the flow) x 2.44 x
 # 1 heights: (heights behind it, deficit). Read off figures of Hansen, Peterka & Cermak 1975 (NASA CR-2540, public
@@ -125,7 +125,56 @@ class BodyFlowTests(unittest.TestCase):
         close = points[face] - (distance[face] - 0.05)[:, None] * normal[face]
         level = np.abs(block.sdf_many(close)[0] - 0.05) < 0.01
         crossing = np.einsum("ij,ij->i", world.current_at_many(close[level]), normal[face][level])
-        self.assertLess(float(np.sqrt(np.mean(crossing ** 2))), 0.1)        # edges included
+        self.assertLess(float(np.sqrt(np.mean(crossing ** 2))), 0.01)       # edges included
+
+    def test_hull_distance_is_a_distance_to_the_collision_hull(self):
+        hull = ShipHull("hull", (0.0, 0.0, 0.0), 0.0, 80.0, 18.0, 8.0)
+        local = np.random.default_rng(1).uniform([-42.0, -11.0, 0.0], [42.0, 11.0, 10.0], (30000, 3))
+        distance = solver.hull_distance(local, hull.hp)
+        other_side = (distance < 0.0) != (ship_hull_local_sdf(local, hull.hp) < 0.0)
+        self.assertLess(float(np.mean(other_side)), 0.001)
+        self.assertLess(float(np.abs(distance[other_side]).max()), 0.3)     # where the stern closes under the counter
+        near = np.abs(distance) < 0.6
+        slope = [(solver.hull_distance(local[near] + step, hull.hp) - solver.hull_distance(local[near] - step, hull.hp))
+                 / 0.02 for step in 0.01 * np.eye(3)]
+        low, high = np.quantile(np.linalg.norm(slope, axis=0), [0.01, 0.99])
+        self.assertGreater(low, 0.95)
+        self.assertLess(high, 1.4)
+
+    def test_no_flow_through_the_hull_or_its_rudder(self):
+        """5 cm off the steel at the sides, bilges, bottom, bow and stern, for a current onto the side."""
+        world = quiet("hull_inspection")
+        world.current = steady(direction=90.0)
+        hull = next(o for o in world.obstacles if isinstance(o, ShipHull))
+        rudder = next(o for o in world.obstacles if o.kind == "rudder")
+
+        def hull_surface(points):
+            local = hull.to_local(points)
+            slope = np.stack([solver.hull_distance(local + step, hull.hp) - solver.hull_distance(local - step, hull.hp)
+                              for step in 0.01 * np.eye(3)], axis=1)
+            normal = slope / np.linalg.norm(slope, axis=1)[:, None]
+            return solver.hull_distance(local, hull.hp), normal @ hull.R.T
+
+        for name, surface, centre, reach, limit in (
+                ("hull", hull_surface, hull.world_point((0.0, 0.0, 4.5)), (41.0, 10.0, 4.0), 0.03),
+                ("rudder", rudder.sdf_many, rudder.center, (1.8, 0.9, 2.4), 0.01)):
+            points = np.asarray(centre) + np.random.default_rng(4).uniform(-1.0, 1.0, (40000, 3)) * reach
+            distance, normal = surface(points)
+            points = points[np.abs(distance) < 0.4]
+            for _ in range(3):
+                distance, normal = surface(points)
+                points = points - (distance - 0.05)[:, None] * normal
+            distance, normal = surface(points)
+            clear = np.abs(distance - 0.05) < 0.005
+            for other in world.obstacles:
+                if other is not hull and other is not rudder:
+                    clear &= other.sdf_many(points)[0] > 0.3
+            flow = world.current_at_many(points[clear])
+            with self.subTest(surface=name):
+                self.assertGreater(int(clear.sum()), 1000)
+                crossing = np.einsum("ij,ij->i", flow, normal[clear])
+                self.assertLess(float(np.sqrt(np.mean(crossing ** 2))), limit)
+                self.assertGreater(float(np.linalg.norm(flow, axis=1).max()), 0.2)
 
     def test_water_speeds_up_over_and_beside_a_block_and_rises_in_front(self):
         world = block_world()
@@ -292,7 +341,7 @@ class CompiledLoopTests(unittest.TestCase):
     def test_loops_match_numpy(self):
         if solver.read_loop is None:
             self.skipTest("numba not installed")
-        for name in ("coral_reef", "harbor_shallows", "incident_wreck", "korean_castle"):
+        for name in ("coral_reef", "harbor_shallows", "hull_inspection", "incident_wreck", "korean_castle"):
             world = quiet(name)
             flow = world.structure_flow()
             box = flow.solved[0] if flow.solved else None

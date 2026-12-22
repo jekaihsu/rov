@@ -1,10 +1,16 @@
 // Foreground light and umbilical for the launch screens, in vehicle-local metres.
 // In a dive the tether comes from the simulator. This short segment is only a menu prop.
 import * as THREE from 'three';
-import { findTetherOutlet } from '../tether/outlet.js';
+import {onItsBack} from '../tether/deck_clamp.js';
+import {findTetherOutlet, leaveDirection} from '../tether/outlet.js';
+
+const AFT = new THREE.Vector3(0, 0, -1);
+const FROM_SPRING = [[.018, .34, -.19], [.068, .72, -.33], [.11, 1.5, -.54], [.13, 3.5, -.79]];
+const FROM_BACK = [[.03, .27, -.2], [.09, .52, -.45], [.14, .9, -.8], [.12, 1.8, -1.5], [.04, 3.5, -2.1]];
+const FROM_STERN = [[.055, .10, -.34], [.14, .34, -.58], [.16, .7, -.88], [.12, 1.7, -1.6], [.04, 3.5, -2.1]];
 
 function tether(vehicle) {
-  // Some hulls guide the cable out above its physics anchor, through an inclined spring or an upright restrictor.
+  // Some hulls guide the cable out above its physics anchor, through an inclined spring or an upright clamp.
   // Continue out of the top of it rather than through its side.
   const outlet = findTetherOutlet(vehicle.model);
   const start = vehicle.tetherAnchor.clone();
@@ -13,9 +19,9 @@ function tether(vehicle) {
     outlet.node.localToWorld(start.copy(outlet.point));
     forward.set(0, 1, 0).transformDirection(outlet.node.matrixWorld);
   }
-  const offsets = outlet
-    ? [[.018, .34, -.19], [.068, .72, -.33], [.11, 1.5, -.54], [.13, 3.5, -.79]]
-    : [[.055, .10, -.34], [.14, .34, -.58], [.16, .7, -.88], [.12, 1.7, -1.6], [.04, 3.5, -2.1]];
+  const clamped = !outlet?.fixed && onItsBack(start);
+  if (clamped) leaveDirection(start, AFT, forward);
+  const offsets = outlet?.fixed ? FROM_SPRING : clamped ? FROM_BACK : FROM_STERN;
   const path = [start, start.clone().addScaledVector(forward, .13)];
   for (const [x, y, z] of offsets) path.push(start.clone().add(new THREE.Vector3(x, y, z)));
   const curve = new THREE.CatmullRomCurve3(path);

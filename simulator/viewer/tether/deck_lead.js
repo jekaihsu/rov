@@ -1,8 +1,9 @@
 // The dry run from the drum, through the fairlead and over the transom to the
-// solver's first node. The wet run and any severed tips remain separate.
+// solver's first node, which it reaches in the direction of the wet run. The wet run and any severed tips remain
+// separate.
 import * as THREE from 'three';
 import {Cable} from '../cable.js';
-import {cableTensionColor} from './snag_focus.js';
+import {DrawnPath} from './drawn_path.js';
 import {CABLE_TUBE_ROUGHNESS, CABLE_TUBE_SHADE, tensionColor, warnLoad} from './tension.js';
 
 // The drum and above-water jacket share a daylight finish. Ease back to the matte, fouled tube
@@ -15,19 +16,12 @@ export function sternJacket(color, point, spool, eyeHeight) {
   color.multiplyScalar(THREE.MathUtils.lerp(1, DAYLIGHT_SHADE / CABLE_TUBE_SHADE, near * surface * above));
 }
 
-export function updateWetTube(cable, points, tether, vessel, camera) {
-  const daylight = vessel && camera.position.y > 0;
-  cable.update(points, function jacket(s, out, point) {
-    cableTensionColor(tether, s, points, out);
-    if (daylight) sternJacket(out, point, points[0], camera.position.y);
-  });
-}
-
 export function createDeckLead(boat) {
   const {exit, fairlead, transomY, sternZ} = boat.userData;
   const material = new THREE.MeshStandardMaterial({roughness: CABLE_TUBE_ROUGHNESS});
-  // 60 segments divide evenly over 3, 4, 5 or 6 spans, putting a ring at each grip and fairlead.
+  // DrawnPath puts a ring at each grip, at the fairlead and at the transom.
   const lead = new Cable(material, {segments: 60, radial: 6, fadeNearCamera: true});
+  const path = new DrawnPath();
   lead.mesh.name = 'deck-tether';
   boat.add(lead.mesh);
   function local(node, target = new THREE.Vector3()) {
@@ -43,6 +37,8 @@ export function createDeckLead(boat) {
   const right = new THREE.Vector3(), left = new THREE.Vector3();
   const held = [...points.slice(0, -3), right, left, ...points.slice(-3)];
   const target = new THREE.Vector3();
+  const wet = new THREE.Vector3();          // direction of the wet run at the stern, in the boat's frame
+  const ahead = new THREE.Vector3();
   // Stand clear of the lead. Restore the storyboard placement on LOD changes and old replays.
   let actor = null;
   const home = new THREE.Vector3();
@@ -65,9 +61,9 @@ export function createDeckLead(boat) {
     placeTender(tender?.root);
     if (!node || tether.nodes.length < 2) return lead.hide();
     const grip = tender?.b;
-    const path = grip?.MiddleHandR && grip.MiddleHandL ? held : points;
-    let changed = !lead.mesh.visible || lead.curve.points !== path;
-    if (path === held) {
+    const run = grip?.MiddleHandR && grip.MiddleHandL ? held : points;
+    let changed = !lead.mesh.visible || path.points !== run;
+    if (run === held) {
       local(grip.MiddleHandR, target);
       changed ||= right.distanceToSquared(target) > 1e-12;
       right.copy(target);
@@ -78,7 +74,11 @@ export function createDeckLead(boat) {
     boat.worldToLocal(target.set(-node[1], -node[2], node[0]));
     changed ||= end.distanceToSquared(target) > 1e-12;
     end.copy(target);
-    if (changed) lead.update(path);
+    const next = tether.nodes[1];
+    boat.worldToLocal(ahead.set(-next[1], -next[2], next[0])).sub(end).normalize();
+    changed ||= wet.distanceToSquared(ahead) > 1e-8;
+    wet.copy(ahead);
+    if (changed) lead.follow(path.set(run, {pull: () => tether.tension_spool || 0, end: wet}));
     tensionColor(tether.tension_spool || 0, material.color, warnLoad(tether)).multiplyScalar(DAYLIGHT_SHADE);
   }
   function dispose() {

@@ -282,8 +282,9 @@ export class DeployIntro {
     };
   }
 
-  constructor(scene, { spool, start, seabed = 30, assets = {} }) {
+  constructor(scene, { spool, start, seabed = 30, assets = {}, gland = null }) {
     this.scene = scene;
+    this.gland = gland;             // where the cable is clamped, in the vehicle's frame
     this.spool = toThree(spool);
     this.start = toThree(start);
     this.seabed = seabed;
@@ -336,19 +337,17 @@ export class DeployIntro {
 
     // tether: real-thickness yellow cable, rebuilt each frame
     this.cable = new Cable(material(0xe9c534, { roughness: 0.5, metalness: 0 }),
-      { radius: 0.0065, segments: 160, radial: 6 });
+      { segments: 160, radial: 6 });
     this._add(this.cable.mesh);
     this.pinTether = createTetherOutlet();
   }
 
   /**
    * ``getModel`` returns the vehicle's visual model (or null while it loads). The viewer hides it in the onboard
-   * camera; the intro shows it while playing and puts back the visibility it found when it ends. ``gland`` is the
-   * tether's pull point in the vehicle frame, the same live vector as the viewer's own cable uses.
+   * camera; the intro shows it while playing and puts back the visibility it found when it ends.
    */
-  showVehicle(getModel, gland = null) {
+  showVehicle(getModel) {
     this._getModel = getModel;
-    this._gland = gland;
   }
 
   _forceVehicleVisible() {
@@ -450,7 +449,7 @@ export class DeployIntro {
   _measureVehicle() {
     const half = V(0.3, 0.2, 0.4);
     this.keel = half.y;
-    this.glandPoint = this._gland?.clone() || null;
+    this.glandPoint = this.gland;
     if (this.rov) {
       const saved = this.rov.quaternion.clone();
       const savedPos = this.rov.position.clone();
@@ -477,7 +476,7 @@ export class DeployIntro {
       V(-Math.min(0.12, half.x * 0.4), -0.02, half.z * 0.95)];
     this.thrusterPoints = [V(half.x * 0.8, 0, half.z * 0.6), V(-half.x * 0.8, 0, half.z * 0.6),
       V(half.x * 0.8, 0, -half.z * 0.6), V(-half.x * 0.8, 0, -half.z * 0.6)];
-    this.glandPoint ||= V(0, Math.min(0.06, half.y * 0.3), -half.z * 0.95);
+    this.glandPoint ??= V(0, Math.min(0.06, half.y * 0.3), -half.z * 0.95);
   }
 
   /** A-frame angle over the sequence: inboard for the pick-up, outboard to lower, stowed after release. */

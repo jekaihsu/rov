@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tools.pool_logs import dataset, handling, replay
+from tools.pool_logs import cable, dataset, handling, replay
 
 CLOCK_OFFSET_S = 0.42       # the autopilot's clock reads this much more than the capture clock
 SURFACE_Z = 8.0
@@ -157,6 +157,63 @@ class HandlingTest(unittest.TestCase):
         values = replay.packet(stick)
         self.assertEqual((values["right_ud"], values["left_wave"], values["left_lr"]), (1750, 1375, 1500))
         self.assertEqual((values["keep_depth"], values["assist"]), (1, 0))
+
+
+UNDER_WATER = (3.0, 8.0, 2.0)       # a pulley that keeps the whole cable in the water, where it floats
+
+
+def taut_run(length=6.0, pull=20.0, seconds=8.0):
+    """The vehicle keeps still on a straight cable that pulls with ``pull`` newtons; markers every metre."""
+    time = np.arange(0.0, seconds, 1 / dataset.RATE)
+    places = np.arange(0.5, 4.0, 1.0)
+    pulley = np.array(UNDER_WATER)
+    towards = np.array([-0.6, -0.8, 0.0])
+    end = pulley + length * towards
+    nodes = end - (places - places[0])[:, None] * towards
+    count = len(time)
+    # The meter's geometry backwards: a horizontal cable turns down over the pulley.
+    half = 0.8
+    reaction = 2.0 * pull * np.sin(half)
+    angle = half - cable.SENSOR_ANGLE
+    return {"time": time, "position": np.tile(end + [0.0, 0.0, 0.3], (count, 1)),
+            "rotation": np.tile(np.eye(3), (count, 1, 1)), "tether_nodes": np.tile(nodes, (count, 1, 1)),
+            "tether_arclength": places, "tension_time": time, "tension_lag": np.array(0.0),
+            "tension_horizontal": np.full(count, reaction * np.cos(angle)),
+            "tension_vertical": np.full(count, reaction * np.sin(angle))}
+
+
+class CableOnTheRecordedPathTest(unittest.TestCase):
+    def test_a_taut_cable_gets_its_length_shape_and_pull_back(self):
+        run = taut_run()
+        np.testing.assert_allclose(cable.measured_tension(run), 20.0, rtol=1e-6)
+        length = cable.taut_length(run, UNDER_WATER)
+        self.assertAlmostEqual(length * (1.0 + 20.0 / cable.pool_cable().ea), 6.0, delta=1e-3)
+        clock, shape, tension = cable.drive(run, length, UNDER_WATER)
+        self.assertEqual(len(clock), len(tension))
+        self.assertLess(float(np.linalg.norm(shape[-1] - run["tether_nodes"][-1], axis=1).max()), 0.01)
+        self.assertAlmostEqual(float(tension[-1]), 20.0, delta=2.0)
+
+    def test_gaps_of_the_end_marker_are_bridged_but_not_counted(self):
+        run = taut_run()
+        run["tether_nodes"][100:150, 0] = np.nan
+        path, counted = cable.cable_end(run)
+        self.assertTrue(np.isfinite(path).all())
+        self.assertTrue(counted[:100].all())
+        self.assertFalse(counted[110:200].any())
+        self.assertTrue(counted[230:].all())
+
+    def test_swapped_markers_are_dropped(self):
+        run = taut_run()
+        nodes = run["tether_nodes"][:1].copy()
+        nodes[0, 2] += [0.0, 0.0, 2.5]
+        kept = np.isfinite(cable.plausible(nodes, run["tether_arclength"])[0, :, 0])
+        self.assertEqual(kept.tolist(), [True, True, False, True])
+
+    def test_stops_are_separate_peaks(self):
+        time = np.arange(0.0, 10.0, 0.02)
+        bumps = ((2.0, 30.0), (2.2, 20.0), (5.0, 25.0), (8.0, 5.0))         # a bounce and a weak one do not count
+        tension = sum(size * np.exp(-((time - at) / 0.05) ** 2) for at, size in bumps)
+        np.testing.assert_allclose(cable.taut_stops(time, tension), [2.0, 5.0], atol=0.02)
 
 
 if __name__ == "__main__":

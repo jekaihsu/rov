@@ -41,6 +41,7 @@ TOUCH_M = 0.02              # a point this close to its surface counts as touchi
 # contact are not kept, and it is the margin with which an unsampled piece stays clear.
 CLEAR_TRAVEL_M = 0.05
 STRAIGHT_COSINE = 0.98      # a node bent by less than some 11 degrees counts as part of a straight cable
+HALVED_GUARD = 1.3          # shortest piece that may still be halved at a contact, in contact pieces (tether_mesh)
 
 
 @dataclass
@@ -201,15 +202,19 @@ def _guard_samples(world, x, cand, reached, length, guard, limit, at_nodes, radi
     """Samples ``guard`` metres either side of a touching node, or None.
 
     A cable winding further onto a round member meets it right next to the last node in contact. A sample there lets
-    the mesh add the next node while the cut is still small, long before an even sample would notice."""
+    the mesh add the next node while the cut is still small, long before an even sample would notice. A piece too
+    short for that takes one in its middle, unless both its ends touch and carry it: 27 cm of cable from the last
+    node on an anode of 13 cm radius would otherwise pass 4 cm under its surface."""
     touches = at_nodes[0] < radius + TOUCH_M
     long_enough = reached[length[reached] > 2.0 * guard]
     left = long_enough[touches[long_enough]]
     right = long_enough[touches[long_enough + 1]]
-    if len(left) + len(right) == 0:
+    short = reached[(length[reached] <= 2.0 * guard) & (length[reached] > HALVED_GUARD * guard)]
+    short = short[touches[short] != touches[short + 1]]
+    if len(left) + len(right) + len(short) == 0:
         return None
-    seg = np.concatenate([left, right])
-    s = np.concatenate([guard / length[left], 1.0 - guard / length[right]])
+    seg = np.concatenate([left, right, short])
+    s = np.concatenate([guard / length[left], 1.0 - guard / length[right], np.full(len(short), 0.5)])
     points = (1.0 - s)[:, None] * x[seg] + s[:, None] * x[seg + 1]
     dist, normal, idx = _surfaces(world, points, cand)
     keep = dist < limit

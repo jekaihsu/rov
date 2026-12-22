@@ -191,6 +191,10 @@ class MassSolver:
         self.solid = solid_layers(self.wet)
         self.advance = advance_loop or advance
         self.iterations = 0
+        # A trial step, so that the loop is compiled now and not when a current first starts in mid-flight.
+        scratch = [np.zeros(self.wet.shape) for _ in range(2)]
+        self.advance(scratch[0], self.wet.astype(float), scratch[1], self.wet.astype(np.float32), self.weak, self.wet,
+                     *self.gain, np.inf)
 
     def _slopes(self, axis, fixed):
         """1 / distance between the cell centres on both sides of every face, shaped for broadcasting."""
@@ -358,8 +362,10 @@ class SolvedFlow:
         self.seabed = float(seabed)
         self.key = key
         self.geometry = np.zeros((0, 0, 0, 4), np.float32)
+        self.blocks = []
         self.plates = []
         self.small_share = 0.0
+        self.still = np.zeros([len(n) for n in self.nodes] + [4], np.float32)
         self._solver = None
         self._shapes = []
         self._now = (None, None, None)
@@ -375,7 +381,7 @@ class SolvedFlow:
                          + self.cos * local[:, 1], local[:, 2]], axis=1) + self.origin
 
     def tables(self, profile):
-        """(first table, second table, their gains in m/s) for the current now, or None in still water."""
+        """(first table, second table, their gains in m/s) for the current now."""
         layers = profile._layers()
         kind = profile.weight_key()
         if self._now[0] is not layers or self._now[1] != kind:
@@ -386,9 +392,10 @@ class SolvedFlow:
         share = profile.layer_weights(np.array([self.level]), self.seabed)[0]
         now = share @ layers[:, :2]
         speed = math.hypot(now[0], now[1])
+        still = self.still, self.still, np.zeros(2)
         if speed < 1e-4:
             self.solver()
-            return None
+            return still
         angle = math.atan2(now[1], now[0])
         along = np.array([now[0], now[1]]) / speed
         shape = np.stack([layers[:, :2] @ along, layers[:, 1] * along[0] - layers[:, 0] * along[1]], axis=1) / speed
@@ -403,7 +410,7 @@ class SolvedFlow:
         if turning or speed < STARTING_SPEED:
             solve_ahead(self._next_solutions(anchor, low, turning, shape, profile))
             if speed < STARTING_SPEED:
-                return None
+                return still
         if min(part, 1.0 - part) < SAME_DIRECTION:
             low, part = low + round(part), 0.0
         width = math.radians(self.step)
@@ -556,11 +563,10 @@ class Body:
 
     def distance(self, points: np.ndarray) -> np.ndarray:
         """Distance to the surface, negative inside."""
-        from .world import ship_hull_local_sdf
         if self.plates:
             return self.obstacle._lookup(self.obstacle.to_local(points)) - self.obstacle.thickness
         if self.shape == "hull":
-            return ship_hull_local_sdf(self.obstacle.to_local(points), self.obstacle.hp)
+            return hull_distance(self.obstacle.to_local(points), self.obstacle.hp)
         return self.obstacle.sdf_many(points)[0]
 
     def key(self) -> tuple:
@@ -570,6 +576,29 @@ class Body:
         else:
             detail = tuple(sorted(getattr(self.obstacle, "hp", {}).items()))
         return self.shape, tuple(self.centre), tuple(self.half), self.yaw, detail
+
+
+def hull_distance(local: np.ndarray, hp: dict) -> np.ndarray:
+    """Distance to a ``ShipHull`` for points in its frame, negative inside.
+
+    ``ship_hull_local_sdf`` finds the steel, but off the steel it is no distance at the bilges and under the counter.
+    Here every cross-section is a rectangle with round bilges, full length above the counter and up to the propeller
+    aperture below it.
+    """
+    x, y, z = local.T
+    half = 0.5 * hp["length"]
+    fore, aft = half - hp["bow"], half - hp["stern"]                    # ends of the parallel midbody
+    stem = half - hp["rake"] * np.clip(z / hp["draft"], 0.0, 1.0)
+    bow = 1.0 - np.clip((x - fore) / (stem - fore), 0.0, 1.0) ** 2
+    below = z - hp["draft"] + hp["bilge"]
+    parts = []
+    for end, floor in ((half, hp["counter"] + 0.5 * hp["fair"]), (half - hp["aperture"], np.inf)):
+        stern = 1.0 - np.clip((-x - aft) / (end - aft), 0.0, 1.0) ** 2
+        beside = np.abs(y) - 0.5 * hp["beam"] * bow * stern + hp["bilge"]
+        section = (np.hypot(np.maximum(beside, 0.0), np.maximum(below, 0.0))
+                   + np.minimum(np.maximum(beside, below), 0.0) - hp["bilge"])
+        parts.append(np.maximum.reduce([section, -x - end, z - floor]))
+    return np.maximum.reduce([np.minimum(*parts), x - stem, hp["top"] - z])
 
 
 def large_bodies(obstacles, skip) -> tuple:
@@ -636,10 +665,12 @@ class BodyFlow(SolvedFlow):
         extent = self.high - self.low
         width = min(extent[0], extent[1], 2.0 * extent[2])
         self.small_share = 1.0 / (1.0 + width / SMALL_EDDY_M)
-        # Thin plates are looked up in the wreck's own distance field, which is finer than this grid.
-        self.solid = [body for body in bodies if not body.plates]
+        # The surface of a hull is read from a table on this grid. Blocks have an exact formula, and the thin plates of
+        # a wreck are looked up in its own distance field, which is finer than this grid.
+        self.hulls = [body for body in bodies if body.shape == "hull"]
+        self.blocks = [body.obstacle for body in bodies if body.shape == "block"]
         self.plates = [body.obstacle for body in bodies if body.plates]
-        if self.solid:
+        if self.hulls:
             self.geometry = remember(("surface", key), self._geometry)
 
     def _edges(self, seabed) -> list:
@@ -665,13 +696,17 @@ class BodyFlow(SolvedFlow):
         return gap
 
     def _geometry(self) -> np.ndarray:
-        """(nx, ny, nz + 2, 4) distance to the solid bodies and outward normal in the frame of the grid."""
+        """(nx, ny, nz + 2, 4) distance to the hulls and outward normal in the frame of the grid."""
         shape = [len(c) for c in self.centres]
         spots = np.stack(np.meshgrid(*self.centres, indexing="ij"), axis=-1).reshape(-1, 3)
-        distance = self.distance(spots, 2.0, self.solid).reshape(shape)
-        slope = np.stack(np.gradient(distance, *self.centres), axis=-1)
-        slope /= np.maximum(np.linalg.norm(slope, axis=-1), 1e-9)[..., None]
-        table = np.concatenate([distance[..., None], slope], axis=-1)
+        table = np.zeros((len(spots), 4))
+        table[:, 0] = self.distance(spots, 2.0, self.hulls)
+        close = np.flatnonzero(np.abs(table[:, 0]) < 2.0)
+        for axis, step in enumerate(0.05 * np.eye(3)):
+            table[close, axis + 1] = (self.distance(spots[close] + step, 2.0, self.hulls)
+                                      - self.distance(spots[close] - step, 2.0, self.hulls)) / 0.1
+        slope = np.maximum(np.linalg.norm(table[:, 1:], axis=1), 1.0)
+        table = (table / slope[:, None]).reshape(*shape, 4)
         return np.pad(table, ((0, 0), (0, 0), (1, 1), (0, 0)), mode="edge").astype(np.float32)
 
     def open_fractions(self) -> list:
@@ -869,7 +904,7 @@ def read_tables(points, heights, mean, energy, place, x, y, z, first, second, ga
                 weight = np.abs(1 - a - fx) * np.abs(1 - b - fy) * np.abs(1 - d - fz)
                 corner = gains[0] * first[i + a, j + b, k + d].astype(float)
                 if gains[1] != 0.0:
-                    corner = corner + gains[1] * second[i + a, j + b, k + d]
+                    corner += gains[1] * second[i + a, j + b, k + d].astype(float)
                 value += weight[:, None] * corner
                 if len(geometry):
                     surface += weight[:, None] * geometry[i + a, j + b, k + d]
@@ -1062,6 +1097,36 @@ def _plate_loop(points, field, low, spacing, origin, turn, skin):
     return distance, normal
 
 
+def _block_loop(points, centre, half, c, s):
+    """Compiled ``Box.sdf_many`` for one upright block; points out of reach are left at ``FAR``."""
+    n = points.shape[0]
+    distance = np.full(n, FAR)
+    normal = np.zeros((n, 3))
+    place = np.empty(3)
+    for p in range(n):
+        north, east = points[p, 0] - centre[0], points[p, 1] - centre[1]
+        place[0], place[1], place[2] = c * north + s * east, c * east - s * north, points[p, 2] - centre[2]
+        nearest = -FAR
+        gap = 0.0
+        for k in range(3):
+            beyond = abs(place[k]) - half[k]
+            nearest = max(nearest, beyond)
+            beyond = max(beyond, 0.0)
+            gap += beyond * beyond
+            place[k] = math.copysign(beyond, place[k])
+        if nearest > BLOCKING_M:
+            continue
+        if nearest <= 0.0:
+            distance[p] = nearest                                       # inside: no flow, no direction needed
+            continue
+        gap = math.sqrt(gap)
+        distance[p] = gap
+        normal[p, 0] = (c * place[0] - s * place[1]) / gap
+        normal[p, 1] = (s * place[0] + c * place[1]) / gap
+        normal[p, 2] = place[2] / gap
+    return distance, normal
+
+
 def meet_surface(velocity, distance, normal, layer: float) -> np.ndarray:
     """Water at a wall: nothing crosses it, the flow along it slows in the boundary layer, solids hold no flow."""
     depth = np.maximum(distance, 0.0)
@@ -1096,4 +1161,5 @@ if njit is not None:
 read_loop = njit(cache=True)(_read_loop) if njit is not None else None
 quay_loop = njit(cache=True)(_quay_loop) if njit is not None else None
 plate_loop = njit(cache=True)(_plate_loop) if njit is not None else None
+block_loop = njit(cache=True)(_block_loop) if njit is not None else None
 surface_loop = njit(cache=True)(_surface_loop) if njit is not None else None

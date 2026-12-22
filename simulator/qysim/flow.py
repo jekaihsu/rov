@@ -498,6 +498,7 @@ class CurrentProfile:
     _tide_cache: object = field(default=None, repr=False)
     _travel: object = field(default=None, repr=False)
     _bands: object = field(default=None, repr=False)
+    _band_tables: object = field(default=None, repr=False)
 
     wave: object = None                # AiryWave, sea.IrregularSea or None
     bypass_flow: bool = False
@@ -693,6 +694,14 @@ class CurrentProfile:
             self._bands = (EddyBand(self.seed, SMALL_WAVES_M), EddyBand(self.seed, WAKE_WAVES_M))
         return self._bands
 
+    def band_tables(self) -> tuple:
+        """(wave vectors, phases, gains) of both eddy bands for the compiled loop, put together once per tick."""
+        bands = self.eddy_bands()
+        if self._band_tables is None or self._band_tables[0] is not bands[0].phase:
+            stacked = (np.stack([getattr(band, name) for band in bands]) for name in ("k", "phase", "gain"))
+            self._band_tables = (bands[0].phase, *stacked)
+        return self._band_tables[1:]
+
     def turbulence_scales(self, seabed: float | None = None) -> tuple[float, float]:
         """(integral length L in m, model length ell in m) for this water depth."""
         seabed = self._seabed_hint if seabed is None else seabed
@@ -730,14 +739,12 @@ class CurrentProfile:
             return np.zeros_like(mean)
         _, ell = self.turbulence_scales(seabed)
         large = self._field()
-        bands = self.eddy_bands()
         direction = self.reference_direction()
         if self.use_compiled and _compiled_eddies is not None:
             return _compiled_eddies(
                 np.ascontiguousarray(positions, float), mean, strength, heights, NO_WAKE if wake is None else wake,
                 SMALL_SHARE, large.displacement, large.turns(ell), large.phase_turns, large.amp, LARGE_RATIOS,
-                np.stack([band.k for band in bands]), np.stack([band.phase for band in bands]),
-                np.stack([band.gain for band in bands]), direction[0], direction[1])
+                *self.band_tables(), direction[0], direction[1])
         return self.eddies_reference(positions, mean, strength, heights, ell, direction, wake)
 
     def eddies_reference(self, positions, mean, strength, heights, ell, direction, wake) -> np.ndarray:
@@ -834,6 +841,11 @@ def pen_envelope(obstacles: list):
     return centre, max(radius, 0.5), float(high[2])
 
 
+def lengths(vectors) -> np.ndarray:
+    """Length of each row."""
+    return np.sqrt(np.einsum("ni,ni->n", vectors, vectors))
+
+
 class StructureFlow:
     """Water flow around the world's obstacles and over its seabed (habitat props are ignored).
 
@@ -866,6 +878,7 @@ class StructureFlow:
         self.walls = [o for o in obstacles if isinstance(o, Wall)]
         self.quay = self._quay()
         self._pack_walls()
+        self._street = None
 
     def _quay(self):
         """((north, east, cos, sin) of the face, half length) of the scene's quay, or None.
@@ -908,19 +921,28 @@ class StructureFlow:
         energy, surfaces = self._large_scale(points, mean, heights, current, seabed, current.roughness(z0))
         members = self.members
         if members.count:
-            shelter = members.shelter(current.depth_average())
-            phase = members.cell_phase(current, seabed)
-            wake, added, reflection = self._member_flow(points, mean, seabed, shelter, phase)
+            wake, added, reflection = self._member_flow(points, mean, seabed, *self._vortex_street(current, seabed))
             energy = added if energy is None else energy + added
         total = mean + current.eddies_many(points, mean, strength, heights, seabed, energy)
-        undisturbed = np.linalg.norm(mean, axis=1) + 2.0 * strength
+        orbital = None
         if current.wave is not None:
             orbital = current.wave.velocity(points, current._clock, seabed, current.use_compiled)
-            undisturbed += np.linalg.norm(orbital, axis=1)
             total += orbital
         if members.count:
+            undisturbed = lengths(mean) + 2.0 * strength
+            if orbital is not None:
+                undisturbed += lengths(orbital)
             total = self._reflect(total + wake, undisturbed, reflection)
         return self._boundaries(points, total, surfaces)
+
+    def _vortex_street(self, current, seabed) -> tuple:
+        """Mutual shelter and shedding phase of the members. All queries of a tick share them."""
+        state = (current._layer_cache, current.layer_travel(), (float(seabed), current.seed, *current.weight_key()))
+        known = self._street
+        if known is None or known[0] is not state[0] or known[1] is not state[1] or known[2] != state[2]:
+            known = (*state, self.members.shelter(current.depth_average()), self.members.cell_phase(current, seabed))
+            self._street = known
+        return known[3:]
 
     def apply(self, points: np.ndarray, velocity: np.ndarray, travel=0.0) -> np.ndarray:
         """Disturbed velocities at points in a steady ambient flow ``velocity``, without eddies or waves.
@@ -940,7 +962,7 @@ class StructureFlow:
             phase = members.phase_after(np.max(travel) * members.cell_rate, 0)
             shelter = members.shelter(uniform.depth_average())
             wake, _, reflection = self._member_flow(points, mean, seabed, shelter, phase)
-            total = self._reflect(mean + wake, np.linalg.norm(mean, axis=1), reflection)
+            total = self._reflect(mean + wake, lengths(mean), reflection)
         return self._boundaries(points, total, surfaces)
 
     def _large_scale(self, points, mean, heights, current, seabed, roughness):
@@ -956,13 +978,12 @@ class StructureFlow:
         for solved in self.solved:
             distance = np.full(len(points), flow_solver.FAR)
             normal = np.zeros((len(points), 3))
-            # Without a current only the surface is looked up.
-            first, second, gains = solved.tables(current) or (solved.geometry, solved.geometry, np.zeros(2))
-            if len(first):
-                read(points, heights, mean, energy, solved.place, *solved.nodes, first, second, gains, solved.geometry,
-                     max(float(roughness), 1e-6), bed_reference_height(seabed), solved.small_share, distance, normal)
+            read(points, heights, mean, energy, solved.place, *solved.nodes, *solved.tables(current), solved.geometry,
+                 max(float(roughness), 1e-6), bed_reference_height(seabed), solved.small_share, distance, normal)
             if len(solved.geometry):
                 surfaces.append((distance, normal, flow_solver.BODY_LAYER_M))
+            for block in solved.blocks:
+                surfaces.append((*self._block(points, block), flow_solver.BODY_LAYER_M))
             for wreck in solved.plates:
                 surfaces.append((*self._plates(points, wreck), flow_solver.BODY_LAYER_M))
         if self.quay is not None:
@@ -971,6 +992,13 @@ class StructureFlow:
                 turn = flow_solver.quay_loop
             surfaces.append((*turn(points, mean, *self.quay), flow_solver.QUAY_LAYER_M))
         return energy, surfaces
+
+    def _block(self, points, block):
+        if self.use_compiled and flow_solver.block_loop is not None:
+            angle = math.radians(block.yaw_deg)
+            return flow_solver.block_loop(points, np.asarray(block.center, float), np.asarray(block.half, float),
+                                          math.cos(angle), math.sin(angle))
+        return block.sdf_many(points)
 
     def _plates(self, points, wreck):
         if self.use_compiled and flow_solver.plate_loop is not None:
