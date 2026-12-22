@@ -40,7 +40,7 @@ class RandomnessTests(unittest.TestCase):
         before = [g.bit_generator.state for g in generators]
         for _ in range(300):
             sim.vehicle.unsteady.step(DT, 1., RHO)
-            sim.vehicle.unsteady.drive(np.ones(6))
+            sim.vehicle.unsteady.received(np.ones(6))
         self.assertEqual(before, [g.bit_generator.state for g in generators])
 
     def test_a_vehicle_keeps_its_uneven_motors_on_every_site(self):
@@ -96,7 +96,7 @@ class MotorTests(unittest.TestCase):
         unsteady = source()
         late = round(unsteady.fit.delay_s / DT)
         demand = np.array([.5, -.5, 2., 0., .9 * unsteady.fit.stall, -1.1 * unsteady.fit.stall])
-        seen = [unsteady.drive(demand) for _ in range(late + 1)]
+        seen = [unsteady.turned(unsteady.received(demand)) for _ in range(late + 1)]
         for early in seen[:late]:
             np.testing.assert_array_equal(early, 0.)
         np.testing.assert_array_equal(seen[late], [.5, -.5, 2., 0., 0., demand[5]])

@@ -524,6 +524,9 @@ class Simulator:
                    failsafe is None and self.nav.mode == "IDLE" and self.nav.hold is None)
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
                                      rc.profile, dvl_valid=dvl_valid, measured=measured, station_lock=station)
+        if measured is not None:
+            # Only the command travels. A hot driver or a lost supply acts on the motors at once.
+            thr = v.unsteady.received(thr)
         thr = thr * self.health
         requested = thr * self.thermal.thrust_scale
         thr = self.power.apply(self, requested, rc)
@@ -548,7 +551,7 @@ class Simulator:
         if bus is not None:
             v.supply_voltage = float(bus)
         if measured is not None:
-            thr = v.unsteady.drive(thr)
+            thr = v.unsteady.turned(thr)
         v.step(dt, thr, w_tether + self.tool_wrench + operation_wrench, hull_contact=True)
         self.hull_contact.resolve(self.world, v, start, q0, dt, self.t, self.vehicle_id)
         if self.vessel is not None:
