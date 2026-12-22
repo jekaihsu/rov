@@ -251,3 +251,15 @@ Source review: `docs/design/theme-film/music.md`. Public-domain credit is volunt
 The title artwork in `../brand/solution.svg`, menu icons in `../menu/console_marks.js` and
 procedural umbilical, light beams and suspended particles in `../menu/portrait.js`
 are original work for ROV Solution. The launch screens reuse the selected game vehicle.
+
+## 海纜、風場與巡檢器材（專案原創）
+
+下列模型由本專案的腳本建立，沒有第三方模型或貼圖。尺寸是遊戲美術設定，不是任何實物的量測值。
+
+| 內容 | 遊戲檔案 | 可編輯來源 |
+| --- | --- | --- |
+| 近岸魚類 | `../coastal_fish.js` | `cad/build_coastal_fish.py` |
+| 巡檢器材與安裝座 | `../career/inspection_meshes.js` | `cad/build_inspection_tools.py` |
+| 船尾回收五金 | `../story/cinematic/recovery_details_data.js` | `cad/build_recovery_details.py` |
+| 修纜船 | `../story/cinematic/cable_ship.js`、`cable_ship_hull.js` | `cad/build_cable_ship.py` |
+| 單樁與交通艇 | 執行時產生的網格 | `cad/build_wind_service.py` |
