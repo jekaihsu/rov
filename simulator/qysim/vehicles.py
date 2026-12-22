@@ -235,6 +235,28 @@ X1_TETHER_PARAMETERS = {
  'snag_pin_stiffness': {'value': 3000.0, 'level': 'estimated', 'source': '卡點約束彈簧；' + _NUMERIC},
  'snag_pin_damping': {'value': 30.0, 'level': 'estimated', 'source': '卡點約束阻尼；' + _NUMERIC},
  'snag_cooldown_s': {'value': 3.0, 'level': 'estimated', 'source': 'tether_snag.py：訓練用假設'},
+ 'end_segment_m': {'value': 0.25, 'level': 'estimated',
+                   'source': 'ROV 端第一段的長度；鬆纜都在這裡動。收斂比較見 tether-improvement.md；' + _NUMERIC},
+ 'mesh_growth': {'value': 0.2, 'level': 'estimated',
+                 'source': '分段長度隨離 ROV 距離的增加率（每米）；收斂比較見 tether-improvement.md；' + _NUMERIC},
+ 'mesh_segments': {'value': 48, 'level': 'estimated', 'source': '漸變網格的基本分段數；' + _NUMERIC},
+ 'mesh_max_segments': {'value': 72, 'level': 'estimated',
+                       'source': '含接觸點與急彎加密後的分段上限；' + _NUMERIC},
+ 'contact_segment_m': {'value': 0.15, 'level': 'estimated',
+                       'source': '繞過障礙處可加節點的最短間距，約為樁徑 1 m 的 0.3 rad；' + _NUMERIC},
+ 'strum_even': {'value': 0.5, 'level': 'estimated',
+                'source': '暫定：流速沿纜一致時的弦振均方根振幅 ÷ 直徑。Vandiver 潮流實驗（非 X1 實測）阻力係數 2.4–3.2，'
+                          '見 tether-improvement.md'},
+ 'strum_uneven': {'value': 0.055, 'level': 'estimated',
+                  'source': '暫定：流速沿纜不一致時，產生相同阻力的等效振幅 ÷ 直徑。由 Kim、Vandiver、Holler 1985 '
+                            '長纜阻力係數約 1.5 對靜止圓柱 1.2 反算；非 X1 實測'},
+ 'strum_even_shear': {'value': 0.2, 'level': 'estimated',
+                      'source': '暫定：兩倍的沿纜流速標準差 ÷ 最大流速，低於一半視為一致、高於一倍半視為不一致。'
+                                'Vandiver 報告流速差約 20%（相當於 0.12）仍見鎖定，紊流 10–20%（0.2–0.4）則不鎖定；非 X1 實測'},
+ 'strum_taut_low': {'value': 5.0, 'level': 'estimated',
+                    'source': '暫定：橫波速 ÷ 橫向流速，低於此值視為鬆纜，不加弦振阻力。鬆纜阻尼約大十倍（Ramberg、Griffin 1977）'},
+ 'strum_taut_high': {'value': 20.0, 'level': 'estimated', 'source': '暫定：同上，高於此值視為繃緊；無公開門檻'},
+ 'strum_cycles': {'value': 10.0, 'level': 'estimated', 'source': '暫定：弦振建立與消退約需的渦脫週期數；無公開值'},
  'substeps': {'value': 10, 'level': 'estimated', 'source': _NUMERIC},
  'contact_cache_m': {'value': 0.01, 'level': 'estimated', 'source': _NUMERIC},
  'accelerated': {'value': True, 'level': 'estimated', 'source': _NUMERIC}}

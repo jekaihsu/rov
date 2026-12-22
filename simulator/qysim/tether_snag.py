@@ -314,12 +314,20 @@ class SnagTracker:
         p = self.p
         world, x, v, l0 = tether.world, tether.x, tether.v, tether.l0
         n = len(x) - 1
+        # Only a piece with some pull in it can hook: this leaves nothing to look at on a cable lying slack.
+        pulled = touch & (contacts.obstacle >= 0) & (tether._seg_tension[contacts.seg] >= p.hook_tension_n)
+        if not np.count_nonzero(pulled):
+            return
         held = {h.name for h in self.hooks}
-        for k in np.flatnonzero(touch & (contacts.obstacle >= 0)):
+        smooth = set()                              # obstacles seen in this pass that cannot hold the cable
+        for k in np.flatnonzero(pulled):
             index = int(contacts.obstacle[k])
+            if index in smooth:
+                continue
             ob = world.obstacles[index]
             hold = snag_hold(ob)
             if hold is None or ob.name in held or self.cooldown.get(ob.name, -1.0) > t_now:
+                smooth.add(index)
                 continue
             seg, frac = int(contacts.seg[k]), float(contacts.s[k])
             if seg >= n or tether._seg_tension[seg] < p.hook_tension_n:

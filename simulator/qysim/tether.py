@@ -17,6 +17,9 @@ Model (research_notes/臍帶纜物理與收放文獻/, ranked gaps in simulators
     * twist: net vehicle heading turns with a small restoring torque (gap 4)
     * failure: termination (gland) weak link below the cable strength, working-load warning,
       chafe accumulation on hard contact (gap 6)
+    * options the simulator switches on (``TetherParams.with_overrides``) and the reference cases leave off: a mesh
+      graded toward the vehicle with nodes held at corners (tether_mesh.py), a drag coefficient that depends on
+      speed and strumming (tether_drag.py), and contact with the vehicle's own hull (tether_hull.py)
 X1 values are provisional (vehicles.py X1_TETHER_PARAMETERS); none is an X1 measurement.
 """
 
@@ -29,14 +32,18 @@ from dataclasses import dataclass, fields
 import numpy as np
 
 from . import tether_contact, tether_solver
-from ._cable_accel import (advance as _advance_compiled, advance_batch_resume as _advance_batch,
-                           contact_valid as _valid_compiled, contact_velocity as _contact_compiled,
-                           integrate as _integrate_compiled, project as _project_compiled)
-from .physics import G, RHO, cross3, q_conj, q_rot
+from ._cable_accel import (PROJECT_STEP_M, _own_hull as _own_hull_python, advance as _advance_compiled,
+                           advance_batch_resume as _advance_batch, contact_valid as _valid_compiled,
+                           contact_velocity as _contact_compiled, integrate as _integrate_compiled,
+                           own_hull as _own_hull_compiled, project as _project_compiled)
+from .physics import G, RHO, cross3, q_matrix
 from .reel import MIN_LENGTH_M, REEL_INV_MASS, Reel, ReelParams
+from .tether_drag import CableDrag
+from .tether_hull import CLEAR, OwnHull
+from .tether_mesh import RECOVER_SPEED, SETTLE_SPEED, CableMesh, pick_samples, refine_bends, spread_samples
 from .tether_snag import SnagParams, SnagTracker
 from .vehicles import X1_PARAMETERS, X1_TETHER_PARAMETERS
-from .vessel_contact import fairlead_drop, vessel_cable_contact
+from .vessel_contact import NO_PLANES, fairlead_drop, vessel_cable_contact
 from .flow import FlowAccelerometer
 from .world import World
 
@@ -45,6 +52,7 @@ from .world import World
 # Cap the in-memory queue itself — do not let it grow for the whole connection and only trim on send.
 EVENT_LIMIT = 32
 TWIST_WARN_TURNS = 2.0          # same console threshold as tether_ops (warning only; no extra force)
+CANDIDATE_SLACK_M = 0.5         # the cable may move this far before its list of nearby obstacles is gathered again
 
 
 class EventQueue(deque):
@@ -68,6 +76,8 @@ class EventQueue(deque):
 
 GLAND_BODY = np.array(X1_PARAMETERS["gland_body"]["value"])     # tether strain-relief gland, rear of the hull
 _FULLY_WET = np.empty((0, 2))
+_PLAIN_DRAG = np.empty(0)           # no per-node factor on cd_normal
+_NONE_HELD = np.empty(0, np.int64)
 
 
 def submerged_lengths(rest, down):
@@ -152,6 +162,21 @@ class TetherParams:
     float_density: float = _x1("float_density")
     ei: float = _x1("ei")
     deck_drag_n: float = _x1("deck_drag_n")
+    end_segment_m: float = _x1("end_segment_m")
+    mesh_growth: float = _x1("mesh_growth")
+    mesh_segments: int = _x1("mesh_segments")
+    mesh_max_segments: int = _x1("mesh_max_segments")
+    contact_segment_m: float = _x1("contact_segment_m")
+    strum_even: float = _x1("strum_even")
+    strum_uneven: float = _x1("strum_uneven")
+    strum_even_shear: float = _x1("strum_even_shear")
+    strum_taut_low: float = _x1("strum_taut_low")
+    strum_taut_high: float = _x1("strum_taut_high")
+    strum_cycles: float = _x1("strum_cycles")
+    # Off by default: a bare TetherParams() is the plain solver of the published comparisons, with equal pieces
+    # and one drag coefficient. ``with_overrides`` switches both on for the simulator.
+    adaptive: bool = False
+    strumming: bool = False
 
     # ── derived values ────────────────────────────────────────────────────
     @property
@@ -205,25 +230,38 @@ class TetherParams:
 
     @classmethod
     def with_overrides(cls, overrides: dict | None) -> "TetherParams":
+        """The cable the simulator flies with, plus a scenario's own values."""
         names = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in (overrides or {}).items() if k in names})
+        live = {"adaptive": True, "strumming": True}
+        return cls(**{**live, **{k: v for k, v in (overrides or {}).items() if k in names}})
 
 
 class Tether:
     def __init__(self, world: World, spool_ned: np.ndarray, rov_gland_ned: np.ndarray,
-                 length: float | None = None, params: TetherParams | None = None, gland_body=None):
+                 length: float | None = None, params: TetherParams | None = None, gland_body=None, hull=None):
+        """``hull``: the vehicle's ``tether_hull.hull_slab``; the cable then stays outside the vehicle."""
         self.p = params or TetherParams()
         self.gland_body = np.asarray(GLAND_BODY if gland_body is None else gland_body, float)
+        self.hull = hull
+        self.own_hull = None if hull is None else OwnHull(hull, self.gland_body)
+        self.hull_force = np.zeros(3)           # push of the cable lying on the vehicle, N (NED)
         self.world = world
         self.spool = np.array(spool_ned, float)
         self.spool_velocity = np.zeros(3)
         self.force_on_spool = np.zeros(3)
         span = float(np.linalg.norm(rov_gland_ned - self.spool))
         total = min(self.p.max_length, length or max(5.0, span * 1.25))
-        count = max(1, int(round(total / max(total / self.p.segments, self.p.min_segment_m))))
-        self.l_nom = total / count
-        self.l0 = np.full(count, self.l_nom)
+        self.mesh = CableMesh(self.p, total) if self.p.adaptive else None
+        if self.mesh is not None:
+            self.l0 = self.mesh.lengths(total)
+            count = len(self.l0)
+            self.l_nom = float(self.l0[0])
+        else:
+            count = max(1, int(round(total / max(total / self.p.segments, self.p.min_segment_m))))
+            self.l_nom = total / count
+            self.l0 = np.full(count, self.l_nom)
         self.x = self._bight(self.spool, np.asarray(rov_gland_ned, float), total, count)
+        self.drag = CableDrag(self.p, count + 1) if self.p.strumming else None
         self.v = np.zeros_like(self.x)
         self.chafe = np.zeros(count)
         self.reel = Reel(self.p.reel_params(), self.p.mass, self.p.max_length, self.p.reel_mode)
@@ -250,10 +288,16 @@ class Tether:
         self.last_batch_refreshes = 0
         self._stepped = False
         self._laid_out = False
+        self._cand: list[int] = []              # indices of the obstacles near the cable
+        self._cand_box = None
         self._contacts = None
         self._contact_key = None
         self._wrap_contacts = None
+        self._gaps = np.empty(0)
+        self._touches = False
         self._flow_accel = FlowAccelerometer()      # filtered water acceleration at the nodes (fluid inertia)
+        self._flow_asked = None                     # (nodes, picked nodes, sample points) handed out by flow_points
+        self._clear = np.empty(0)                   # distance of nodes 1, 2, ... to the nearest surface, last seen
 
     # ── length and reel commands ──────────────────────────────────────────
     @property
@@ -294,13 +338,17 @@ class Tether:
         seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
         s = np.concatenate([[0.0], np.cumsum(seg)])
         total = float(s[-1])
-        count = self.p.segments
-        targets = np.linspace(0.0, total, count + 1)
-        self.x = np.stack([np.interp(targets, s, pts[:, k]) for k in range(3)], axis=1)
-        self.v = np.zeros_like(self.x)
         length = min(self.p.max_length, total * 1.02)
-        self.l_nom = length / count
-        self.l0 = np.full(count, self.l_nom)
+        if self.mesh is not None:
+            self.l0 = refine_bends(pts, s, self.mesh.lengths(length), self.p.mesh_max_segments)
+            count = len(self.l0)
+            self.l_nom = float(self.l0[0])
+        else:
+            count = self.p.segments
+            self.l_nom = length / count
+            self.l0 = np.full(count, self.l_nom)
+        self.x = self._along(pts, s, self.l0)
+        self.v = np.zeros_like(self.x)
         self.chafe = np.zeros(count)
         self._seg_tension = np.zeros(count)
         self.snags.clear()
@@ -308,8 +356,18 @@ class Tether:
         self._reset_flow_nodes()
         self._contacts = None
 
-    def _bight(self, a: np.ndarray, b: np.ndarray, length: float, n: int) -> np.ndarray:
+    @staticmethod
+    def _along(points: np.ndarray, s: np.ndarray, rest: np.ndarray) -> np.ndarray:
+        """Nodes on the polyline ``points`` (arc length ``s``), spaced in proportion to ``rest``."""
+        share = np.concatenate([[0.0], np.cumsum(rest)])
+        targets = share * (s[-1] / share[-1])
+        targets[-1] = s[-1]
+        return np.stack([np.interp(targets, s, points[:, k]) for k in range(3)], axis=1)
+
+    def _bight(self, a: np.ndarray, b: np.ndarray, length: float, n: int, rest: np.ndarray | None = None) -> np.ndarray:
         """Nodes along a smooth slack curve of arc length ``length`` from ``a`` to ``b``.
+
+        ``rest`` gives the rest lengths of the ``n`` pieces; by default those of this cable when it has ``n``.
 
         The excess cable hangs as a bight that sags a little and streams down-current (how a
         near-neutral umbilical actually lies), instead of being squeezed onto the straight line."""
@@ -322,6 +380,8 @@ class Tether:
             if np.linalg.norm(side) < 1e-6:
                 side = np.array([0.0, 1.0, 0.0])
         side /= np.linalg.norm(side)
+        if rest is None:
+            rest = self.l0 if len(self.l0) == n else np.full(n, length / n)
         bow = side * 0.8 + np.array([0.0, 0.0, 0.6])          # downstream and a bit deeper
         bow /= np.linalg.norm(bow)
         tt = np.linspace(0.0, 1.0, 400)[:, None]
@@ -347,13 +407,12 @@ class Tether:
         pts[:, 2] = np.clip(pts[:, 2], 0.0, self.world.seabed_depth - 0.05)
         seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
         s = np.concatenate([[0.0], np.cumsum(seg)])
-        targets = np.linspace(0.0, s[-1], n + 1)
-        cable = np.stack([np.interp(targets, s, pts[:, k]) for k in range(3)], axis=1)
-        drop = fairlead_drop(self.world.support_vessel, cable, length, self.p.node_radius)
+        cable = self._along(pts, s, rest)
+        drop = fairlead_drop(self.world.support_vessel, cable, length, self.p.node_radius, rest)
         if drop is not None:
-            remaining = n - (len(drop) - 1)
-            rest = self._bight(drop[-1], b, length * remaining / n, remaining)
-            return np.vstack((drop[:-1], rest))
+            below = rest[len(drop) - 1:]
+            hanging = self._bight(drop[-1], b, float(below.sum()), len(below), below)
+            return np.vstack((drop[:-1], hanging))
         return cable
 
     def seat_training_wrap(self, rov_pos: np.ndarray, rov_q: np.ndarray) -> None:
@@ -427,12 +486,29 @@ class Tether:
         weight = self.p.wet_weight * G * wet + self.p.mass * G * (lw - wet)
         return np.column_stack((wet, weight))
 
+    def _at_corner(self, node: int) -> bool:
+        """Whether the cable slides round a corner at ``node``. Both legs then run at the same speed u, so the node,
+        which stands on the line halving the bend, carries u / cos(bend / 2) along that line."""
+        return self.mesh is not None and bool((self.mesh.held == node).any())
+
+    def _speed_along(self, node: int, along: np.ndarray) -> np.ndarray:
+        """Velocity of the cable at ``node`` as the piece with direction ``along`` sees it."""
+        v = self.v[node]
+        return (v @ along) * along if self._at_corner(node) else v
+
     def _insert_node(self, seg: int, frac: float) -> None:
         """Split segment ``seg`` at ``frac`` (0 = spool-side node) without changing the cable shape."""
         self._contacts = None
+        along = self.x[seg + 1] - self.x[seg]
+        along /= max(float(np.linalg.norm(along)), 1e-9)
+        vel = (1.0 - frac) * self._speed_along(seg, along) + frac * self._speed_along(seg + 1, along)
         self._edit_flow_nodes(lambda a: np.insert(a, seg + 1, (1.0 - frac) * a[seg] + frac * a[seg + 1], axis=0))
+        if self.drag is not None:
+            shaken = self.drag.shaken
+            self.drag.shaken = np.insert(shaken, seg + 1, (1.0 - frac) * shaken[seg] + frac * shaken[seg + 1])
+        if self.mesh is not None:
+            self.mesh.node_added(seg + 1)
         point = (1.0 - frac) * self.x[seg] + frac * self.x[seg + 1]
-        vel = (1.0 - frac) * self.v[seg] + frac * self.v[seg + 1]
         rest = self.l0[seg]
         self.x = np.insert(self.x, seg + 1, point, axis=0)
         self.v = np.insert(self.v, seg + 1, vel, axis=0)
@@ -452,14 +528,39 @@ class Tether:
         reading the jump as an acceleration of the water."""
         if isinstance(self._flow_accel, FlowAccelerometer):
             self._flow_accel.reset()
+        if self.drag is not None:
+            self.drag.shaken = np.zeros(len(self.x))
+        if self.mesh is not None:
+            self.mesh.forget()
 
     def split_segment(self, seg: int, frac: float) -> None:
         self._insert_node(seg, frac)
 
+    def merge_at(self, node: int) -> None:
+        self._remove_node(node)
+
     def _remove_node(self, node: int) -> None:
-        """Merge the two segments that meet at interior ``node``."""
+        """Merge the two segments that meet at interior ``node``.
+
+        Its mass goes to its two neighbours and takes its momentum along, so the cable neither gains nor
+        loses way; averaging two velocities can only lower the kinetic energy. A neighbour at a corner only takes
+        up the difference in speed along the cable: the obstacle carries what the change of direction asks for."""
         self._contacts = None
         self._edit_flow_nodes(lambda a: np.delete(a, node, axis=0))
+        half = 0.5 * self.l0
+        for side, gained in ((node - 1, half[node]), (node + 1, half[node - 1])):
+            own = (half[side - 1] if side > 0 else 0.0) + (half[side] if side < len(half) else 0.0)
+            change = self.v[node] - self.v[side]
+            if self._at_corner(side):
+                along = self.x[node] - self.x[side]
+                along /= max(float(np.linalg.norm(along)), 1e-9)
+                speed = float(self.v[side] @ along)
+                change = (change @ along) * (self.v[side] / speed if abs(speed) > 0.01 else along)
+            self.v[side] += gained / (own + gained) * change
+        if self.drag is not None:
+            self.drag.shaken = np.delete(self.drag.shaken, node)
+        if self.mesh is not None:
+            self.mesh.node_removed(node)
         self.l0[node - 1] += self.l0[node]
         self.l0 = np.delete(self.l0, node)
         self.chafe[node - 1] = max(self.chafe[node - 1], self.chafe[node])
@@ -471,12 +572,17 @@ class Tether:
 
     def _resegment(self) -> None:
         """Payout grows segment 0; split it when long, merge it when short, coarsen when too many."""
+        if self.mesh is not None:
+            self.l_nom = self.mesh.spool_piece(self.length)
         target = self.l_nom
         while self.l0[0] > 1.5 * target:
             self._insert_node(0, 1.0 - target / self.l0[0])
-        while len(self.l0) > 1 and self.l0[0] < 0.3 * target:
+        shortest = 0.3 * target
+        if self.mesh is not None and len(self.mesh.held) and self.mesh.held[0] == 1:
+            shortest = min(shortest, 0.6 * self.p.contact_segment_m)        # the cable bends over something here
+        while len(self.l0) > 1 and self.l0[0] < shortest:
             self._remove_node(1)
-        if len(self.l0) <= self.p.max_segments:
+        if self.mesh is not None or len(self.l0) <= self.p.max_segments:
             return
         hooked = [h.s_rov for h in self.snags.hooks]
         while len(self.l0) > self.p.max_segments:
@@ -515,20 +621,26 @@ class Tether:
             self.spool_velocity = np.zeros(3)
         self.force_on_spool = np.zeros(3)
         p = self.p
-        gland = rov_pos + q_rot(rov_q, self.gland_body)
-        gland_vel = np.asarray(rov_vel_world, float)
-        if omega_body is not None:
-            gland_vel = gland_vel + q_rot(rov_q, cross3(omega_body, self.gland_body))
+        axes = q_matrix(rov_q)                      # columns: body axes in NED
+        lever = axes @ self.gland_body
+        gland = rov_pos + lever
+        rov_vel = np.array(rov_vel_world, float)
+        spin = np.zeros(3) if omega_body is None else axes @ np.asarray(omega_body, float)
+        gland_vel = rov_vel + cross3(spin, lever)
         h = dt / p.substeps
         reseated = self._reseat(gland)
+        if self._on_gland or not self.broken:
+            # Since the last tick the vehicle has gained speed, so its gland is not quite where this end was left. The
+            # end covers that gap over the whole tick: within one substep it would be a jerk of 1 m/s for every
+            # millimetre, and a taut cable answers with sqrt(EA m) = 92 N for each m/s.
+            end = self.x[0 if self._on_gland else -1].copy()
+            gland_vel = (gland + gland_vel * dt - end) / dt
+            gland = end
         # Full local flow (ambient + turbulence + structure wakes) and its filtered rate of change.
-        # A room tick may have bundled the pre-seat nodes. A seat that moved them makes that block stale.
-        if reseated:
-            self.world.take_bundled_current(self.x)
-        water = self.world.current_at_many(self.x, t_now)
+        water = self._water(t_now, reseated)
         self._cur = water
         water_accel = self._flow_accel.update(water, dt)
-        self._cand = self.world.near(self.x.min(axis=0), self.x.max(axis=0), 3.0)
+        self._gather_obstacles()
         contacts = self._reuse_contacts()
         ms, ma, lw = self._node_masses()
         loads = self._water_loads(lw, fairlead_end) if fairlead_end is not None or self.broken else _FULLY_WET
@@ -541,9 +653,17 @@ class Tether:
             self.spool = gland
         pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap = self.snags.pins(self.l0)
         pin_force = np.zeros(len(pin_seg))
+        gain = _PLAIN_DRAG
+        if self.drag is not None:
+            gain = self.drag.factors(self.x, self.v, water, self._seg_tension, ms, ma, lw, dt)
+        held = self.mesh.held if self.mesh is not None and not self.broken else _NONE_HELD
+        body = CLEAR
+        if self.own_hull is not None and not self.broken:
+            body = self.own_hull.prepare(self.x, self.l0, np.asarray(rov_pos, float), axes, rov_vel, spin)
+        reaction = np.zeros(6)
         tension = np.zeros(len(self.l0))
         args = (water, water_accel, ms, ma, lw, gland, gland_vel, h, reel, pin_seg, pin_s, pin_target, pin_k,
-                pin_c, pin_cap, pin_force, tension, fairlead_end is not None, loads)
+                pin_c, pin_cap, pin_force, tension, fairlead_end is not None, loads, gain, held, body, reaction)
         moving_hull = fairlead_end is not None or self._on_gland or self._settling
         hull = vessel_cable_contact(self, dt, ms, ma) if moving_hull else None
         complete = False
@@ -566,6 +686,7 @@ class Tether:
         self.tension_max = float(peaks[0])
         self.reel.finish(dt, t_now)
         self._contacts = contacts
+        self._clear = contacts.dist0[:contacts.node_count]
         was_connected = not self.broken
         self._peak_segment = int(peaks[2])
         self._update_metrics(contacts, pin_force, dt, t_now)
@@ -580,7 +701,7 @@ class Tether:
             self.tail.events.clear()
             f_rov = self.tail.force_on_rov
         if not self._on_gland:
-            self._resegment()
+            self._remesh(contacts)
         wrench = np.zeros(6)
         if self._on_gland:
             self.force_on_rov = f_rov
@@ -591,12 +712,54 @@ class Tether:
             self.force_on_rov = np.zeros(3)
             return wrench
         self.force_on_rov = f_rov
-        f_body = q_rot(q_conj(rov_q), f_rov)
-        wrench[:3] = f_body
-        wrench[3:] = cross3(self.gland_body, f_body)
+        moment = cross3(lever, f_rov)
         if not self.broken:
-            wrench[3:] += self._twist_moment(rov_q)
+            moment[2] += self._twist_moment(axes[:, 0])
+        self.hull_force = reaction[:3] / dt         # cable lying on the hull pushes it as well
+        if len(body):
+            self.force_on_rov = f_rov = f_rov + self.hull_force
+            moment = moment + reaction[3:] / dt
+        wrench[:3] = f_rov @ axes
+        wrench[3:] = moment @ axes
         return wrench
+
+    def flow_points(self) -> np.ndarray:
+        """Where the water is sampled this tick. A room asks for these to sample all its vehicles in one call.
+
+        Nodes that stand closer together than the water varies share samples (``tether_mesh.pick_samples``)."""
+        points = self.x
+        pick = None
+        if self.mesh is not None:
+            pick = np.empty(len(self.x), np.int64)
+            pick = pick[:pick_samples(self.l0, self._clear, pick)]
+            points = self.x[pick]
+        self._flow_asked = self.x, pick, points
+        return points
+
+    def _water(self, t_now: float, moved: bool) -> np.ndarray:
+        """Water velocity at every node. ``moved``: the nodes were shifted since ``flow_points`` was last asked."""
+        asked = self._flow_asked
+        if asked is not None and (moved or asked[0] is not self.x):
+            self.world.take_bundled_current(asked[2])       # the room sampled nodes that are no longer there
+            asked = None
+        if asked is None:
+            self.flow_points()
+            asked = self._flow_asked
+        self._flow_asked = None
+        _, pick, points = asked
+        water = self.world.current_at_many(points, t_now)
+        if len(points) == len(self.x):
+            return water
+        out = np.empty_like(self.x)
+        spread_samples(self.l0, pick, water, out)
+        return out
+
+    def _remesh(self, contacts) -> None:
+        """Mesh changes after a tick. ``contacts`` and ``_gaps`` describe the arrays as they were stepped."""
+        self._resegment()
+        # no contacts: a snag or the reel has just changed the nodes, so look again next tick
+        if self.mesh is not None and not self.broken and self._contacts is not None:
+            self.mesh.update(self, contacts, self._gaps, self._touches)
 
     def translate(self, delta: np.ndarray) -> None:
         """Move the cable with a teleported vehicle: nodes 1..n shift by ``delta``, the spool stays.
@@ -635,6 +798,16 @@ class Tether:
         self.translate(delta)
         return True
 
+    def _gather_obstacles(self) -> None:
+        """Obstacles within about 3 m of the cable. Kept until the cable leaves the box they were gathered for."""
+        lo, hi = self.x.min(axis=0), self.x.max(axis=0)
+        bounds = self.world._bounds()               # a new object whenever the obstacle list changes
+        box = self._cand_box
+        if box is not None and box[0] is bounds and (lo >= box[1]).all() and (hi <= box[2]).all():
+            return
+        self._cand = self.world.near(lo, hi, 3.0 + CANDIDATE_SLACK_M)
+        self._cand_box = bounds, lo - CANDIDATE_SLACK_M, hi + CANDIDATE_SLACK_M
+
     def _reuse_contacts(self):
         """Keep last tick's contact planes while every point is still well inside its cache distance.
 
@@ -652,14 +825,18 @@ class Tether:
     def _valid_reference(self, c) -> bool:
         compiled = self.p.accelerated and _valid_compiled is not None
         valid = _valid_compiled if compiled else tether_solver.contact_valid
-        # half the cache distance, so the whole next tick usually fits inside the compiled batch
-        half = 0.5 * self.p.contact_cache_m
-        return bool(valid(self.x, c.seg, c.s, c.anchor, c.dist0, self.p.node_radius, half))
+        return bool(valid(self.x, c.seg, c.s, c.anchor, c.travel))
 
     def _build_contacts(self):
         p = self.p
-        return tether_contact.build(self.world, self.x, self._cand, self.broken, p.node_radius,
-                                    p.contact_sample_m, p.contact_cache_m)
+        if self.mesh is None or self.broken:
+            return tether_contact.build(self.world, self.x, self._cand, self.broken, p.node_radius,
+                                        p.contact_sample_m, p.contact_cache_m)
+        contacts = tether_contact.build(self.world, self.x, self._cand, self.broken, p.node_radius,
+                                        p.contact_sample_m, p.contact_cache_m, p.contact_segment_m)
+        contacts.surface = contacts.normal.copy()
+        self.mesh.lean(self.x, contacts)
+        return contacts
 
     def _solver_scalars(self):
         p = self.p
@@ -671,14 +848,23 @@ class Tether:
         p = self.p
         return p.node_radius, p.mu_static, p.mu_kinetic, p.stribeck_v, p.friction_regular_v
 
+    def _recover_step(self, h: float) -> float:
+        """Largest positional contact correction per substep."""
+        if self.mesh is None:
+            return PROJECT_STEP_M
+        return (SETTLE_SPEED if self._settling else RECOVER_SPEED) * h
+
     def _run_batch(self, contacts, water, water_accel, ms, ma, lw, gland, gland_vel, h, reel, pin_seg, pin_s,
-                   pin_target, pin_k, pin_c, pin_cap, pin_force, tension, moving, loads, hull=None):
+                   pin_target, pin_k, pin_c, pin_cap, pin_force, tension, moving, loads, gain, held, body, reaction,
+                   hull=None):
         p = self.p
         f_rov = np.zeros(3)
         peaks = np.zeros(3)
         pin_peak = np.zeros(len(pin_seg))
         ea, damping, diameter, cdn, cdt, wet, rho, cap = self._solver_scalars()
         radius, mu_s, mu_k, v_s, v_reg = self._friction()
+        most = self._recover_step(h)
+        boat = NO_PLANES if hull is None else hull.arrays
         start = 0
         self.last_batch_refreshes = 0
         while start < p.substeps:
@@ -687,29 +873,32 @@ class Tether:
                 self.x, self.v, water, water_accel, self.l0, ms, ma, lw, self.spool, gland, gland_vel,
                 self.broken, h, ea, damping, diameter, cdn, cdt, wet, rho, cap, reel,
                 pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension,
-                p.substeps, c.seg, c.s, c.anchor, c.dist0, c.normal, c.hard, p.contact_cache_m,
+                p.substeps, c.seg, c.s, c.anchor, c.dist0, c.normal, c.hard, c.travel,
                 radius, mu_s, mu_k, v_s, v_reg, self.chafe, f_rov, peaks, start, pin_peak, p.ei, self._on_gland,
-                self.spool_velocity, self.force_on_spool, moving, loads, hull is not None)
+                self.spool_velocity, self.force_on_spool, moving, loads, boat, self._settling, gain, held, body,
+                reaction, most)
             if pending == p.substeps:
                 break
-            # The batch yields for a moving hull as well as for stale static geometry.
-            # Only an expired set of contact planes requires a new scene query.
-            if hull is None or not _valid_compiled(self.x, c.seg, c.s, c.anchor, c.dist0, radius, p.contact_cache_m):
-                self.last_batch_refreshes += 1
-                contacts = self._build_contacts()
-                c = contacts
+            # The batch yields when its contact planes have expired: query the scene, then finish the pending pass.
+            self.last_batch_refreshes += 1
+            contacts = self._build_contacts()
+            c = contacts
             _contact_compiled(self.x, self.v, ms, ma, self.broken, h, c.seg, c.s, c.anchor, c.dist0,
                               c.normal, c.hard, radius, mu_s, mu_k, v_s, v_reg, self.chafe)
             if hull is not None:
                 hull.resolve(self, h, pending)
-            _integrate_compiled(self.x, self.v, h, self.broken)
-            _project_compiled(self.x, self.broken, c.seg, c.s, c.anchor, c.dist0, c.normal, radius)
+            if len(body):
+                _own_hull_compiled(self.x, self.v, ms, ma, h, pending, body, 0.5 * diameter, mu_s, mu_k, v_s, v_reg,
+                                   reaction)
+            _integrate_compiled(self.x, self.v, h, self.broken, held, self.l0, self.chafe)
+            _project_compiled(self.x, self.broken, c.seg, c.s, c.anchor, c.dist0, c.normal, radius, most)
             start = pending + 1
         pin_force[:] = pin_peak
         return True, f_rov, peaks, contacts
 
     def _run_loop(self, contacts, water, water_accel, ms, ma, lw, gland, gland_vel, h, reel, pin_seg, pin_s,
-                  pin_target, pin_k, pin_c, pin_cap, pin_force, tension, moving, loads, *, hull=None):
+                  pin_target, pin_k, pin_c, pin_cap, pin_force, tension, moving, loads, gain, held, body, reaction,
+                  *, hull=None):
         """Substep loop that refreshes contact planes when they expire (reference geometry path)."""
         p = self.p
         compiled = p.accelerated and _advance_compiled is not None
@@ -717,9 +906,11 @@ class Tether:
         valid = _valid_compiled if compiled else tether_solver.contact_valid
         contact = _contact_compiled if compiled else tether_solver.contact_velocity
         integrate = _integrate_compiled if compiled else tether_solver.integrate
+        own_hull = _own_hull_compiled if compiled else _own_hull_python
         project = _project_compiled if compiled else tether_solver.project
         ea, damping, diameter, cdn, cdt, wet, rho, cap = self._solver_scalars()
         radius, mu_s, mu_k, v_s, v_reg = self._friction()
+        most = self._recover_step(h)
         f_rov = np.zeros(3)
         peaks = np.zeros(3)
         pin_peak = np.zeros(len(pin_seg))
@@ -736,7 +927,8 @@ class Tether:
                 root = self.spool + root_velocity * h * step
             out = advance(self.x, self.v, water, water_accel, self.l0, ms, ma, lw, root, point, gland_vel,
                           self.broken, h, ea, damping, diameter, cdn, cdt, wet, rho, cap, reel, pin_seg, pin_s,
-                          pin_target, pin_k, pin_c, pin_cap, pin_force, tension, p.ei, root_velocity, spool_sum, loads)
+                          pin_target, pin_k, pin_c, pin_cap, pin_force, tension, p.ei, root_velocity, spool_sum, loads,
+                          gain)
             if moving:
                 self.x[0] = self.spool + root_velocity * h * (step + 1)
                 if not self.broken:
@@ -749,21 +941,24 @@ class Tether:
                 peaks[2] = int(tension.argmax())
             peaks[1] = max(peaks[1], float(tension[0 if self._on_gland else -1]))
             c = contacts
-            if p.contact_cache_m <= 0 or not valid(self.x, c.seg, c.s, c.anchor, c.dist0, p.node_radius,
-                                                   p.contact_cache_m):
+            if p.contact_cache_m <= 0 or not valid(self.x, c.seg, c.s, c.anchor, c.travel):
                 contacts = self._build_contacts()
                 c = contacts
             contact(self.x, self.v, ms, ma, self.broken, h, c.seg, c.s, c.anchor, c.dist0, c.normal, c.hard,
                     radius, mu_s, mu_k, v_s, v_reg, self.chafe)
             if hull is not None:
                 hull.resolve(self, h, step)
-            integrate(self.x, self.v, h, self.broken)
-            project(self.x, self.broken, c.seg, c.s, c.anchor, c.dist0, c.normal, radius)
+            if len(body):
+                own_hull(self.x, self.v, ms, ma, h, step, body, 0.5 * diameter, mu_s, mu_k, v_s, v_reg, reaction)
+            integrate(self.x, self.v, h, self.broken, held, self.l0, self.chafe)
+            project(self.x, self.broken, c.seg, c.s, c.anchor, c.dist0, c.normal, radius, most)
         pin_force[:] = pin_peak
         return f_rov, peaks, contacts
 
-    def _twist_moment(self, rov_q: np.ndarray) -> np.ndarray:
-        """Count net heading turns (twist put into the tether) and return the restoring body moment.
+    def _twist_moment(self, forward: np.ndarray) -> float:
+        """Count net heading turns (twist put into the tether) and return the restoring moment about the vertical.
+
+        ``forward``: the vehicle's nose direction, NED.
 
         The far end never rotates (a reel slip ring passes power, it does not untwist the cable,
         shipboard_handling.md §6), so the twist the vehicle adds is its net heading change: by the
@@ -771,12 +966,11 @@ class Tether:
         pulled straight [inferred]. Torque = GJ * twist angle / deployed length about the vertical.
         Buckham 2003 notes a twist-flexible termination behaves like GJ ~ 0 (cable_dynamics_models.md §2),
         so this is an upper estimate and stays small (0.016 N m per turn on 40 m)."""
-        forward = q_rot(rov_q, np.array([1.0, 0.0, 0.0]))
         heading = math.atan2(forward[1], forward[0])
         if self._heading is not None:
             self.turns += ((heading - self._heading + math.pi) % (2 * math.pi) - math.pi) / (2 * math.pi)
         self._heading = heading
-        return q_rot(q_conj(rov_q), np.array([0.0, 0.0, self.twist_torque_nm]))
+        return self.twist_torque_nm
 
     @property
     def twist_torque_nm(self) -> float:
@@ -793,20 +987,19 @@ class Tether:
             self._break(t_now, "cable", self.tension_max)
         if breakable and not self.broken and p.chafe_failure and self.chafe_fraction >= 1.0:
             self._break(t_now, "chafe", self.tension_max)
-        touch = tether_contact.touching(contacts, self.x, p.node_radius, max(p.contact_cache_m, 0.0))
+        self._gaps = tether_contact.gaps(contacts, self.x, p.node_radius, max(p.contact_cache_m, 0.0))
+        touch = self._gaps < tether_contact.TOUCH_M
         # The first k contact points are nodes 1..k. Interior span samples follow them and
         # contribute to snag detection, but never to the count of touching nodes.
         k = contacts.node_count
-        self.contact_nodes = int(np.count_nonzero(touch[:k]))
-        self.snag_names = sorted({self.world.obstacles[i].name for i in contacts.obstacle[touch] if i >= 0})
+        self._touches = bool(np.count_nonzero(touch))
+        self.contact_nodes = int(np.count_nonzero(touch[:k])) if self._touches else 0
+        self.snag_names = self._touched_names(contacts.obstacle[touch]) if self._touches else []
         if contacts is not self._wrap_contacts:
             # Cylinders can be wound without a touch, but empty candidate sets cannot report wraps.
             if self._cand:
-                node_touch = np.zeros(len(self.x), bool)
-                node_obstacle = np.full(len(self.x), -1)
-                node_touch[1:k + 1] = touch[:k]
-                node_obstacle[1:k + 1] = contacts.obstacle[:k]
-                self.wraps = tether_contact.wrap_counts(self.world, self.x, self._cand, node_touch, node_obstacle)
+                nodes = tether_contact.touching_nodes(contacts, touch, len(self.x))
+                self.wraps = tether_contact.wrap_counts(self.world, self.x, self._cand, *nodes)
             else:
                 self.wraps = {}
             self._wrap_contacts = contacts
@@ -823,6 +1016,9 @@ class Tether:
             self.events.append({"t": round(t_now, 2), "type": "tether_twist",
                                 "turns": round(self.turns, 2)})
         self._twist_warned = twist_warning
+
+    def _touched_names(self, obstacles) -> list[str]:
+        return sorted({self.world.obstacles[i].name for i in set(obstacles.tolist()) if i >= 0})
 
     def _break(self, t_now: float, reason: str, tension: float) -> None:
         self.broken = True
@@ -867,6 +1063,7 @@ class Tether:
         self.snags.hooks = spool_hooks
         self.tail = tail
         self._reset_flow_nodes()
+        tail._reset_flow_nodes()
         self._contacts = self._wrap_contacts = None
         # Offcut material cannot be paid out again from the drum.
         self.reel.max_length -= tail.length
