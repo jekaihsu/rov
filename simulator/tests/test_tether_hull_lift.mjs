@@ -10,6 +10,7 @@ const THREE = await import('three');
 const {DrawnPath} = await import('../viewer/tether/drawn_path.js');
 const {HullLift} = await import('../viewer/tether/hull_lift.js');
 const {CABLE_RADIUS_M} = await import('../viewer/tether/jacket.js');
+const {createTetherOutlet} = await import('../viewer/tether/outlet.js');
 const {SurfaceLift} = await import('../viewer/tether/surface_lift.js');
 
 const SLAB = {width: .1144, radius: .1716};             // qysim.tether_hull.hull_slab of the x1
@@ -17,9 +18,10 @@ const SLAB = {width: .1144, radius: .1716};             // qysim.tether_hull.hul
 function hull(file) {
   const bytes = readFileSync(new URL('../viewer/models/' + file, import.meta.url));
   const {nodes} = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
-  const {translation, extras} = nodes.find(node => node.name === 'tether_outlet');
+  const {name, translation, extras} = nodes.find(node => node.name === 'tether_outlet');
   const pose = new THREE.Group();
   const outlet = new THREE.Object3D();
+  outlet.name = name;
   outlet.position.fromArray(translation);
   outlet.userData = extras;
   pose.add(outlet);
@@ -48,6 +50,18 @@ function drawn(points, pose, lift) {
   return rings.map(p => pose.worldToLocal(p));
 }
 
+// Distance from a point to a drawn line.
+function offLine(point, line) {
+  const chord = new THREE.Line3();
+  const nearest = new THREE.Vector3();
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    chord.set(line[i - 1], line[i]).closestPointToPoint(point, true, nearest);
+    best = Math.min(best, nearest.distanceTo(point));
+  }
+  return best;
+}
+
 test('a cable over the side goes round the shoulder of the float', () => {
   const {pose, outlet} = hull('observation_rov.glb');
   const [half, top] = outlet.userData.cable_rest[0];
@@ -60,9 +74,31 @@ test('a cable over the side goes round the shoulder of the float', () => {
   const middle = lifted.slice(1, -1);
   assert.ok(Math.max(...middle.map(inside)) < .003);
   assert.ok(Math.max(...middle.filter(p => p.y > 0).map(p => -inside(p))) < .02, 'and stays close to it');
-  lifted.forEach((p, i) => {
-    if (bare[i].y < outlet.position.y + top - .35) assert.ok(p.distanceTo(bare[i]) < 1e-9);
-  });
+  const below = lifted.filter(p => p.y < back - .4);
+  assert.ok(below.length > 20);
+  for (const p of below) assert.ok(offLine(p, bare) < 1e-5, 'unchanged away from the hull');
+});
+
+test('the cable comes down on the float in a bend a cable can make', () => {
+  const {pose, outlet} = hull('observation_rov.glb');
+  // Nodes of a dive, pulled down over the side.
+  const points = [[1.244, -1.566], [.977, -1.109], [.719, -.667], [.548, -.373], [.445, -.196], [.378, -.081],
+    [.312, .028], [.239, .133], [.127, .193], [0, .2]].map(([x, y]) => pose.localToWorld(new THREE.Vector3(x, y, .02)));
+  const pin = createTetherOutlet();
+  pin({model: pose}, points, {});
+  const line = Array.from({length: 401}, () => new THREE.Vector3());
+  new DrawnPath().trace(points, {tension_spool: 8.7, tension_rov: 4.8}, pin.into, {lift: pin.hull}).place(line);
+  line.forEach(p => pose.worldToLocal(p));
+  const [half] = outlet.userData.cable_rest[0];
+  const over = line.filter(p => p.y > .15 && p.x < half - .05);
+  let turned = 0;
+  // Over 4 cm of cable anywhere between the post and the edge of the float.
+  for (let i = 1; i < over.length - 1; i++) {
+    let j = i;
+    while (j < over.length - 2 && over[j].distanceTo(over[i]) < .04) j++;
+    turned = Math.max(turned, over[i].clone().sub(over[i - 1]).angleTo(over[j + 1].clone().sub(over[j])));
+  }
+  assert.ok(turned < .8, `turns by ${(turned * 180 / Math.PI).toFixed(0)} degrees`);
 });
 
 test('the lift changes gradually along the hull and ends past the float', () => {

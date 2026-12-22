@@ -82,15 +82,15 @@ export class DrawnPath {
   set(points, {pull = null, start = null, end = null, ei = CABLE_EI, lift = null, eye = null} = {}) {
     const n = points.length;
     this.count = n;
-    this.points = points;
     this.eye = eye;
     this.lift = lift?.watch(points) ?? null;
+    this.points = this.lift?.nodes(points) ?? points;
     if (n < 2) return this;
     grow(this.tangents, n);
     grow(this.arcs, n);
     grow(this._curvature, n);
     for (let i = 0; i < n - 1; i++) {
-      const length = Math.max(points[i].distanceTo(points[i + 1]), 1e-6);
+      const length = Math.max(this.points[i].distanceTo(this.points[i + 1]), 1e-6);
       const tension = Math.max(LEAST_PULL_N, pull ? (pull(i) + pull(i + 1)) / 2 : 0);
       this.lengths[i] = length;
       this.sigmas[i] = Math.min(STEEPEST, length * Math.sqrt(tension / ei));

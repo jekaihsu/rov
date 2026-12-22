@@ -45,12 +45,24 @@ export class HullLift {
     this.node = node;
     this._boxes = node.userData.cable_rest.map(([half, top, aft, fore]) => ({half, top, aft, fore}));
     this._toNode = new THREE.Matrix4();
+    this._nodes = [];
   }
 
   /** Takes over the vehicle's present attitude. Call it before moving points. */
   watch() {
     this._toNode.copy(this.node.matrixWorld).invert();
     return this;
+  }
+
+  /** Copies of the nodes, moved onto the drawn hull, so that the line bends over its edges. The two ends stay put. */
+  nodes(points) {
+    const {_nodes: nodes} = this;
+    const last = points.length - 1;
+    while (nodes.length <= last) nodes.push(new THREE.Vector3());
+    nodes.length = last + 1;
+    points.forEach((point, i) => nodes[i].copy(point));
+    for (let i = 1; i < last; i++) this.apply(nodes[i]);
+    return nodes;
   }
 
   /** Moves the point onto the drawn hull where it would lie inside it. Returns the point. */
