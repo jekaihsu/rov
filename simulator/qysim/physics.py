@@ -288,6 +288,7 @@ class Vehicle:
         # authority per wrench axis with every thruster at full scale
         self.authority = self._authority()
         self._fit_drag()
+        self._compile_loops()
 
     def _size_thrusters(self):
         """Rated force, propeller, shaft speed and lag of each thruster; ``fit`` and ``p`` describe the largest.
@@ -358,6 +359,14 @@ class Vehicle:
         if self._payload_inertia is not None:
             self._payload_inertia = None
             self._update_matrices()
+
+    def _compile_loops(self):
+        """Run the compiled loops once, so that a first start compiles them here and not during the first tick."""
+        still = np.zeros(3)
+        self._flow_factor(self.shaft, still, still)
+        self.current_points = np.zeros((1, 3)), np.zeros((1, 3))
+        self._uneven_flow_wrench(still, np.zeros(6), _LEVEL)
+        self.current_points = None
 
     def _uneven_flow_wrench(self, v_rel, lin, rotation) -> tuple[np.ndarray, np.ndarray]:
         """Increment over the calibrated uniform-flow load, evaluated at six hull stations.
