@@ -32,6 +32,7 @@ from .vessel import SupportVessel
 from .vessel_contact import resolve_vessel_contact
 from .sensors import SensorConfig, SensorSuite
 from .mission_modes import MissionRun, ensure_mission
+from .motion_fits import WATERLINE_FITS
 from .expedition import ensure_expedition
 from .comms import CommsLink
 from .power import PowerSystem
@@ -55,12 +56,16 @@ STRINGS = {"camera_off": "Camera power unavailable"}
 
 
 def hull_flow_points(definition) -> np.ndarray:
-    """Body points where the flow is sampled: hull extremes along x plus port/starboard and top/bottom."""
-    centres = np.array(definition.hull_centres, float)
-    r = float(definition.hull_radius)
-    xs = centres[:, 0]
-    return np.array([[xs.max() + r, 0.0, 0.0], [xs.min() - r, 0.0, 0.0],
-                     [0.0, r, 0.0], [0.0, -r, 0.0], [0.0, 0.0, -r], [0.0, 0.0, r]])
+    """Body points where the flow is sampled: the ends of the hull along each axis.
+
+    A sixth of the resistance at each end turns the hull as much as resistance spread evenly over its length.
+    That holds on the real outline only. The contact capsules reach up to 1.8 times as far and would turn a small
+    vehicle three times too hard in uneven flow.
+    """
+    hull = WATERLINE_FITS[definition.id]
+    ahead, right = hull.length / 2, hull.beam / 2
+    return np.array([[ahead, 0.0, 0.0], [-ahead, 0.0, 0.0], [0.0, right, 0.0], [0.0, -right, 0.0],
+                     [0.0, 0.0, hull.top], [0.0, 0.0, hull.bottom]])
 
 
 def ok(text="Success", code="200", **extra) -> dict:
