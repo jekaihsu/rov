@@ -37,10 +37,10 @@ def towards(value, target, step):
     return min(max(target, value - step), value + step)
 
 
-def headroom(base, extra):
-    """Largest fraction of ``extra`` that keeps every motor of ``base + fraction * extra`` within full scale."""
+def headroom(base, extra, low=-1.0, high=1.0):
+    """Largest fraction of ``extra`` that keeps every motor of ``base + fraction * extra`` within its limits."""
     size = np.abs(extra)
-    room = 1.0 - np.sign(extra) * base
+    room = np.where(extra < 0.0, base - low, high - base)
     return float(np.min(np.divide(room, size, out=np.full_like(size, np.inf), where=size > 1e-12)))
 
 
@@ -49,25 +49,29 @@ def share_motors(vehicle, steady, pilot):
 
     Attitude and depth come first; the pilot's thrust gets what is left, in its own direction. Below
     ``thrust_floor`` of that thrust both give way, so a hard turn never stops the vehicle's travel.
+    The mixer knows how far each motor goes in either direction. A correction placed beyond the end of a motor
+    that is weaker astern would vanish there, and the vehicle would lose its heading when backing up.
     Returns the commands and whether the stabilising part got everything it asked for.
     """
+    low, high = vehicle.motor_limits()
     scale = vehicle.authority / vehicle.p.thruster_max
     base = vehicle.B_pinv @ (steady * scale)
     push = vehicle.B_pinv @ (pilot * scale)
-    peak = float(np.abs(base).max())
+    peak = float(np.maximum(base / low, base / high).max())
     met = peak <= 1.0
     if not met:
         base = base / peak
     top = float(np.abs(push).max())
     if top > 1.0:
         push = push / top
-    share = headroom(base, push)
+    push = np.clip(push, low, high)
+    share = headroom(base, push, low, high)
     if share >= 1.0:
         return base + push, met
     least = CONTROL_LOOPS["thrust_floor"]["value"]
     if share >= least:
         return base + share * push, met
-    return headroom(least * push, base) * base + least * push, False
+    return headroom(least * push, base, low, high) * base + least * push, False
 
 
 class RateLoop:

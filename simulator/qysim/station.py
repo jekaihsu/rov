@@ -11,19 +11,22 @@ INTEGRAL_GAIN = 1.1  # 1/s³
 MAX_BIAS = 1.5      # m/s² of disturbance compensation per axis
 
 
-def allocate_limited_station(vehicle, force, torque, demand):
-    """Fit horizontal braking into the motor headroom left by the pilot and stabilisers."""
+def allocate_limited_station(vehicle, force, torque, demand, low=-1.0, high=1.0):
+    """Fit horizontal braking into the motor headroom left by the pilot and stabilisers.
+
+    ``low`` and ``high`` are the force fractions at which the motors run out.
+    """
     primary = np.clip(np.concatenate([force, torque]), -1.5, 1.5)
     motors = vehicle.allocate(primary)
     correction = (demand - force) * vehicle.authority[:3]
     delta = vehicle.B_pinv[:, :3] @ correction / vehicle.p.thruster_max
-    # Each motor bounds the common fraction f by |motors[i] + f * delta[i]| <= 1.
+    # Each motor bounds the common fraction f by low <= motors[i] + f * delta[i] <= high.
     # A motor driven towards zero may reverse and use the full opposite range.
-    headroom = 1.0 - np.sign(delta) * motors
+    headroom = np.maximum(np.where(delta < 0.0, motors - low, high - motors), 0.0)
     # Ignore pseudoinverse round-off on motors perpendicular to the requested force.
     magnitude = np.abs(delta)
     ratios = np.divide(headroom, magnitude, out=np.ones_like(delta), where=magnitude > 1e-12)
-    return np.clip(motors + min(1.0, float(np.min(ratios))) * delta, -1.0, 1.0)
+    return np.clip(motors + min(1.0, float(np.min(ratios))) * delta, low, high)
 
 
 class StationLock:

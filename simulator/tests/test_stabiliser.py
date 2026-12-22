@@ -5,9 +5,11 @@ import unittest
 import numpy as np
 
 from qysim.controller import FlightController
+from qysim.model_o import demand_thrust
 from qysim.motion_fits import CONTROL_LOOPS, STICK_YAW_RATE, UNSTEADY_FITS
 from qysim.physics import Vehicle
 from qysim.stabiliser import RateLoop, braking_rate, headroom, share_motors
+from qysim.station import allocate_limited_station
 from qysim.vehicles import VEHICLE_DEFINITIONS, thrust_rise_time
 from tools.physics_bench.real_flight import build, fly, site
 
@@ -121,8 +123,53 @@ class MotorSharingTests(unittest.TestCase):
         self.assertAlmostEqual(delivered[0], least * vehicle.authority[0], places=6)
         self.assertGreater(delivered[5], 0.)
 
+    def test_the_mixer_knows_how_far_each_motor_goes(self):
+        """The published sheet ends at 39.9 N astern against 51.5 N ahead, at 16 V."""
+        vehicle = Vehicle(model_id="bluerov2_heavy")
+        for volts in (16., 12.):
+            vehicle.supply_voltage = volts
+            for limit, command in zip(vehicle.motor_limits(), (-1., 1.)):
+                full = float(demand_thrust(command, volts, vehicle.p.thruster_max))
+                self.assertAlmostEqual(limit * vehicle.p.thruster_max, full, places=6)
+        low, high = Vehicle(model_id="x1").motor_limits()
+        np.testing.assert_allclose(low, -1.)
+        self.assertLess(high.min(), 1.)
+        self.assertEqual(Vehicle(model_id="falcon").motor_limits(), (-1., 1.))
+
+    def test_backing_up_leaves_room_for_the_heading(self):
+        for model in ("x1", "bluerov2_heavy"):
+            for turn in (.1, -.1):
+                with self.subTest(model=model, turn=turn):
+                    vehicle = Vehicle(model_id=model)
+                    steady = np.array([0., 0., 0., 0., 0., turn])
+                    motors, met = share_motors(vehicle, steady, np.array([-1., 0., 0., 0., 0., 0.]))
+                    low, high = vehicle.motor_limits()
+                    self.assertTrue(met)
+                    self.assertTrue(np.all(motors >= low - 1e-12) and np.all(motors <= high + 1e-12))
+                    delivered = vehicle.B @ motors * vehicle.p.thruster_max
+                    self.assertAlmostEqual(delivered[5], turn * vehicle.authority[5], places=6)
+                    self.assertLess(delivered[0], -.6 * vehicle.authority[0] * min(1., -np.min(low)))
+
+    def test_a_limited_station_hold_stays_within_the_motors(self):
+        vehicle = Vehicle(model_id="bluerov2_heavy")
+        low, high = vehicle.motor_limits()
+        force, torque = np.zeros(3), np.array([0., 0., .1])
+        motors = allocate_limited_station(vehicle, force, torque, np.array([-3., 0., 0.]), low, high)
+        self.assertAlmostEqual(motors.min(), low)
+        delivered = vehicle.B @ motors * vehicle.p.thruster_max
+        self.assertAlmostEqual(delivered[5], .1 * vehicle.authority[5], places=6)
+
 
 class FlightTests(unittest.TestCase):
+    def test_full_thrust_the_weaker_way_keeps_heading_and_attitude(self):
+        """Without the motor limits in the mixer the small vehicle turned 40 deg backing up and pitched 22 deg."""
+        for model, channel in (("x1", "right_ud"), ("bluerov2_heavy", "right_ud"), ("bluerov2_heavy", "left_wave")):
+            with self.subTest(model=model, channel=channel):
+                data = flown(model, 9, (0, {}), (1, {channel: 1000}), (6, {}))
+                heading = np.degrees(np.unwrap(np.radians(data["yaw_deg"])))
+                self.assertLess(np.abs(heading - heading[0]).max(), 8.)
+                self.assertLess(np.abs(data["pitch_deg"]).max(), 10.)
+
     def test_a_released_turn_runs_on_then_holds_where_it_stopped(self):
         """The recorded vehicle turned on for 0.17-0.31 s times its rate and swung back a few degrees."""
         for model in MODELS:

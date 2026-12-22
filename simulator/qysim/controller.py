@@ -322,10 +322,11 @@ class FlightController:
         elif self.station.status != "off":
             self.station.reset()
         wrench = np.concatenate([force, torque])
+        low, high = (-1.0, 1.0) if measured is None else self.v.motor_limits()
         if assist:
             # Check saturation before limiting the assist demand. Torque is already bounded to ±1.
             motors = self.v.B_pinv @ (wrench * self.v.authority) / self.v.p.thruster_max
-            self.limited = bool(np.abs(motors).max() > 1.0)
+            self.limited = bool(np.any(motors < low) or np.any(motors > high))
             if self.limited:
                 self.velocity_integral = old_integral
         bound = 1.0 if assist else 1.5
@@ -333,7 +334,7 @@ class FlightController:
         # The station benchmark records demand before allocation, including infeasible requests.
         self.last_wrench = wrench
         if station_lock and self.limited:
-            return allocate_limited_station(self.v, primary_force, torque, force)
+            return allocate_limited_station(self.v, primary_force, torque, force, low, high)
         if measured is None:
             return self.v.allocate(wrench)
         steady = np.concatenate([steady, torque])
