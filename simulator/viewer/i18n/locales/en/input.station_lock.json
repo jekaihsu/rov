@@ -3,7 +3,7 @@
   "stationLockHelp": "In manual mode, center surge and sway to brake and hold horizontal position. Depth and heading stay under your control. Hold position manually if DVL bottom lock is lost.",
   "stationStatus": {
     "off": "DVL hold off",
-    "waiting": "Waiting for DVL · Correction paused",
+    "waiting": "Waiting for DVL · Manual",
     "pilot": "Manual thrust · Center to hold",
     "holding": "DVL position control",
     "limited": "DVL hold · Low thrust margin",
