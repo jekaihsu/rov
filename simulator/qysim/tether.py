@@ -477,7 +477,7 @@ class Tether:
 
     def _water_loads(self, lw, fairlead_end):
         """Per-node wet length and net downward weight (N) at the same cadence as the flow samples."""
-        wave = self.world.current.wave
+        wave = getattr(self.world.current, "wave", None)            # a plain current of the test tools has none
         amplitude = .5 * wave.height_m if wave is not None else 0.
         if self.x[:, 2].min() >= amplitude and (fairlead_end is None or fairlead_end[2] >= amplitude):
             return _FULLY_WET
