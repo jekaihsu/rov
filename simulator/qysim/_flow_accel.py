@@ -300,6 +300,39 @@ def _sea_surface(points, parts, time_s):
     return down, north_slope, east_slope
 
 
+def _footprint(phase_span):
+    """Mean cos(u s) and best-fit slope of sin(u s) over -1 <= s <= 1, u = phase_span."""
+    u = phase_span
+    if abs(u) < 1e-4:
+        return 1.0 - u * u / 6, u * (1.0 - u * u / 10)
+    mean = math.sin(u) / u
+    return mean, 3 * (mean - math.cos(u)) / u
+
+
+if njit is not None:
+    _footprint = njit(inline="always")(_footprint)
+
+
+def _waterplane(parts, x, y, time_s, heading, half_length, half_beam):
+    """Down, roll and pitch of the plane that fits the sea under a rectangular boat at (x north, y east).
+
+    Surface down = -amplitude cos(phase), whose time derivative matches the orbital velocity at depth zero.
+    Small-angle waterplane down = heave + y*roll - x*pitch in forward/right coordinates.
+    """
+    c, s = math.cos(heading), math.sin(heading)
+    heave = roll = pitch = 0.0
+    for j in range(parts.shape[0]):
+        amplitude, k, north, east = parts[j, 0], parts[j, 2], parts[j, 3], parts[j, 4]
+        phase = k * (x * north + y * east) - parts[j, 1] * time_s + parts[j, 5]
+        along, along_slope = _footprint(k * (north * c + east * s) * half_length)
+        across, across_slope = _footprint(k * (east * c - north * s) * half_beam)
+        heave -= amplitude * math.cos(phase) * along * across
+        slope = amplitude * math.sin(phase)
+        roll += slope * along * across_slope / half_beam
+        pitch -= slope * across * along_slope / half_length
+    return heave, roll, pitch
+
+
 walls = njit(cache=True)(_walls) if njit is not None else None
 ambient = njit(cache=True)(_ambient) if njit is not None else None
 eddies = njit(cache=True)(_eddies) if njit is not None else None
@@ -307,3 +340,4 @@ pen_flow = njit(cache=True)(_pen_flow) if njit is not None else None
 wave_velocity = njit(cache=True)(_wave_velocity) if njit is not None else None
 sea_velocity = njit(cache=True)(_sea_velocity) if njit is not None else None
 sea_surface = njit(cache=True)(_sea_surface) if njit is not None else None
+waterplane = njit(cache=True)(_waterplane) if njit is not None else _waterplane
