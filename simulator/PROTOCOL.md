@@ -549,8 +549,11 @@ only offers this mode with the realistic sensor layer. Ideal sensors do not adve
 physics truth to hold station. It applies to a local pilot at `assist: 0` with a fresh bottom fix. It captures the estimated
 north/east position when both decoded horizontal commands first reach zero, even at speed.
 Translation input on either horizontal axis clears the target and uses manual thrust immediately.
-Yaw and depth changes do not release the target. Stale or lost fixes clear both the target
-and the accumulated correction. Reacquisition at neutral captures a new point. Pilot lockout,
+Yaw and depth changes do not release the target. A lost fix clears both the target and the
+accumulated correction, and reacquisition at neutral captures a new point. During a short gap that the
+sensor still reports as `coasting`, the loop does not steer on the stale sample. It keeps the push it had
+learned against a steady stream and returns to the same point with the next echo, unless the estimated
+position moved more than 0.5 m or the pilot used a horizontal stick meanwhile. Pilot lockout,
 motor lock, navigation, failsafe, takeover and higher assist levels suppress this loop.
 It uses the same allocator and power limits. Neither the SDK API nor SDK control behavior changes.
 
@@ -561,7 +564,7 @@ actual state. The older `state.assist.holding` flag still refers to level 2, not
 |---|---|
 | `off` | Disabled or superseded by another mode |
 | `pilot` | Horizontal command active, manual thrust |
-| `waiting` | Stale sample, manual control pending fresh data |
+| `waiting` | Stale sample. No feedback until the next echo, a learned steady push stays on |
 | `lost` | No usable fix, manual control |
 | `holding` | Position loop active, including braking and return travel |
 | `limited` | Position loop active, requested motor demand exceeds nominal authority |

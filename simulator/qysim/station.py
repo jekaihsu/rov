@@ -9,6 +9,10 @@ POSITION_GAIN = 3.6  # 1/s²
 DAMPING = 3.8       # 1/s
 INTEGRAL_GAIN = 1.1  # 1/s³
 MAX_BIAS = 1.5      # m/s² of disturbance compensation per axis
+# Missed echoes are not a lost fix. While the sensor calls the gap "coasting" (at most dvl_coast_s), the release point and
+# the learned push against a steady stream are kept, and feedback waits for the next echo. If the estimate moved further
+# than this in the meantime, the old point is stale and a new one is taken. [assumption] No maker publishes the rule.
+RESUME_DISTANCE = 0.5  # m
 
 
 def allocate_limited_station(vehicle, force, torque, demand, low=-1.0, high=1.0):
@@ -29,6 +33,14 @@ def allocate_limited_station(vehicle, force, torque, demand, low=-1.0, high=1.0)
     return np.clip(motors + min(1.0, float(np.min(ratios))) * delta, low, high)
 
 
+def body_demand(vehicle, q, acceleration):
+    """Normalised body force for a horizontal acceleration in world axes."""
+    mass = float(np.mean(vehicle.M[:2]))
+    body = q_rot(q_conj(q), np.array([mass * acceleration[0], mass * acceleration[1], 0.0]))
+    authority = vehicle.authority[:3]
+    return np.divide(body, authority, out=np.zeros(3), where=authority > 1e-9)
+
+
 class StationLock:
     def __init__(self):
         self.bias = np.zeros(2)
@@ -37,33 +49,52 @@ class StationLock:
     def reset(self, status="off"):
         self.status = status
         self.target = None
+        self.kept = None        # release point carried through a gap of the bottom lock
+        self.last_fix = None    # estimated position at the last echo
         self.bias.fill(0)
+
+    def ride_gap(self):
+        """No echo right now. A coasting velocity is a stale sample, so there is nothing to steer on."""
+        if self.target is not None:
+            self.kept = self.target
+        self.target = None
+        self.status = "waiting"
+
+    def take_target(self, position):
+        """The kept release point if the gap was short, else the place where the vehicle is now."""
+        moved = np.inf if self.kept is None else float(np.linalg.norm(position - self.last_fix))
+        if moved <= RESUME_DISTANCE:
+            self.target = self.kept
+        else:
+            self.target = position.copy()
+            self.bias.fill(0)
+        self.kept = None
 
     def act(self, dt, vehicle, measured, valid, command, force, torque):
         """Return the requested body force. Actual motion still depends on allocation and available power."""
         fresh = measured is None or measured.dvl_status == "locked"
-        if not valid or not fresh:
-            # A coasting velocity is a stale sample. Do not fight the last known current or chase an old fix.
+        piloted = bool(command["surge"] or command["sway"])
+        if not valid or (piloted and not fresh):
             self.reset("waiting" if valid else "lost")
             return force
-        if command["surge"] or command["sway"]:
+        if piloted:
             self.reset("pilot")
             return force
+        q = vehicle.s.q if measured is None else measured.q
+        if not fresh:
+            self.ride_gap()
+            return force + body_demand(vehicle, q, self.bias)
         position = vehicle.s.pos if measured is None else measured.pos
         velocity = vehicle.world_velocity() if measured is None else measured.vel_world
-        q = vehicle.s.q if measured is None else measured.q
         if not (np.isfinite(position[:2]).all() and np.isfinite(velocity[:2]).all()):
             self.reset("lost")
             return force
         if self.target is None:
-            self.target = position[:2].copy()
+            self.take_target(position[:2])
+        self.last_fix = position[:2].copy()
         error = self.target - position[:2]
         acceleration = POSITION_GAIN * error - DAMPING * velocity[:2] + self.bias
-        mass = float(np.mean(vehicle.M[:2]))
-        world = np.array([mass * acceleration[0], mass * acceleration[1], 0.0])
-        body = q_rot(q_conj(q), world)
-        authority = vehicle.authority[:3]
-        demand = force + np.divide(body, authority, out=np.zeros(3), where=authority > 1e-9)
+        demand = force + body_demand(vehicle, q, acceleration)
         motors = vehicle.B_pinv @ (np.concatenate([demand, torque]) * vehicle.authority)
         limited = np.max(np.abs(motors)) > vehicle.p.thruster_max
         self.status = "limited" if limited else "holding"
