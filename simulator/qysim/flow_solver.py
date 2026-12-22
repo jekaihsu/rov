@@ -904,7 +904,7 @@ def read_tables(points, heights, mean, energy, place, x, y, z, first, second, ga
                 weight = np.abs(1 - a - fx) * np.abs(1 - b - fy) * np.abs(1 - d - fz)
                 corner = gains[0] * first[i + a, j + b, k + d].astype(float)
                 if gains[1] != 0.0:
-                    corner = corner + gains[1] * second[i + a, j + b, k + d]
+                    corner += gains[1] * second[i + a, j + b, k + d].astype(float)
                 value += weight[:, None] * corner
                 if len(geometry):
                     surface += weight[:, None] * geometry[i + a, j + b, k + d]
