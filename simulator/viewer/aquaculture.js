@@ -169,7 +169,7 @@ const NET_FRAGMENT_MAP = `
 `;
 
 export function penMaterial(kind) {
-  const colors = {pen_net: 0xffffff, pen_frame: 0x182b30, pen_sinker: 0x47463c,
+  const colors = {pen_net: 0xffffff, pen_frame: 0x182b30, pen_rail: 0xb08d2c, pen_sinker: 0x47463c,
     pen_rope: 0x78705a, pen_buoy: 0xc79532, pen_anchor: 0x595950};
   const material = new THREE.MeshStandardMaterial({color: colors[kind], roughness: kind === 'pen_frame' ? .36 : .88});
   material.userData.structureKind = kind;
@@ -318,7 +318,13 @@ export function buildPenPart(set, ob) {
     geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, b.clone().sub(a).normalize()));
     geometry.translate(...a.add(b).multiplyScalar(.5).toArray());
   }
-  set.addBatched(ob.kind, geometry, ob.kind, [ob.name], 'solid', [ob]);
+  const kind = isHandrail(ob) ? 'pen_rail' : ob.kind;
+  set.addBatched(kind, geometry, kind, [ob.name], 'solid', [ob]);
+}
+
+// The thin ring a metre above the water. It shares the frame's collider kind but is painted for visibility.
+function isHandrail(ob) {
+  return ob.kind === 'pen_frame' && ob.type === 'cylinder' && ob.radius < .1;
 }
 
 // Net cloth motion is slow; 12 Hz is enough to read the current and keeps the pen site under the UHD 620 budget.

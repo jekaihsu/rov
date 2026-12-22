@@ -22,6 +22,7 @@ import {harborShallows} from './harbor_shallows_scene.js';
 import {seeded} from './pile_growth.js';
 import {addInspectionFittings, bladeGeometry, sectionBlade} from './hull_details.js';
 import {buildPenPart, penMaterial} from './aquaculture.js';
+import {penFittings} from './pen_fittings.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {aftEnd, halfBreadth, obstacleDistance, shipHullParams, snagCapsule} from './structure_sdf.js';
 import {structureMaterial} from './structure_materials.js';
@@ -1033,6 +1034,7 @@ export function buildStructures(world, {detail = 'medium', makeMaterial, harborL
   harborStructures(set, obstacles, consumed, seeded, boxAt);
   harborShallows(set, obstacles, consumed, seeded, boxAt);
   sceneDensity(set, obstacles, consumed);
+  penFittings(set, obstacles, consumed, (ob) => buildPenPart(set, ob));
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'scour_rock'), 'scour_rock');
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'toe_rock'), 'toe_rock');
   for (const ob of obstacles) {

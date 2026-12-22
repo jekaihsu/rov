@@ -17,6 +17,7 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
+from . import _vehicle_accel
 from .model_o import demand_limits, demand_thrust, published_thrust
 from .vehicles import (
     HYDRO_FITS, MODEL_O_ASSIST_GAIN, VEHICLE_DEFINITIONS, X1_PARAMETERS, X1_THRUSTERS, get_vehicle_definition,
@@ -26,6 +27,8 @@ KNOT = 0.514444
 RHO = 1025.0
 G = 9.81
 _UP_NED = np.array([0., 0., -1.])
+# Stand-ins for the optional inputs of the compiled propeller loop.
+_NO_FLOWS, _NO_IMMERSION, _LEVEL = np.empty((0, 3)), np.empty(0), np.eye(3)
 
 
 # ── quaternion helpers (w, x, y, z), body → world ─────────────────────────
@@ -55,7 +58,8 @@ def q_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def q_conj(q: np.ndarray) -> np.ndarray:
-    return np.array([q[0], -q[1], -q[2], -q[3]])
+    w, x, y, z = q.tolist() if _double_vector(q) else q
+    return np.array([w, -x, -y, -z])
 
 
 def q_rot(q: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -99,7 +103,8 @@ def _axis_angle(axis, angle, n):
     if n < 1e-12 or abs(angle) < 1e-12:
         return np.array([1.0, 0.0, 0.0, 0.0])
     s = math.sin(angle / 2) / n
-    return np.array([math.cos(angle / 2), axis[0] * s, axis[1] * s, axis[2] * s])
+    x, y, z = axis.tolist() if _double_vector(axis) else axis
+    return np.array([math.cos(angle / 2), x * s, y * s, z * s])
 
 
 def q_from_euler(roll: float, pitch: float, yaw: float) -> np.ndarray:
@@ -302,6 +307,7 @@ class Vehicle:
             self.bore *= size
             self.rated_rps *= pace
             self._lag_ratio = 1.0 / pace
+        self._blend = (None, None, None)        # step, lag and result of the last ``_shaft_blend``
 
     @property
     def motor_lag(self):
@@ -360,6 +366,17 @@ class Vehicle:
         Subtracting the uniform case preserves fitted roll, pitch and yaw damping.
         A derivative at the centre would miss quadratic drag entirely at zero speed.
         """
+        if _vehicle_accel.uneven_flow is None:
+            return self.uneven_flow_reference(v_rel, lin, rotation)
+        points, flows = self.current_points
+        out = np.empty(6)
+        _vehicle_accel.uneven_flow(np.asarray(points, float), np.asarray(flows, float), self.current_ned, rotation,
+                                   v_rel, self.s.omega, lin, self.quad_drag,
+                                   self.quad_drag[0] if self.astern_drag is None else self.astern_drag,
+                                   self.fit.oblique, out)
+        return out[:3], out[3:]
+
+    def uneven_flow_reference(self, v_rel, lin, rotation):
         points, flows = self.current_points
         delta = (np.asarray(flows) - self.current_ned) @ rotation
         reference = v_rel + points @ skew(self.s.omega).T
@@ -437,8 +454,8 @@ class Vehicle:
     def deliverable(self, thrust_cmd: np.ndarray) -> np.ndarray:
         """The part of a force demand the motors can hold: a pair that is weaker astern runs out there.
 
-        The motor drivers (``PowerSystem.apply``) use this between the flight controller and ``step``. The
-        mixer does not know the limit, so a saturated demand loses force instead of being re-shared.
+        The motor drivers (``PowerSystem.apply``) use this between the flight controller and ``step``. The mixer
+        of a vehicle that flies on its sensors stays within the limit; other callers lose the force beyond it.
         """
         return thrust_cmd if self.reach is None else np.clip(thrust_cmd, *self.reach)
 
@@ -544,7 +561,7 @@ class Vehicle:
             damping *= wet
         # Both Coriolis matrices are skew-symmetric with a zero diagonal.
         implicit = rigid_c + added_c
-        implicit.flat[::7] = damping
+        implicit.reshape(-1)[::7] = damping
         lhs = mass_matrix + dt * implicit
         acceleration = np.linalg.solve(lhs, loads)
         s.accel = acceleration[:3]
@@ -553,11 +570,11 @@ class Vehicle:
 
         # integrate attitude and position
         # For these real contiguous vectors norm is sqrt(dot(v, v)).
-        wn = np.sqrt(s.omega.dot(s.omega))
+        wn = math.sqrt(s.omega.dot(s.omega))
         if wn > 1e-9:
             s.q = q_mul(s.q, _axis_angle(s.omega, wn * dt, wn))
-            s.q /= np.sqrt(s.q.dot(s.q))
-        if not (np.isfinite(s.vel).all() and np.isfinite(s.omega).all() and np.isfinite(s.q).all()):
+            s.q /= math.sqrt(s.q.dot(s.q))
+        if not all(map(math.isfinite, (*s.vel.tolist(), *s.omega.tolist(), *s.q.tolist()))):
             s.q = saved_q
             s.accel = np.zeros(3)
             s.vel = np.zeros(3)
@@ -648,6 +665,18 @@ class Vehicle:
 
     def _flow_factor(self, shaft, v_rel, omega, rotation=None, immersion=None):
         """Per-disk factor from advance ratio, hull shadow and wake, for a fully wetted disk."""
+        if _vehicle_accel.flow_factor is None:
+            return self.flow_factor_reference(shaft, v_rel, omega, rotation, immersion)
+        local = rotation is not None and self.disk_current_ned is not None
+        fit, out = self.fit, np.empty(len(shaft))
+        _vehicle_accel.flow_factor(self.axes, self._hub_arms, v_rel, omega,
+                                   self.disk_current_ned if local else _NO_FLOWS, self.current_ned,
+                                   rotation if local else _LEVEL, shaft, self.rated_rps, self.bore, fit.kt_slope,
+                                   fit.hull_loss, fit.wake_loss, self.forward_wake, self.reverse_wake,
+                                   _NO_IMMERSION if immersion is None else immersion, out)
+        return out
+
+    def flow_factor_reference(self, shaft, v_rel, omega, rotation=None, immersion=None):
         inflow = self.axes @ v_rel + self._hub_arms @ omega
         if rotation is not None and self.disk_current_ned is not None:
             # Body-relative inflow at r_i is v + omega x r_i - R.T @ u_water(r_i).
@@ -731,11 +760,7 @@ class Vehicle:
     def _installed_thrust(self, dt, thrust_cmd, v_rel, rotation, immersion):
         """First-order shaft speed, instantaneous installed propeller force and its wash ratio."""
         rpm_target = self._settled_shaft(thrust_cmd)
-        if self._lag_ratio is None:
-            blend = -math.expm1(-dt / self.p.motor_tau)
-        else:
-            blend = -np.expm1(-dt / self.motor_lag)
-        shaft = self.shaft + (rpm_target - self.shaft) * blend
+        shaft = self.shaft + (rpm_target - self.shaft) * self._shaft_blend(dt)
         if self.fit.coast is not None:
             # A driver without a speed loop never brakes: told to slow down, the propeller only loses speed to
             # water and friction, J dw/dt = -k w^2 - f. A demand in the other direction is still driven.
@@ -750,8 +775,17 @@ class Vehicle:
             thrust *= immersion
         if self.density_ratio != 1.0:
             thrust *= self.density_ratio
-        ratio = np.divide(1.0, flow, out=np.ones_like(flow), where=flow > 1e-6)
+        ratio = np.array([1.0 / share if share > 1e-6 else 1.0 for share in flow.tolist()])
         return shaft, thrust, ratio
+
+    def _shaft_blend(self, dt):
+        """Part of the way to its target speed that each shaft covers in one tick."""
+        tau = self.p.motor_tau
+        if self._lag_ratio is None:
+            return -math.expm1(-dt / tau)
+        if self._blend[:2] != (dt, tau):
+            self._blend = (dt, tau, -np.expm1(-dt / self.motor_lag))
+        return self._blend[2]
 
     def command_fraction(self):
         """Lagged force demand divided by nominal forward bollard thrust.
@@ -768,7 +802,7 @@ class Vehicle:
         entry inverts its published PWM sheet, so the demand is a force fraction
         of ``thruster_max`` and the bus voltage clips that force.
         """
-        command = np.asarray(thrust_cmd, dtype=float).clip(-1.0, 1.0)
+        command = np.minimum(np.maximum(np.asarray(thrust_cmd, dtype=float), -1.0), 1.0)
         if self.thrust_map is None:
             target = command * self.p.thruster_max
             if self.p.thrust_asymmetry:
