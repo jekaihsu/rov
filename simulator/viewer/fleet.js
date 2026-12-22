@@ -79,7 +79,7 @@ export class Fleet {
       if (p.cableDirty) {
         const nodes = (p.state.tether?.nodes || []).map(P);
         const outlet = p.pinTether(p.model, nodes, p.state.tether);
-        p.cable.follow(p.cablePath.trace(nodes, p.state.tether, p.pinTether.into));
+        p.cable.follow(p.cablePath.trace(nodes, p.state.tether, p.pinTether.into, {lift: p.pinTether.hull}));
         if (p.state.tether?.broken) p.fracture ??= createFracture(this.scene, p.cable);
         p.fracture?.update(nodes, p.state.tether, outlet);
         p.cableDirty = false;

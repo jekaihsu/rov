@@ -262,16 +262,17 @@ export function createDeckStage({getIntro, rov, getRotors}) {
         V(.11, seat + .008, -.02), V(.14, seat + .006, -.01)], .0012, 0x111111));
       focus = V(.06, seat, .03);
     } else if (defect.kind === 'connector_unlocked') {
-      const {gland, glandAxis: axis} = shape;
+      const {gland, glandAxis: axis, sleeve} = shape;
+      const backedOff = Math.min(.05, sleeve - .004);
       // The locking ring backed off the connector: a bright thread band shows between ring and housing.
       const band = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .018, 24),
         new THREE.MeshStandardMaterial({color: 0xff5a1f, roughness: .4, emissive: 0x401000}));
       band.quaternion.setFromUnitVectors(V(0, 1, 0), axis);
-      band.position.copy(gland).addScaledVector(axis, .02);
+      band.position.copy(gland).addScaledVector(axis, Math.min(.02, backedOff - .017));
       const ring = new THREE.Mesh(new THREE.TorusGeometry(.026, .009, 10, 28),
         new THREE.MeshStandardMaterial({color: 0x2a2c30, roughness: .5, metalness: .4}));
       ring.quaternion.setFromUnitVectors(V(0, 0, 1), axis);
-      ring.position.copy(gland).addScaledVector(axis, .05);
+      ring.position.copy(gland).addScaledVector(axis, backedOff);
       parts.add(band, ring);
       focus = gland.clone().addScaledVector(axis, .03);
     }

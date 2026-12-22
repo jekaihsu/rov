@@ -2,6 +2,7 @@
 // A fixed neck and bend protector are already part of some hulls, so the free cable starts at the cap.
 import * as THREE from 'three';
 import {onItsBack} from './deck_clamp.js';
+import {HullLift} from './hull_lift.js';
 
 const CLAMP_LEAN = Math.PI / 6;     // a cable that trails aft rises from it at some 60 degrees (footage, an estimate)
 const PULL_AT_M = 0.25;             // the pull is read this far along the cable
@@ -88,7 +89,8 @@ export function findTetherOutlet(model) {
  * One per rendered vehicle. Pass the display nodes in spool-to-vehicle order, never the host's NED arrays.
  * The returned world point is reused immediately for the vehicle-side remnant after a cut. Without an
  * authored protector, the pilot view uses its rendered gland and peers retain their packet coordinates.
- * `pinTether.into` is the unit direction in which the cable runs into the hull there, or null.
+ * `pinTether.into` is the unit direction in which the cable runs into the hull there, or null. `pinTether.hull`
+ * keeps the cable on the drawn hull (hull_lift.js), or is null where that fits the one the host collides with.
  */
 export function createTetherOutlet() {
   const world = new THREE.Vector3();
@@ -103,6 +105,7 @@ export function createTetherOutlet() {
     if (next !== hull) {
       hull = next;
       outlet = findTetherOutlet(hull);
+      pinTether.hull = HullLift.of(outlet?.node);
     }
     const frame = outlet?.node ?? pose;
     const start = outlet?.point ?? gland;
@@ -125,5 +128,6 @@ export function createTetherOutlet() {
     return world;
   }
   pinTether.into = null;
+  pinTether.hull = null;
   return pinTether;
 }

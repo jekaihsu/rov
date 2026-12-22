@@ -35,11 +35,13 @@ export function createWetRun(line, cable, gate) {
 
   /**
    * points: display nodes, spool to vehicle. into: direction in which the cable enters the hull, or null.
-   * sleeves: parts of the site drawn thicker than they collide (StructureSet.sleeves).
+   * hull: HullLift of the vehicle, or null. sleeves: parts of the site drawn thicker than they collide
+   * (StructureSet.sleeves).
    */
   function draw(points, tether,
-      {into = null, vessel = null, camera = null, sleeves = [], now = performance.now()} = {}) {
+      {into = null, hull = null, vessel = null, camera = null, sleeves = [], now = performance.now()} = {}) {
     if (lift.sleeves !== sleeves && (sleeves.length || lift.sleeves.length)) lift = new SurfaceLift(sleeves);
+    lift.hull = hull;
     path.trace(points, tether, into, {lift, eye: camera?.position});
     drawLine(tether, points);
     if (!gate.shouldRebuild(now) && cable.mesh.visible) {
