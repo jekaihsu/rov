@@ -25,6 +25,7 @@ from .hull_contact import HullContact
 from .physics import KNOT, THRUSTERS, Vehicle, q_from_euler, q_matrix, q_rot
 from .rc import OPERATION_MODES, RCState, Shaping, ctrl_mode, pilot_command
 from .tether import GLAND_BODY, Tether, TetherParams
+from .tether_hull import hull_slab
 from .tether_ops import TetherOperations
 from .flow import FlowAccelerometer
 from .world import World
@@ -101,9 +102,9 @@ def bundle_vehicle_flows(world, vehicles) -> None:
         query = getattr(sim, "flow_query_points", None)
         if tether is None or not callable(query):
             continue
-        arrays.append(tether.x)
+        arrays.append(tether.flow_points())
         if getattr(tether, "tail", None) is not None:
-            arrays.append(tether.tail.x)
+            arrays.append(tether.tail.flow_points())
         arrays.append(query())
     for ob in getattr(world, "work_objects", {}).values():
         if ob["held_by"] is not None or ob.get("anchored"):
@@ -251,8 +252,8 @@ class Simulator:
         gland = self.vehicle.s.pos + q_rot(self.vehicle.s.q, np.asarray(self.vehicle.definition.gland_body))
         outlet = self.vessel.spool if self.vessel is not None else sc.spool_pos
         self.tether = Tether(self.world, np.array(outlet, float), gland, sc.tether_length,
-                             TetherParams.with_overrides(sc.tether))
-        self.tether.gland_body = np.asarray(self.vehicle.definition.gland_body)
+                             TetherParams.with_overrides(sc.tether), self.vehicle.definition.gland_body,
+                             hull_slab(self.vehicle.definition))
         if sc.prewrap:
             self._prewrap(sc.prewrap)
         # let the cable take its natural shape in the current before the clock starts

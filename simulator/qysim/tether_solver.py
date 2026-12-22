@@ -17,8 +17,10 @@ import math
 
 import numpy as np
 
-from ._cable_accel import (BEND_MIN_STRETCH, CLEAR_TRAVEL_M, REEL_DRIVE, REEL_INV_MASS, REEL_KINETIC, REEL_ROOM_IN,
-                           REEL_ROOM_OUT, REEL_SPEED, REEL_STATIC, REEL_TENSION, REEL_VISCOUS)
+from ._cable_accel import (BEND_MIN_STRETCH, PROJECT_STEP_M, REEL_DRIVE, REEL_INV_MASS,
+                           REEL_KINETIC, REEL_ROOM_IN,
+                           REEL_ROOM_OUT, REEL_SPEED, REEL_STATIC, REEL_TENSION, REEL_VISCOUS, _corner_friction,
+                           _move_held)
 
 
 def _inv_mass_apply(ms, ma, t, w):
@@ -59,7 +61,7 @@ def _thomas(lower, diag, upper, rhs, active, tension):
 def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, broken, h, ea, c_int,
             diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0,
-            root_velocity=None, spool_sum=None, loads=None):
+            root_velocity=None, spool_sum=None, loads=None, gain=None):
     """Reference substep; same arguments and in-place updates as ``_cable_accel._advance``."""
     n = len(x) - 1
     x[0], v[0] = spool, 0.0 if root_velocity is None else root_velocity
@@ -72,9 +74,8 @@ def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, b
     d = x[1:] - x[:-1]
     length = np.sqrt(np.einsum("ij,ij->i", d, d))
     u = d / np.maximum(length, 1e-9)[:, None]
-    left = np.maximum(np.arange(n + 1) - 1, 0)
-    right = np.minimum(np.arange(n + 1) + 1, n)
-    t = x[right] - x[left]
+    # node tangent: bisector of the two segments (see _cable_accel._shape)
+    t = np.concatenate([u[:1] + u[:1], u[:-1] + u[1:], u[-1:] + u[-1:]])
     t = t / np.maximum(np.sqrt(np.einsum("ij,ij->i", t, t)), 1e-9)[:, None]
     rel = water - v
     proj = np.einsum("ij,ij->i", rel, t)
@@ -84,7 +85,11 @@ def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, b
     vt_mag = np.sqrt(np.einsum("ij,ij->i", vt, vt))
     wet_length, weight = loads.T if loads is not None and len(loads) else (lw, wet_n_per_m * lw)
     scale = 0.5 * rho * diameter * wet_length
-    force = scale[:, None] * (cd_normal * vn * vn_mag[:, None] + cd_tangent * vt * vt_mag[:, None])
+    normal = vn_mag * cd_normal if gain is None or len(gain) == 0 else vn_mag * cd_normal * gain
+    # Drag may stop a node relative to the water within the substep, not reverse it.
+    normal = np.minimum(scale * normal, (ms + ma) / h)
+    tangent = np.minimum(scale * cd_tangent * vt_mag, ms / h)
+    force = vn * normal[:, None] + vt * tangent[:, None]
     force[:, 2] += weight
     # Fluid acceleration (Morison inertia): Froude-Krylov rho*A*l*a plus added mass on the normal part.
     acc_t = np.einsum("ij,ij->i", water_accel, t)[:, None] * t
@@ -206,11 +211,10 @@ def contact_points(x, pt_seg, pt_s):
     return (1.0 - s) * x[pt_seg] + s * x[pt_seg + 1]
 
 
-def contact_valid(x, pt_seg, pt_s, anchor, dist0, radius, cache_distance):
-    """Reference twin of ``_cable_accel._contact_valid`` (Lipschitz slack for points far from surfaces)."""
+def contact_valid(x, pt_seg, pt_s, anchor, travel):
+    """Reference twin of ``_cable_accel._contact_valid``."""
     moved = contact_points(x, pt_seg, pt_s) - anchor
-    allowed = np.maximum(cache_distance, np.minimum(dist0 - radius - cache_distance, CLEAR_TRAVEL_M))
-    return not np.any(np.einsum("ij,ij->i", moved, moved) > allowed * allowed)
+    return not np.any(np.einsum("ij,ij->i", moved, moved) > travel ** 2)
 
 
 def _weights(i, s, n, broken):
@@ -254,6 +258,13 @@ def contact_velocity(x, v, ms, ma, broken, h, pt_seg, pt_s, anchor, dist0, norma
             * math.tanh(math.pi * speed / regular_v)
         seg = [x[i + 1, axis] - x[i, axis] for axis in range(3)]
         un = max(math.sqrt(seg[0] * seg[0] + seg[1] * seg[1] + seg[2] * seg[2]), 1e-9)
+        if s == 0.0 and i > 0:
+            before = [x[i, axis] - x[i - 1, axis] for axis in range(3)]
+            bn = max(math.sqrt(before[0] * before[0] + before[1] * before[1] + before[2] * before[2]), 1e-9)
+            cosine = (seg[0] * before[0] + seg[1] * before[1] + seg[2] * before[2]) / (un * bn)
+            mu *= _corner_friction(cosine, mu)
+            seg = [seg[axis] / un + before[axis] / bn for axis in range(3)]
+            un = max(math.sqrt(seg[0] * seg[0] + seg[1] * seg[1] + seg[2] * seg[2]), 1e-9)
         m_s = (1.0 - s) * ms[i] + s * ms[i + 1]
         m_a = (1.0 - s) * ma[i] + s * ma[i + 1]
         along_n = (seg[0] * nk[0] + seg[1] * nk[1] + seg[2] * nk[2]) / un
@@ -271,12 +282,20 @@ def contact_velocity(x, v, ms, ma, broken, h, pt_seg, pt_s, anchor, dist0, norma
     return True
 
 
-def integrate(x, v, h, broken):
-    last = len(x) if broken else len(x) - 1
-    x[1:last] += v[1:last] * h
+def integrate(x, v, h, broken, held=None, l0=None, chafe=None):
+    """Move the free nodes; ``held`` nodes keep their place along the cable (``_cable_accel._move_held``)."""
+    free = np.ones(len(x), bool)
+    free[0] = False
+    if not broken:
+        free[-1] = False
+    if held is not None and len(held):
+        stay = np.zeros(len(x), np.int64)
+        _move_held(x, v, h, held, l0, chafe, stay)
+        free &= stay == 0
+    x[free] += v[free] * h
 
 
-def project(x, broken, pt_seg, pt_s, anchor, dist0, normal, radius):
+def project(x, broken, pt_seg, pt_s, anchor, dist0, normal, radius, most=PROJECT_STEP_M):
     """Reference positional correction (sequential)."""
     n = len(x) - 1
     if len(pt_seg) == 0:
@@ -288,7 +307,7 @@ def project(x, broken, pt_seg, pt_s, anchor, dist0, normal, radius):
         dk = float(dist0[k])
         for axis in range(3):
             dk += ((1.0 - s) * x[i, axis] + s * x[i + 1, axis] - anchor[k, axis]) * nk[axis]
-        pen = min(radius - dk, 0.05)
+        pen = min(radius - dk, most)
         if pen <= 0.0:
             continue
         wa, wb, wsum = _weights(i, s, n, broken)

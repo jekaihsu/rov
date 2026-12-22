@@ -342,7 +342,7 @@ class Procedure:
         from .tether import Tether
         gland = sim.vehicle.s.pos + q_rot(sim.vehicle.s.q, sim.tether.gland_body)
         sim.tether = Tether(sim.world, self.outlet, gland, sim.tether.length, sim.tether.p,
-                            gland_body=sim.tether.gland_body)
+                            gland_body=sim.tether.gland_body, hull=sim.tether.hull)
         sim.tether.settle(2., sim.vehicle.s.pos, sim.vehicle.s.q)
         sim.sensors.reset(sim)
 
@@ -362,7 +362,7 @@ class Procedure:
         sim.vehicle.s.pos[2] = TEST_DEPTH_M
         gland = sim.vehicle.s.pos + q_rot(sim.vehicle.s.q, sim.tether.gland_body)
         sim.tether = Tether(sim.world, self.outlet, gland, sim.tether.length, sim.tether.p,
-                            gland_body=sim.tether.gland_body)
+                            gland_body=sim.tether.gland_body, hull=sim.tether.hull)
         sim.tether.settle(1., sim.vehicle.s.pos, sim.vehicle.s.q)
         sim.vehicle.s.vel[:] = 0
         sim.vehicle.s.omega[:] = 0
