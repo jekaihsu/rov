@@ -224,10 +224,10 @@ class SeabedFlowTests(unittest.TestCase):
 
 
 class QuayTests(unittest.TestCase):
-    def world(self, direction):
+    def world(self, direction, kind="quay"):
         world = World(12.0)
         world.current = steady(direction=direction)
-        world.obstacles = [Wall("quay", (20.0, 0.0, 0.0), 180.0, 60.0)]
+        world.obstacles = [Wall("quay", (20.0, 0.0, 0.0), 180.0, 60.0, 0.0, kind)]
         return world
 
     def test_current_onto_the_quay_turns_along_it(self):
@@ -237,6 +237,11 @@ class QuayTests(unittest.TestCase):
         self.assertGreater(side[1], 0.4)
         self.assertAlmostEqual(float(ahead[0]), 15.0 / math.hypot(15.0, 30.0), delta=0.01)
         self.assertGreater(far[0], 0.9)
+
+    def test_backdrop_and_tank_walls_only_stop_what_reaches_them(self):
+        near, ahead = self.world(0.0, "wall").current_at_many(np.array([[19.9, 0.0, 5.0], [16.0, 0.0, 5.0]]))
+        self.assertLess(abs(near[0]), 0.1)
+        self.assertEqual(float(ahead[0]), 1.0)
 
     def test_current_along_the_quay_and_its_ends_have_no_step(self):
         self.assertAlmostEqual(float(self.world(90.0).current_at([10.0, 0.0, 5.0])[1]), 1.0, places=9)

@@ -244,8 +244,45 @@ def _wave_velocity(points, omega, k, north, east, amplitude, time_s, depth):
     return out
 
 
+def _sea_velocity(points, parts, speeds, reach, time_s, depth):
+    """Compiled ``sea.sea_velocity_reference``: many wave components, orbital speeds read from a table."""
+    n, m = points.shape[0], parts.shape[0]
+    last = speeds.shape[0] - 1
+    along_north = np.empty(m)
+    along_east = np.empty(m)
+    start = np.empty(m)
+    for j in range(m):
+        along_north[j] = parts[j, 2] * parts[j, 3] / math.tau          # turns per metre
+        along_east[j] = parts[j, 2] * parts[j, 4] / math.tau
+        start[j] = (parts[j, 5] - parts[j, 1] * time_s) / math.tau
+    level = np.empty(m)
+    upward = np.empty(m)
+    out = np.zeros((n, 3))
+    for p in range(n):
+        z = min(max(points[p, 2], 0.0), depth)
+        if z > reach:
+            continue
+        place = math.sqrt(min(z / reach, 1.0)) * last
+        i = min(int(place), last - 1)
+        part = place - i
+        x, y = points[p, 0], points[p, 1]
+        above, below = speeds[i], speeds[i + 1]
+        for j in range(m):
+            turns = along_north[j] * x + along_east[j] * y + start[j]
+            level[j] = (above[0, j] * (1.0 - part) + below[0, j] * part) * _cos_turns(turns)
+            upward[j] = (above[1, j] * (1.0 - part) + below[1, j] * part) * _cos_turns(turns - 0.25)
+        u = v = w = 0.0
+        for j in range(m):
+            u += level[j] * parts[j, 3]
+            v += level[j] * parts[j, 4]
+            w -= upward[j]
+        out[p, 0], out[p, 1], out[p, 2] = u, v, w
+    return out
+
+
 walls = njit(cache=True)(_walls) if njit is not None else None
 ambient = njit(cache=True)(_ambient) if njit is not None else None
 eddies = njit(cache=True)(_eddies) if njit is not None else None
 pen_flow = njit(cache=True)(_pen_flow) if njit is not None else None
 wave_velocity = njit(cache=True)(_wave_velocity) if njit is not None else None
+sea_velocity = njit(cache=True)(_sea_velocity) if njit is not None else None

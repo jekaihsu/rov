@@ -819,18 +819,21 @@ training acceptance.
 The host is authoritative for the water flow; the viewer only displays it. `current_here` (§3) is the
 full local flow at the vehicle. The ambient flow combines the three-layer mean profile, turbulence and any configured wave.
 
-* **Turbulence** is a smooth, anisotropic, spatially varying field (`qysim/flow.py`,
-  `TurbulenceField`): σu = `turbulence` × local mean speed, cross-stream and vertical σ in the ratio
-  1 : 0.7 : 0.5 (Islay 1 : 0.75 : 0.55). Its integral length is about half the water depth (2–15 m), and
-  it is advected with the depth-averaged current, so the integral time is ≈ 0.92 L/U and points one
-  length scale apart are correlated by ≈ 0.4. It advances once per tick and its time derivative does
-  not depend on the step size. All values are provisional simulator assumptions (see
-  `docs/reference/current-validation.md`).
+* **Turbulence** (`qysim/flow.py`): large eddies (`TurbulenceField`) with an integral length of about half the
+  water depth (2–15 m), advected with the depth-averaged current, so the integral time is ≈ 0.92 L/U; plus
+  divergence-free eddies of 2.5–9 m with a −5/3 spectrum that hold 22 % of the streamwise variance (`EddyBand`).
+  σu = `turbulence` × local mean speed at mid-depth, falling from the bed to the surface as exp(−height/depth);
+  cross-stream and vertical σ are in the ratio 1 : 0.75 : 0.55. The field advances once per tick and does not
+  depend on the step size. The intensities are provisional simulator assumptions; sources and measured
+  comparisons are in `docs/reference/current-engine.md`.
 * **Near-bed profile**: the bottom layer value applies at 0.1 × depth (1–3 m) above the bed; below it the
   speed follows the log law ln(h/z0)/ln(h_ref/z0) (it used to fall linearly over the last metre).
   `World.current_at` measures h from the local terrain (reef and seagrass relief), with z0 from the
   biome (assumed bed types, Soulsby 1990 values: harbour mud 0.02 cm, temperate/seagrass rippled sand
   0.6 cm, reef rock 3 cm; gravel 0.3 cm). Optional `CurrentProfile.z0` overrides it.
+* Optional `CurrentProfile.pycnocline_m` puts a density interface at that depth: the surface layer's current
+  applies above it and changes to the mid layer's within `pycnocline_thickness_m` (default 2 m). `current` then
+  carries both fields. Absent (all shipped scenes) = the three layers blend linearly, as before.
 * **Tide** (optional `current.tide`; absent = steady profile, today's behaviour). The layer speeds and
   directions are the flood flow at factor 1. Fields (all optional):
   `kind` `"rectilinear"`|`"rotary"`, `m2` (0–2, default 1) and `m2_phase_deg`, `s2` (0–1, default 0)
@@ -850,7 +853,14 @@ full local flow at the vehicle. The ambient flow combines the three-layer mean p
   and direction is propagation clockwise from north. Linear theory over the site's nominal depth h:
   ω² = gk tanh kh, horizontal amplitude (πH/T) cosh k(h−z)/sinh kh and vertical (πH/T) sinh k(h−z)/sinh kh
   with z positive down, so the vertical orbit stops at the bed and deep water (h > L/2) reduces to
-  (πH/T) exp(−kz), k = (2π/T)²/g. No Stokes drift. With this field absent there is no orbital velocity.
+  (πH/T) exp(−kz), k = (2π/T)²/g. With this field absent there is no orbital velocity.
+* With the optional `"irregular":true` the same three fields describe a whole wind sea: significant height, peak
+  period and main direction. `peakedness` (JONSWAP γ, default 2.1) and `seed` (the scenario seed) complete it.
+  The host adds 24 Airy waves of equal energy between 0.6 and 3 times the peak frequency, with a cos²ˢ spread of
+  directions (s = 10 at the peak), so there are wave groups and single waves up to about twice the significant
+  height (`qysim/sea.py`). Clients that only read the three fields can draw one regular wave as before.
+* The mean velocity at a fixed point is zero in both cases. What floats freely still drifts slowly along with the
+  waves (Stokes drift), because it samples the orbital velocity on its own path; nothing is added for it.
 * Optional scenario `current.bypass_flow` (default false) enables hull shoulder acceleration and
   porous net-pen shelter and bypass. The pen envelope (centre, radius, net bottom) comes from the scene's
   `pen_net` panels, one pen per scene. The grid and vehicle current carry these effects in the existing NED units.
@@ -860,16 +870,16 @@ full local flow at the vehicle. The ambient flow combines the three-layer mean p
   `invalid_command` and change nothing. Scenarios without a tide ignore `tide_start` on load.
 * The former 18 % travelling sine "local flow" pattern (fixed 1 m/s drift toward 37.6°, independent of
   the real current) was removed; spatial variation now comes from the turbulence field.
-* **Structures** (`StructureFlow`): around every non-habitat cylinder (piles, monopiles, jacket legs,
-  braces, masts; any orientation, using the flow normal to the axis) the host adds a potential-flow
-  doublet (stagnation upstream, up to 2U at the shoulders), a Gaussian wake (centreline deficit
-  1/(1 + x/3D): ≈ 40 % at 5 D, ≈ 13 % at 20 D, ignored past 40 D) and alternating transverse
-  vortex shedding at St = 0.2 (period D / 0.2U, ≈ 30 s for a 6 m pile in 1 m/s, ≈ 6 s for a
-  1.2 m leg). Small snaggable seabed items (`type:"snag"`) add no wake; the bed roughness covers them.
-  Boxes (hulls, caissons) and wreck meshes get a lee shelter (−70 % right behind,
-  decaying over three body sizes) and an upstream blocking zone (−50 %); walls block the normal
-  component and slow the flow in a 2 m wall layer. Flow is zero inside solids. These are
-  provisional engineering approximations, not CFD.
+* **Structures** (`StructureFlow`): slender members (piles, legs, braces, masts, ladders; any orientation,
+  `qysim/flow_members.py`) have the measured mean wake of a circular cylinder (0.10 / 0.46 / 0.68 / 0.75 of the
+  free stream 1.1 / 2 / 5 / 8 D behind the axis), a vortex street that is carried downstream (St = 0.2, period
+  D / 0.2U: ≈ 30 s for a 6 m pile in 1 m/s, ≈ 6 s for a 1.2 m leg) and wake eddies; the speed beside them reaches
+  about 1.5U. Members shelter each other. Hulls, wrecks, blocks and an uneven seabed
+  (`qysim/flow_solver.py`) are solved once per scene and flow direction so that no water is created or lost and
+  none crosses a surface: slower in front, faster beside, above and under the keel, a sheltered wake with eddies
+  behind. A wall of kind `quay` turns the current along its face; other walls stop what reaches them. Flow is
+  zero inside solids. Small snaggable seabed items (`type:"snag"`) add no wake; the bed roughness covers them.
+  Not modelled: vortex shedding of hulls and wrecks, the horseshoe vortex and scour pit at the foot of piles.
 * **Fluid acceleration**: the vehicle feels (displaced mass + added mass) × dv_c/dt and each tether
   node ρ·A·l·a + Ca·ρ·A·l·a_normal (Froude-Krylov plus the tether's normal added mass, Ca = 1 as MoorDyn),
   applied inside every tether solver substep. dv_c/dt is the finite-difference

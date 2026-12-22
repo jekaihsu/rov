@@ -305,7 +305,9 @@ class AiryWave:
 
     Height is crest to trough. The wave number follows the finite-depth dispersion relation for the
     site's nominal water depth, which is the deep-water e^(-kz) decay when the depth exceeds half a wavelength
-    (research_notes/洋流與波浪對ROV作業/currents_and_waves_physics.md §5). Stokes drift is not included.
+    (research_notes/洋流與波浪對ROV作業/currents_and_waves_physics.md §5). The mean velocity at a fixed point is zero;
+    a float still drifts along (Stokes drift), because it samples the orbital velocity on its own path.
+    ``sea.IrregularSea`` is a whole sea of such waves with the same interface.
     """
 
     height_m: float
@@ -324,6 +326,11 @@ class AiryWave:
         k = wave_number(omega, depth)
         bearing = math.radians(self.direction_deg)
         return depth, omega, k, math.cos(bearing), math.sin(bearing)
+
+    def components(self, depth: float = math.inf) -> np.ndarray:
+        """(1, 6) amplitude m, angular frequency, wave number rad/m, direction north and east, phase."""
+        _, omega, k, north, east = self._components(depth)
+        return np.array([[0.5 * self.height_m, omega, k, north, east, 0.0]])
 
     def surface_down(self, points, time_s, depth: float = math.inf, *, with_normals=False):
         """Free-surface down coordinate (m) per NE or NED point, optionally with unit normals into water."""
@@ -492,7 +499,7 @@ class CurrentProfile:
     _travel: object = field(default=None, repr=False)
     _bands: object = field(default=None, repr=False)
 
-    wave: AiryWave | None = None
+    wave: object = None                # AiryWave, sea.IrregularSea or None
     bypass_flow: bool = False
     # Optional density interface: the surface layer's current applies above it and changes to the mid layer's across
     # ``pycnocline_thickness_m``, the bottom value at the bed. None = the three layers blend linearly.
@@ -668,10 +675,12 @@ class CurrentProfile:
 
     # ── turbulence ────────────────────────────────────────────────────────
     def reseed(self, seed: int) -> None:
-        """Choose the turbulence realisation (scenario seed); resets the turbulence state."""
+        """Choose the turbulence and sea realisation (scenario seed); resets the turbulence state."""
         self.seed = int(seed)
         self._turb = None
         self._bands = None
+        if hasattr(self.wave, "reseeded"):
+            self.wave = self.wave.reseeded(self.seed)
 
     def _field(self) -> TurbulenceField:
         if self._turb is None:
@@ -783,7 +792,7 @@ class CurrentProfile:
         if self.tide is not None:
             out["tide"] = self.tide.as_dict()
         if self.wave is not None:
-            out["wave"] = asdict(self.wave)
+            out["wave"] = self.wave.as_dict() if hasattr(self.wave, "as_dict") else asdict(self.wave)
         if self.bypass_flow:
             out["bypass_flow"] = True
         if self.pycnocline_m:
@@ -828,9 +837,9 @@ class StructureFlow:
     """Water flow around the world's obstacles and over its seabed (habitat props are ignored).
 
     Slender members of any orientation follow ``flow_members``: measured mean wake, travelling vortex street and wake
-    eddies. Ship hulls, wrecks, blocks and an uneven seabed are solved by ``flow_solver``. A single quay turns the
-    current along its face. A net pen slows the water by a constant share. No water crosses a surface; inside solids
-    the flow is zero. ``seabed`` is the nominal depth and ``terrain`` the world's ``SeabedTerrain``, if any.
+    eddies. Ship hulls, wrecks, blocks and an uneven seabed are solved by ``flow_solver``. A quay turns the current
+    along its face. A net pen slows the water by a constant share. No water crosses a surface; inside solids the
+    flow is zero. ``seabed`` is the nominal depth and ``terrain`` the world's ``SeabedTerrain``, if any.
     """
 
     use_compiled = True                  # numba loop when available; the NumPy path is the reference
@@ -858,8 +867,12 @@ class StructureFlow:
         self._pack_walls()
 
     def _quay(self):
-        """((north, east, cos, sin) of the face, half length) of a single wall; basins have several and no way round."""
-        if len(self.walls) != 1:
+        """((north, east, cos, sin) of the face, half length) of the scene's quay, or None.
+
+        Only a wall of kind "quay" has land behind it that turns the current. Tank walls and backdrops just stop
+        what runs into them (``_wall``).
+        """
+        if len(self.walls) != 1 or self.walls[0].kind != "quay":
             return None
         wall = self.walls[0]
         angle = math.radians(wall.normal_deg)
