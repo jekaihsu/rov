@@ -12,7 +12,8 @@
 沒有實機資料可判斷是否有分級卸載、備援電源、錄影緩衝或重啟延遲。
 基本電功率關係見 [College Physics 2e §20.4](https://openstax.org/books/college-physics-2e/pages/20-4-electric-power-and-energy)。
 
-以下以纜供型的暫定參數模擬。放纜 350 m，開兩盞燈、錄影，推進器指令為零。
+以下以當時的暫定參數（岸端 400 V）模擬。現行值改依原廠規格書，見 [x1-parameters.md](x1-parameters.md)。
+放纜 350 m，開兩盞燈、錄影，推進器指令為零。
 
 | 工況 | 修正前 | 修正後 |
 | --- | --- | --- |

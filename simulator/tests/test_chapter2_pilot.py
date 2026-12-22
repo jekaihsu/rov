@@ -3,7 +3,8 @@
 browser_chapter2_smoke.py walks the deck trim card. It used to pick the foam block whenever the gear list named
 the gripper, which it always does, so the Falcon went into sea water with fresh-water foam (about 22 N light).
 Since the propeller immersion model (PR #153) a thruster at the surface ventilates, and 60 % down stick no
-longer pulls that vehicle under. A real pilot reads the card: keel in sea water with nothing extra fitted.
+longer pulled that vehicle under. Since the hull floats at its waterline (qysim/waterline.py) the propeller stays
+wet and the descent starts, only slower. A real pilot reads the card: keel in sea water with nothing extra fitted.
 """
 import sys
 import unittest
@@ -12,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from qysim.engine import Simulator
+from qysim.motion_fits import WATERLINE_FITS
 from qysim.trim import RHO_FRESH, RHO_REF, build_offer, realize
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
@@ -55,7 +57,8 @@ class MortRecoveryDescentTests(unittest.TestCase):
         rc.keep_depth = 0
         for _ in range(int(10 / sim.dt)):
             sim.step()
-        self.assertLess(float(sim.vehicle.s.pos[2]), 0.05)
+        top_of_hull = float(sim.vehicle.s.pos[2]) + WATERLINE_FITS['falcon'].top
+        self.assertLess(abs(top_of_hull), 0.05)
         heave = pilot.steer({'pos': list(sim.vehicle.s.pos), 'euler': [0, 0, 0], 'vel': [0, 0, 0]},
                             {'point': [*sim.vehicle.s.pos[:2], 8.0], 'speed': 0.3})['heave']
         self.assertEqual(heave, -0.6)
@@ -70,11 +73,16 @@ class MortRecoveryDescentTests(unittest.TestCase):
         depth, _ = self.descend(plan)
         self.assertGreater(depth, 2.0)
 
-    def test_fresh_water_foam_keeps_it_at_the_surface(self):
-        """The old smoke failure: the vertical thruster ventilates at the surface and cannot beat the foam."""
-        depth, thrust = self.descend('block')
-        self.assertLess(depth, 0.05)
-        self.assertLess(abs(float(thrust[-1])), 0.6 * 110.0 * 0.5)
+    def test_fresh_water_foam_slows_the_descent(self):
+        """The wrong ballast costs a quarter of the way down, although the vertical thruster gives full force.
+
+        While the centre of the hull could rise to the surface, that thruster sucked air and never beat the foam.
+        """
+        foam, thrust = self.descend('block')
+        plan, wet_thrust = self.descend('keel')
+        self.assertLess(foam, 0.75 * plan)
+        self.assertGreater(abs(float(thrust[-1])), 0.6 * 110.0 * 0.5)
+        self.assertAlmostEqual(float(thrust[-1]), float(wet_thrust[-1]), delta=1.0)
 
 
 if __name__ == '__main__':

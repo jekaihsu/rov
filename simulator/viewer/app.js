@@ -1,6 +1,6 @@
 import { installChannelTable } from './input/channel_table.js';
 import { createRenderState, sampleSnapshots } from './state_buffer.js';
-import { createStateMerger, VIEWER_CAPS } from './state_merge.js';
+import { createStateMerger, PILOT_CAPS } from './state_merge.js';
 import { createCameraRig } from './camera_rig.js';
 import {getFidelity} from './fidelity.js';
 import { updateTetherOperations } from './tether/operations.js';
@@ -548,7 +548,7 @@ function connect() {
     setConn('wait', '已連線 · 等待資料'); rcPump.reset();
     let token;try{token=sessionStorage.getItem(`rov.session:${WS_URL}:${cockpit.room}`);}catch{}
     send({type:'join',room_id:cockpit.room,name:cockpit.name,resume_token:token,model_id:cockpit.model,
-      caps:VIEWER_CAPS});
+      caps:PILOT_CAPS});
   };
   // Coalesce state on the page so software-GL stalls cannot bury host_only behind a snapshot backlog.
   ws.onmessage = (ev) => {
@@ -610,7 +610,7 @@ function onState(m) {
   if (m.controller?.generation !== S?.controller?.generation) needResync = true;
   if (m.controller?.revision !== S?.controller?.revision) needResync = true;
   lastT = m.t;
-  flowField.ingest(m.flow_field, performance.now());
+  flowField.ingest(m, performance.now());
   S = m; stateCount++;
   renderState.ingest(m, rep);
   if(session && m.room){session.is_host=m.room.host_id===session.player_id;for(const id of ['btnLoad','btnReset','btnPause','btnCur'])$(id).disabled=!session.is_host;}
@@ -1360,7 +1360,7 @@ function renderFrame(now) {
   _wc.copy(waterSurf).lerp(waterDeep, 1 - Math.exp(-camDepth / 13));
   siltFx.update({camera, state: S, world: W, waterColour: _wc, real: $('optFog').checked && camMode !== 'top',
     displayFar: Math.max(90, cameraRig.topH * 4), lampLevel: [0, .55, 1][S?.rc?.right_switch || 0] || 0, rov: rovG});
-  daylightRig.update({ camera, world: W, dt, view: camMode, surface, renderer });
+  daylightRig.update({ camera, world: W, dt, view: camMode, surface, renderer, time: (renderState.state || S)?.t });
   spoolStation.update(dt, !!intro?.onScene, camera, renderState.state);
   objG.visible = !inIntro && !(trailer.enabled && trailer.hideTargets());
   if (inIntro) { curArrow.visible = false; particles.visible = false; }

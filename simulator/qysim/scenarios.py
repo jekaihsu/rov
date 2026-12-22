@@ -20,7 +20,8 @@ from . import site_dressing as dressing
 from . import scene_density
 from .cable_watch import crossing, repaired_crossing
 from .fleet_names import WRECK_NAME
-from .flow import AiryWave, Tide
+from .flow import Tide
+from .sea import IrregularSea
 from .silt import seabed_type_for as silt_seabed_type
 from .weather import story_weather
 from .wind_watch import wind_return, wind_set, wind_shadow
@@ -231,7 +232,7 @@ def jacket_inspection() -> Scenario:
         "jacket_inspection", "導管架樁腿巡檢", "四腳導管架＋水平/X 斜撐，表層 1.5 kn 洋流。逐一在 0.8–2.5 m 距離內面向樁腿陽極塊停留 5 秒。注意斜撐會卡纜。",
         seabed_depth=sea, obstacles=obs, current=CurrentProfile(1.5, 80, 1.0, 95, 0.4, 110, TI_OFFSHORE,
                                                               tide=Tide(kind="rotary", minor_ratio=0.3),
-                                                              wave=AiryWave(0.45, 4.0, 75)),
+                                                              wave=IrregularSea(0.45, 4.0, 75)),
         visibility_m=8.0,
         # Launch 4 m down-current of leg D, outside the legs' compass deviation, looking back along the leg's wake:
         # the leg stands on the right third, and while the pilot settles the current only backs the vehicle away
@@ -253,10 +254,10 @@ def monopile_current() -> Scenario:
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
         visibility_m=10.0,
-        # Launch south-east of the pile, motors locked as on main (a depth-hold launch would pin the vehicle to
-        # this point until it is unlocked). It weathervanes into the current about 6 m off the pile, which stands
-        # on the left third, the boat landing to the right; the pile's wake then draws it slowly closer.
-        start_pos=(6.0, 3.8, 3.5), start_heading_deg=348,
+        # Launch in the lee of the pile, motors locked (a depth-hold launch would pin the vehicle to this point until
+        # it is unlocked). The water is nearly still there, and the eddies take some 15 s to carry a waiting vehicle
+        # out of sight. At the edge of the wake, 6 m further out, the stream takes it away in half that time.
+        start_pos=(8.4, 0.0, 3.5), start_heading_deg=11,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
         # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((11.0, 4.5, 6.0), (9.5, -4.0, 15.0), (16.0, 6.0, 24.0))],

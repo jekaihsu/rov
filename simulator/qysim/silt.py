@@ -63,13 +63,16 @@ GRAIN_CLASSES = (
 )
 
 # tau_cr in Pa, erosion constant M in kg/m2/s, grain mix (sand, coarse silt, fine silt).
-# Rock never erodes. All provisional (silt_and_visibility.md Q2 and Q8 item 7).
+# Rock never erodes. All provisional (silt_and_visibility.md Q2 and Q8 item 7). M hangs on one case: the
+# six-thruster vehicle climbing at full thrust 0.5 m above mud lifts about 35 g/s and blinds its camera in 2-3 s.
+# Its climbing thrust was later halved to match the maker's sheet, so M was tripled to keep that case. A small
+# vehicle now also blinds itself as fast as in the lake footage (docs/reference/silt-validation.md).
 SEABED_TYPES = {
-    "fluff": {"tau_cr": 0.05, "erosion": 1.0e-3, "mix": (0.05, 0.30, 0.65), "contact": 1.0},
-    "mud": {"tau_cr": 0.20, "erosion": 8e-4, "mix": (0.10, 0.35, 0.55), "contact": 0.8},
-    "silt": {"tau_cr": 0.12, "erosion": 8e-4, "mix": (0.25, 0.45, 0.30), "contact": 0.6},
-    "sand": {"tau_cr": 0.16, "erosion": 5e-4, "mix": (0.90, 0.08, 0.02), "contact": 0.3},
-    "gravel": {"tau_cr": 8.0, "erosion": 5e-5, "mix": (0.97, 0.02, 0.01), "contact": 0.05},
+    "fluff": {"tau_cr": 0.05, "erosion": 3.0e-3, "mix": (0.05, 0.30, 0.65), "contact": 1.0},
+    "mud": {"tau_cr": 0.20, "erosion": 2.4e-3, "mix": (0.10, 0.35, 0.55), "contact": 0.8},
+    "silt": {"tau_cr": 0.12, "erosion": 2.4e-3, "mix": (0.25, 0.45, 0.30), "contact": 0.6},
+    "sand": {"tau_cr": 0.16, "erosion": 1.5e-3, "mix": (0.90, 0.08, 0.02), "contact": 0.3},
+    "gravel": {"tau_cr": 8.0, "erosion": 1.5e-4, "mix": (0.97, 0.02, 0.01), "contact": 0.05},
     "rock": {"tau_cr": math.inf, "erosion": 0.0, "mix": (0.0, 0.0, 0.0), "contact": 0.0},
 }
 BIOME_SEABED = {"reef": "rock", "seagrass": "sand", "harbor": "mud"}
