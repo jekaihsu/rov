@@ -14,8 +14,9 @@ waterline. Blender (Z up) gets (x, L/2 - s, z); after the glTF Y-up conversion t
 -Z, the bow at +Z, port at +X and the waterline at y = 0. The root node carries extras (deckY, sternZ,
 transomY, ...) that simulator/viewer/deploy_intro.js reads; the node "TetherDrum" spins about its local X.
 The A-frame, its rams, the sheave block and the lifting hook are separate nodes so the launch intro can luff
-the frame and lower the vehicle on the lifting wire (see build_a_frame). Detail levels: "LOD0" (full), "LOD1"
-and "LOD2" (decimated copies, switch distances in the root extras "lodDistances"), plus a hidden closed
+the frame and lower the vehicle on the lifting wire. These, the winch and the pilot console are drawn from CAD
+(cad/detailed_deck.py) and joined from cad/deck_gear.glb by simulator/tools/build_support_assets.py. Without that
+step the exported boat has a bare deck. Detail levels: "LOD0" (full), "LOD1" and "LOD2" (decimated copies, switch distances in the root extras "lodDistances"), plus a hidden closed
 "CollisionProxy" mesh (extras proxy = "collision") for collision and occlusion queries.
 """
 import argparse
@@ -742,27 +743,6 @@ def build_deck_fittings(parts):
     parts.add('dark', kit.sweep(chain, radius=0.016, seg=6))
 
 
-A_HINGE_S = 0.32
-A_HINGE_Z = DECK_Z + 0.2
-A_APEX_S = -0.3
-A_APEX_Z = 3.05
-
-
-class LocalParts(Parts):
-    """Parts given in boat coordinates but stored relative to a node origin (and optional node rotation)."""
-
-    def __init__(self, materials, prefix, origin, rotation=None):
-        super().__init__(materials, prefix)
-        matrix = Matrix.Translation(-Vector(origin))
-        if rotation is not None:
-            matrix = rotation.inverted().to_matrix().to_4x4() @ matrix
-        self.matrix = matrix
-
-    def add(self, key, bm, tile=1.0):
-        bm.transform(self.matrix)
-        super().add(key, bm, tile)
-
-
 def make_node(name, collection, parent, location, rotation=None):
     """Empty node (glTF node without mesh); ``location`` is relative to ``parent``."""
     node = bpy.data.objects.new(name, None)
@@ -773,71 +753,6 @@ def make_node(name, collection, parent, location, rotation=None):
         node.rotation_mode = 'QUATERNION'
         node.rotation_quaternion = rotation
     return node
-
-
-def build_a_frame(parts, materials, collection, parent):
-    """Luffing stern A-frame with hydraulic rams, a sheave block and a lifting hook, as separate nodes.
-
-    Nodes for deploy_intro.js: "AFrame" pivots about its local X at the deck hinges (rotation 0 = the stowed
-    pose, apex 0.3 m aft of the transom); "LiftBlock" hangs from the beam centre and is counter-rotated to stay
-    plumb; "SheaveBottom" is where the lifting wire leaves the block; "LiftHook" is moved along the wire;
-    "AFrameRam_P/S" have their origin on the deck lug and their local +Y (glTF) along the ram, to be re-aimed
-    and stretched towards "RamAttach_P/S" (children of AFrame).
-    """
-    apex_s = A_APEX_S
-    apex_z = A_APEX_Z
-    hinge = B(0, A_HINGE_S, A_HINGE_Z)
-    frame = LocalParts(materials, 'AFrame', hinge)
-    shackle = B(0, apex_s, apex_z - 0.3)
-    block = LocalParts(materials, 'LiftBlock', shackle)
-    hook_at = B(0, apex_s, apex_z - 0.7)
-    hook = LocalParts(materials, 'LiftHook', hook_at)
-    frame_node = make_node('AFrame', collection, parent, hinge)
-    block_node = make_node('LiftBlock', collection, frame_node, shackle - hinge)
-    make_node('SheaveBottom', collection, block_node, B(0, apex_s, apex_z - 0.62) - shackle)
-    objects = []
-    for x in (-1.5, 1.5):
-        parts.add('yellow', kit.box((0.26, 0.42, 0.04), center=B(x, A_HINGE_S, DECK_Z + 0.02), bevel=0.008))
-        for dx in (-0.09, 0.09):
-            plate = kit.extrude([(-0.16, 0.0), (0.16, 0.0), (0.06, 0.24), (-0.06, 0.24)], 0.025,
-                                center=B(x + dx, A_HINGE_S, DECK_Z + 0.04), rot=kit.rot_x(math.pi / 2) @ kit.rot_y(
-                                    math.pi / 2))
-            parts.add('yellow', plate)
-        parts.add('steel', kit.cylinder(B(x - 0.11, A_HINGE_S, A_HINGE_Z), B(x + 0.11, A_HINGE_S, A_HINGE_Z), 0.035))
-        frame.add('yellow', kit.beam(B(x, A_HINGE_S, A_HINGE_Z), B(x * 0.97, apex_s, apex_z), 0.13, 0.13,
-                                     bevel=0.01), tile=1.0)
-        # hydraulic ram: barrel from a deck lug, chrome rod into the leg
-        base = B(x, 1.05, DECK_Z + 0.12)
-        attach = B(x * 0.985, A_HINGE_S + (apex_s - A_HINGE_S) * 0.42, A_HINGE_Z + (apex_z - A_HINGE_Z) * 0.42)
-        side = 'P' if x > 0 else 'S'
-        direction = (attach - base).normalized()
-        turn = Vector((0, 0, 1)).rotation_difference(direction)
-        ram = LocalParts(materials, f'AFrameRam_{side}', base, turn)
-        mid = base.lerp(attach, 0.58)
-        ram.add('grey', kit.cylinder(base, mid, 0.055, seg=14))
-        ram.add('steel', kit.cylinder(mid, attach, 0.026, seg=10))
-        ram_node = make_node(f'AFrameRam_{side}', collection, parent, base, turn)
-        objects += ram.build(collection, ram_node)
-        make_node(f'RamAttach_{side}', collection, frame_node, attach - hinge)
-        parts.add('yellow', kit.box((0.14, 0.16, 0.14), center=B(x, 1.05, DECK_Z + 0.07)))
-    frame.add('yellow', kit.beam(B(-1.55, apex_s, apex_z), B(1.55, apex_s, apex_z), 0.16, 0.16, bevel=0.012), 1.0)
-    for x in (-1.46, 1.46):
-        frame.add('yellow', kit.box((0.2, 0.2, 0.2), center=B(x, apex_s, apex_z), bevel=0.01))
-    # padeye on the beam; shackle and sheave block hanging from it; hook on the lifting wire
-    frame.add('yellow', kit.extrude([(-0.06, 0), (0.06, 0), (0.04, 0.1), (-0.04, 0.1)], 0.03,
-                                    center=B(0, apex_s, apex_z - 0.16), rot=kit.rot_x(math.pi)))
-    block.add('steel', kit.torus(0.04, 0.011, seg=12, ring_seg=6, center=shackle, axis=(1, 0, 0)))
-    for dx in (-0.035, 0.035):
-        cheek = kit.cylinder(B(dx - 0.008, apex_s, apex_z - 0.5), B(dx + 0.008, apex_s, apex_z - 0.5), 0.13, seg=24)
-        block.add('orange', cheek)
-    block.add('steel', kit.cylinder(B(-0.03, apex_s, apex_z - 0.5), B(0.03, apex_s, apex_z - 0.5), 0.1, seg=24))
-    hook.add('orange', kit.box((0.05, 0.05, 0.08), center=hook_at + Vector((0, 0, 0.07)), bevel=0.01))
-    hook.add('steel', kit.torus(0.06, 0.016, seg=14, ring_seg=6, center=hook_at, axis=(1, 0, 0), arc=4.5))
-    hook_node = make_node('LiftHook', collection, parent, hook_at)
-    objects += frame.build(collection, frame_node)
-    objects += block.build(collection, block_node)
-    objects += hook.build(collection, hook_node)
-    return objects
 
 
 # LOD levels: (decimate ratio, switch distance in metres, materials left out at that level)
@@ -869,6 +784,15 @@ def build_lods(collection, root, objects, materials):
             modifier.use_collapse_triangulate = True
             lod_objects.append(copy)
     return lod_objects
+
+
+def build_gear_materials(collection, root, materials):
+    """Carries the materials that only the joined deck gear uses. The join step removes this node."""
+    holder = make_node('GearMaterials', collection, root, (0, 0, 0))
+    for key in ('tether', 'screen'):
+        parts = Parts(materials, 'GearMaterials')
+        parts.add(key, kit.box((0.01, 0.01, 0.01)))
+        parts.build(collection, holder)
 
 
 def build_collision_proxy(collection, root):
@@ -906,60 +830,11 @@ def build_collision_proxy(collection, root):
     return proxy
 
 
-def build_winch(parts, drum_parts):
-    """Powered tether winch frame (static) and drum (separate node, spins about its axis)."""
+def winch_points():
+    """Drum axis and fairlead of the winch, whose shape comes from cad/deck_gear.glb."""
     x0 = -0.75
     s0 = 2.25
-    za = DECK_Z + 0.52
-    half_w = 0.36
-    for dx in (-half_w - 0.06, half_w + 0.06):
-        x = x0 + dx
-        parts.add('grey', kit.beam(B(x, s0 - 0.42, DECK_Z + 0.03), B(x, s0 + 0.42, DECK_Z + 0.03), 0.06, 0.06))
-        parts.add('grey', kit.beam(B(x, s0 - 0.36, DECK_Z + 0.03), B(x, s0, za), 0.05, 0.05))
-        parts.add('grey', kit.beam(B(x, s0 + 0.36, DECK_Z + 0.03), B(x, s0, za), 0.05, 0.05))
-        parts.add('steel', kit.cylinder(B(x - 0.04, s0, za), B(x + 0.04, s0, za), 0.06, seg=16))
-    for ds in (-0.42, 0.42):
-        parts.add('grey', kit.beam(B(x0 - half_w - 0.06, s0 + ds, DECK_Z + 0.03),
-                                   B(x0 + half_w + 0.06, s0 + ds, DECK_Z + 0.03), 0.06, 0.06))
-    # slip-ring housing (port end) and motor + gearbox (starboard end)
-    parts.add('grey', kit.cylinder(B(x0 + half_w + 0.1, s0, za), B(x0 + half_w + 0.26, s0, za), 0.09, seg=20))
-    parts.add('dark', kit.cylinder(B(x0 + half_w + 0.26, s0, za), B(x0 + half_w + 0.3, s0, za), 0.04, seg=12))
-    parts.add('grey', kit.box((0.16, 0.24, 0.24), center=B(x0 - half_w - 0.16, s0, za), bevel=0.012))
-    parts.add('steel', kit.cylinder(B(x0 - half_w - 0.24, s0, za + 0.02), B(x0 - half_w - 0.52, s0, za + 0.02),
-                                    0.085, seg=20))
-    # fairlead rollers aft of the drum, where the tether leaves towards the tender
-    fs = s0 - 0.5
-    for dx in (-0.12, 0.12):
-        parts.add('steel', kit.cylinder(B(x0 + dx, fs, DECK_Z + 0.5), B(x0 + dx, fs, DECK_Z + 0.85), 0.025))
-    parts.add('steel', kit.cylinder(B(x0 - 0.15, fs, DECK_Z + 0.55), B(x0 + 0.15, fs, DECK_Z + 0.55), 0.025))
-    parts.add('grey', kit.beam(B(x0 - 0.2, fs, DECK_Z + 0.87), B(x0 + 0.2, fs, DECK_Z + 0.87), 0.04, 0.04))
-    parts.add('grey', kit.beam(B(x0, fs, DECK_Z + 0.87), B(x0, s0 - 0.3, za), 0.04, 0.04))
-    # control pendant hanging from the frame
-    parts.add('yellow', kit.box((0.07, 0.05, 0.16), center=B(x0 - half_w - 0.08, s0 - 0.3, za - 0.25), bevel=0.01))
-    parts.add('dark', kit.sweep([B(x0 - half_w - 0.06, s0 - 0.1, za), B(x0 - half_w - 0.08, s0 - 0.3, za - 0.1),
-                                 B(x0 - half_w - 0.08, s0 - 0.3, za - 0.17)], radius=0.006, seg=6))
-    # drum geometry in drum-local coordinates (axis along X)
-    r_flange = 0.37
-    for dx in (-half_w, half_w):
-        flange = kit.lathe([(0.06, -0.01), (r_flange, -0.01), (r_flange + 0.01, 0.0), (r_flange, 0.01), (0.06, 0.01)],
-                           seg=40, center=(dx, 0, 0), axis=(1, 0, 0))
-        drum_parts.add('alu', flange, tile=0.5)
-        for k in range(6):
-            a = k * math.pi / 3
-            out = 1 if dx > 0 else -1
-            spoke = kit.beam((dx + out * 0.025, 0.07 * math.cos(a), 0.07 * math.sin(a)),
-                             (dx + out * 0.025, 0.33 * math.cos(a), 0.33 * math.sin(a)), 0.03, 0.03)
-            drum_parts.add('grey', spoke)
-            drum_parts.add('steel', kit.cylinder((dx + out * 0.012, 0.35 * math.cos(a + 0.5), 0.35 * math.sin(a + 0.5)),
-                                                 (dx + out * 0.03, 0.35 * math.cos(a + 0.5),
-                                                  0.35 * math.sin(a + 0.5)), 0.012, seg=6))
-    drum_parts.add('dark', kit.cylinder((-half_w, 0, 0), (half_w, 0, 0), 0.13, seg=24))
-    drum_parts.add('tether', kit.cylinder((-half_w + 0.01, 0, 0), (half_w - 0.01, 0, 0), 0.265, seg=40))
-    for k in range(15):
-        x = -half_w + 0.03 + k * (2 * half_w - 0.06) / 14
-        drum_parts.add('tether', kit.torus(0.27, 0.011, seg=40, ring_seg=6, center=(x, 0, 0), axis=(1, 0, 0)))
-    drum_parts.add('steel', kit.cylinder((-half_w - 0.08, 0, 0), (half_w + 0.08, 0, 0), 0.03, seg=12))
-    return B(x0, s0, za), B(x0, s0 - 0.5, DECK_Z + 0.6)
+    return B(x0, s0, DECK_Z + 0.52), B(x0, s0 - 0.5, DECK_Z + 0.6)
 
 
 def build_control_cabinet(parts):
@@ -993,7 +868,7 @@ def build_control_cabinet(parts):
 
 
 def build_pilot_station(parts):
-    """Shade canopy over a folding table with a rugged control case, monitor and hand controller."""
+    """Shade canopy, stool and transport case. The console itself comes from cad/deck_gear.glb."""
     xa, xb = 0.15, 1.7
     sa, sb = 3.25, 5.12
     top = DECK_Z + 2.05
@@ -1026,35 +901,6 @@ def build_pilot_station(parts):
             face.normal_flip()
         parts.add('canvas', under, tile=1.0)
         parts.add('alu', kit.beam(B(x0, s0, top), B(cx, cs, peak), 0.02, 0.02), 0.5)
-    # folding table along the wheelhouse wall
-    tz = DECK_Z + 0.74
-    parts.add('grey', kit.box((1.15, 0.6, 0.03), center=B(0.95, 4.72, tz), bevel=0.006))
-    for x in (0.45, 1.45):
-        for s in (4.5, 4.95):
-            parts.add('alu', kit.cylinder(B(x, s, DECK_Z), B(x, s, tz - 0.015), 0.014, seg=8))
-    # rugged control case: base on the table, lid open with the monitor facing aft
-    parts.add('dark', kit.box((0.56, 0.4, 0.17), center=B(0.95, 4.75, tz + 0.1), bevel=0.02))
-    parts.add('grey', kit.box((0.5, 0.33, 0.01), center=B(0.95, 4.74, tz + 0.19)))
-    lid = kit.box((0.56, 0.06, 0.42), center=B(0.95, 4.96, tz + 0.4), bevel=0.02)
-    parts.add('dark', lid)
-    screen = kit.grid_surface([[B(1.17, 4.925, tz + 0.24), B(0.73, 4.925, tz + 0.24)],
-                               [B(1.17, 4.925, tz + 0.56), B(0.73, 4.925, tz + 0.56)]],
-                              uvs=[[(0, 0), (1, 0)], [(0, 1), (1, 1)]], flip=False)
-    screen.normal_update()
-    if next(iter(screen.faces)).normal.y < 0:                 # face aft (+Y in Blender), towards the operator's stool
-        for f in screen.faces:
-            f.normal_flip()
-    parts.add('screen', screen)
-    for k in range(5):
-        parts.add('grey', kit.cylinder(B(0.78 + k * 0.08, 4.62, tz + 0.19), B(0.78 + k * 0.08, 4.62, tz + 0.21),
-                                       0.012, seg=10))
-    # hand controller on the table in front of the case
-    parts.add('dark', kit.box((0.3, 0.14, 0.05), center=B(0.95, 4.46, tz + 0.04), bevel=0.02))
-    for dx in (-0.08, 0.08):
-        parts.add('grey', kit.cylinder(B(0.95 + dx, 4.46, tz + 0.065), B(0.95 + dx, 4.46, tz + 0.11), 0.008))
-        parts.add('dark', kit.cylinder(B(0.95 + dx, 4.46, tz + 0.11), B(0.95 + dx, 4.46, tz + 0.125), 0.016))
-    parts.add('dark', kit.sweep([B(0.95, 4.53, tz + 0.04), B(0.9, 4.6, tz + 0.02), B(0.85, 4.62, tz + 0.09)],
-                                radius=0.005, seg=6))
     # folding stool
     sz = DECK_Z + 0.46
     parts.add('canvas', kit.box((0.4, 0.36, 0.03), center=B(0.95, 3.95, sz), bevel=0.01), tile=1.0)
@@ -1190,23 +1036,17 @@ def build(out_glb, texture_dir):
     lod0 = make_node('LOD0', collection, root, (0, 0, 0))
     lod0['lodDistance'] = 0.0
     parts = Parts(materials, 'Vessel')
-    drum_parts = Parts(materials, 'Drum')
     build_hull(parts)
     build_wheelhouse(parts)
     build_rails(parts)
     build_deck_fittings(parts)
-    objects = build_a_frame(parts, materials, collection, lod0)
-    drum_axis, tether_exit = build_winch(parts, drum_parts)
+    drum_axis, tether_exit = winch_points()
     build_control_cabinet(parts)
     build_pilot_station(parts)
     build_fenders_tyres_ladder(parts)
     build_underwater(parts)
-    objects += parts.build(collection, lod0)
-    drum = bpy.data.objects.new('TetherDrum', None)
-    collection.objects.link(drum)
-    drum.parent = lod0
-    drum.location = drum_axis
-    objects += drum_parts.build(collection, drum)
+    objects = parts.build(collection, lod0)
+    build_gear_materials(collection, root, materials)
     lod_objects = build_lods(collection, root, objects, materials)
     build_collision_proxy(collection, root)
     exit_node = bpy.data.objects.new('TetherExit', None)
