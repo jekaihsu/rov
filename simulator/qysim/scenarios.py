@@ -254,10 +254,10 @@ def monopile_current() -> Scenario:
         seabed_depth=sea, obstacles=[pile] + dressing.dress_monopile(pile, sea),
         current=CurrentProfile(1.8, 180, 1.6, 185, 0.8, 190, TI_TIDAL, tide=Tide()),
         visibility_m=10.0,
-        # Launch south-east of the pile, motors locked as on main (a depth-hold launch would pin the vehicle to
-        # this point until it is unlocked). It weathervanes into the current about 6 m off the pile, which stands
-        # on the left third, the boat landing to the right; the pile's wake then draws it slowly closer.
-        start_pos=(6.0, 3.8, 3.5), start_heading_deg=348,
+        # Launch in the lee of the pile, motors locked (a depth-hold launch would pin the vehicle to this point until
+        # it is unlocked). The water is nearly still there, and the eddies take some 15 s to carry a waiting vehicle
+        # out of sight. At the edge of the wake, 6 m further out, the stream takes it away in half that time.
+        start_pos=(8.4, 0.0, 3.5), start_heading_deg=11,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=30.0,
         # Schools hold round the pile, the transition piece and the scour apron (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((11.0, 4.5, 6.0), (9.5, -4.0, 15.0), (16.0, 6.0, 24.0))],
