@@ -152,6 +152,10 @@ trademarks or texture assets. Build-time glTF-Transform 4.5.1 (MIT) supplies mes
 
 ## J1 養殖箱網（原創，CC0-1.0）
 
+`aquaculture/pen_fittings.glb`（浮框支架、扶手柱、沉環束帶、繫泊抱箍、警示燈、控制箱、浮標、錨塊）與
+`offshore/jacket_topside.glb`（導管架水面以上鋼構）皆為本專案自有 CAD，由 `cad/pack_detailed_models.py`
+的 `pen`、`jacket` 產生；顏色與日照陰影存在頂點色，無貼圖、無第三方素材、無廠商標誌。尺寸除外形沿用遊戲外均為假設。
+
 `aquaculture/net.webp`、`aquaculture/pen.glb`、`aquaculture/mission.json` 以及
 `cad/build_aquaculture_pen.py` 產生的幾何／菱形網目均為本次自行程式製作，資產以 CC0-1.0 釋出。
 沒有取用第三方模型、照片或品牌外觀。魚形沿用本專案 `marine_registry.js` 的原創低面數 fallback。

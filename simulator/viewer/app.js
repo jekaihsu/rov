@@ -45,6 +45,7 @@ import {createFracture} from './tether/fracture.js';
 import {createTetherOutlet} from './tether/outlet.js';
 import { buildDiveEnvironment, createFallbackSeabed } from './environment.js';
 import {updatePenNet} from './aquaculture.js';
+import {updatePenFittings} from './pen_fittings.js';
 import { buildStructures, structureDetail } from './structures.js';
 import { obstacleDistance } from './structure_sdf.js';
 import { createFlowField } from './flow_field.js';
@@ -1381,6 +1382,7 @@ function renderFrame(now) {
   if (inIntro) { curArrow.visible = false; particles.visible = false; }
   if (!inIntro) updateParticles(dt, rovG.position);
   updatePenNet(structureSet, flowField, now / 1000, S?.net_contact);
+  updatePenFittings(structureSet, camera.position);
   if (env) env.update(dt, camera, S?.current_here ? P(S.current_here) : null, renderState.state || S, flowField);
   topMark.visible = camMode === 'top';
   if (topMark.visible) {

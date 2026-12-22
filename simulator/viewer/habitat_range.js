@@ -1,10 +1,11 @@
 // Compact a static habitat batch outside the water's visibility range. Positions are in three.js world space.
-// The photo system needs the original entity identity even when its instance index changes.
+// The photo system needs the original entity identity even when its instance index changes; batches it does not
+// identify (structure fittings) have no targets and no observationEntities.
 export function habitatRange(mesh, targets, visibility) {
   const source = mesh.instanceMatrix.array.slice();
   const colors = mesh.instanceColor?.array.slice();
-  const entities = mesh.userData.observationEntities.slice();
-  const active = new Uint8Array(entities.length).fill(1);
+  const entities = mesh.userData.observationEntities?.slice();
+  const active = new Uint8Array(mesh.count).fill(1);
   // Allow for tall, bending kelp, the radius of a rock and a short interval between distance checks.
   const range2 = (2 * visibility + 4) ** 2;
   let previous;
@@ -32,10 +33,10 @@ export function habitatRange(mesh, targets, visibility) {
       if (!active[i]) continue;
       mesh.instanceMatrix.array.set(source.subarray(i * 16, i * 16 + 16), count * 16);
       if (colors) mesh.instanceColor.array.set(colors.subarray(i * 3, i * 3 + 3), count * 3);
-      mesh.userData.observationEntities[count] = entities[i];
+      if (entities) mesh.userData.observationEntities[count] = entities[i];
       count++;
     }
-    mesh.userData.observationEntities.length = count;
+    if (entities) mesh.userData.observationEntities.length = count;
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
     if (colors) mesh.instanceColor.needsUpdate = true;

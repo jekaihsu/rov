@@ -28,6 +28,7 @@ from detailed_bake import (
     unwrap,
 )
 import detailed_deck as deck
+import detailed_site as site
 from detailed_arm import Part, work_arm_parts
 from detailed_glb import GlbWriter, plain_webp_sources
 from detailed_rov import (
@@ -475,7 +476,42 @@ def material_named(writer: GlbWriter, known: dict, name: str) -> int:
     return known[name]
 
 
-RECIPES = {'tools': tools, 'arm': work_arm, 'rov': observation_rov, 'deck': deck_gear}
+def pen_fittings(sources: Path) -> None:
+    """viewer/models/aquaculture/pen_fittings.glb: one of each repeated collar, sinker, buoy and anchor part."""
+    writer = GlbWriter('cad/pack_detailed_models.py')
+    paint = writer.material({'name': 'paint'})
+    for name, (mesh, targets, error) in site.pen_parts(sources).items():
+        add_painted(writer, name, paint, mesh, targets, (error, error * 3))
+    finish_site(writer, MODELS / 'aquaculture' / 'pen_fittings.glb')
+
+
+def jacket_topside(sources: Path) -> None:
+    """viewer/models/offshore/jacket_topside.glb: the jacket above the water for viewer/site_topside.js."""
+    writer = GlbWriter('cad/pack_detailed_models.py')
+    paint = writer.material({'name': 'paint'})
+    add_painted(writer, 'topside', paint, site.jacket_topside(sources), (15000, (3600, 4200)), (.014, .045))
+    finish_site(writer, MODELS / 'offshore' / 'jacket_topside.glb')
+
+
+def add_painted(writer: GlbWriter, name: str, material: int, mesh: MeshSet, targets, errors) -> None:
+    tracer = Tracer(mesh.triangles)
+    for level, (target, error) in enumerate(zip(targets, errors)):
+        points, normals, faces, colour = site.painted(mesh, tracer, MODULES, WORK, target, error)
+        writer.node(f'{name}_{level}', mesh=writer.mesh(f'{name}_{level}', material, points, normals, faces,
+                                                        None, colour))
+        print(name, level, len(faces), 'triangles', points.min(0).round(2), points.max(0).round(2))
+
+
+def finish_site(writer: GlbWriter, out: Path) -> None:
+    raw = WORK / f'{out.stem}_raw.glb'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    writer.write(raw)
+    run_node('compress', raw, out)
+    print(out.name, out.stat().st_size, 'bytes')
+
+
+RECIPES = {'tools': tools, 'arm': work_arm, 'rov': observation_rov, 'deck': deck_gear, 'pen': pen_fittings,
+           'jacket': jacket_topside}
 
 
 def main() -> int:
