@@ -69,11 +69,13 @@ class GlbWriter:
         self.doc['materials'].append(definition)
         return len(self.doc['materials']) - 1
 
-    def mesh(self, name: str, material: int, points, normals, faces, uv=None) -> int:
+    def mesh(self, name: str, material: int, points, normals, faces, uv=None, colour=None) -> int:
         attributes = {'POSITION': self.accessor(np.asarray(points, '<f4'), 'VEC3', FLOAT),
                       'NORMAL': self.accessor(np.asarray(normals, '<f4'), 'VEC3', FLOAT)}
         if uv is not None:
             attributes['TEXCOORD_0'] = self.accessor(np.asarray(uv, '<f4'), 'VEC2', FLOAT)
+        if colour is not None:
+            attributes['COLOR_0'] = self.accessor(np.asarray(colour, '<f4'), 'VEC3', FLOAT)
         indices = self.accessor(np.asarray(faces, '<u4').reshape(-1), 'SCALAR', UNSIGNED_INT)
         primitive = {'attributes': attributes, 'indices': indices, 'material': material}
         self.doc['meshes'].append({'name': name, 'primitives': [primitive]})

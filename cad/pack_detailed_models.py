@@ -1,7 +1,7 @@
 """Turn detailed CAD mesh sets into the simulator's game models.
 
 Usage (repository root):
-  python cad/pack_detailed_models.py tools arm --sources DIR
+  python cad/pack_detailed_models.py tools arm rov deck --sources DIR
   python cad/pack_detailed_models.py --list
 
 DIR holds one <name>.npz per CAD assembly in the mesh-set format described in cad/detailed_bake.py. The sets are
@@ -24,21 +24,30 @@ import numpy as np
 from PIL import Image
 
 from detailed_bake import (
-    SIMPLIFIER, MeshSet, bake, crease_normals, drop_hidden, load_mesh_set, node_environment, repaint, unwrap,
+    SIMPLIFIER, MeshSet, Tracer, bake, crease_normals, drop_hidden, load_mesh_set, node_environment, repaint, simplify,
+    unwrap,
 )
-from detailed_arm import work_arm_parts
+import detailed_deck as deck
+from detailed_arm import Part, work_arm_parts
 from detailed_glb import GlbWriter, plain_webp_sources
+from detailed_rov import (
+    ANCHORS, CAMERA_PIVOT, LAMP_PIVOT, ORDER, STAGE, hull_shape, is_part, light, outer_skin, quaternion, shifted,
+    split_vehicle,
+    thruster_basis, thruster_shape,
+)
 from detailed_shapes import lathe, move, prism, rounded
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / 'simulator' / 'output' / 'detailed-models'
 MODULES = WORK / 'node_modules'
 VIEWER = ROOT / 'simulator' / 'viewer'
+MODELS = VIEWER / 'models'
 PACKAGES = ('@gltf-transform/core@4.5.1', '@gltf-transform/extensions@4.5.1', '@gltf-transform/functions@4.5.1',
             'meshoptimizer@0.22.0', 'sharp@0.34.5')
 # CAD tool axes: X port, -Y forward, Z up, millimetres.
 TOOL_AXES = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1000]]) / 1000
 TOOL_SHEET = 512
+EDGE_WEAR = {2048: 1, 1024: .15, 512: 0}      # small sheets turn worn edges into white specks
 TOOL_MODULE = VIEWER / 'career' / 'detailed_tool_meshes.js'
 
 
@@ -215,7 +224,7 @@ def tools(sources: Path) -> None:
         entries[key] = (count, rail, data)
         if count != len(tool['vertices']):
             raise ValueError(f'{key}: quantized vertices merged, the rail split no longer holds')
-        files = write_sheets(tool['sheets'], VIEWER / 'models' / 'tools' / key, dict(base=84, normal=88, orm=80))
+        files = write_sheets(tool['sheets'], MODELS / 'tools' / key, dict(base=84, normal=88, orm=80))
         print(key, len(tool['faces']), 'triangles', len(tool['vertices']), 'vertices',
               sum(path.stat().st_size for path in files.values()), 'texture bytes')
     write_tool_module(entries)
@@ -226,36 +235,51 @@ def tools(sources: Path) -> None:
 def work_arm(sources: Path) -> None:
     """models/tools/work_arm.glb: drawn when a work vehicle's own file has no arm (viewer/work_arm.js)."""
     parts = work_arm_parts(sources, MODULES, WORK)
-    pack_nodes(parts, VIEWER / 'models' / 'tools' / 'work_arm.glb', 768, 'work_arm', cage=.0032, ao_reach=.05)
+    pack_nodes(parts, MODELS / 'tools' / 'work_arm.glb', 512, 'work_arm', cage=.0032, ao_reach=.05)
 
 
-def pack_nodes(parts, target: Path, size: int, name: str, *, cage: float, ao_reach: float, **options) -> None:
-    """One atlas and one material for a tree of rigid nodes, compressed with meshopt."""
+def bake_parts(parts, size: int, name: str, *, cage: float, ao_reach: float, padding=3, quality=None, **options):
+    """Unwrap and bake every part on one atlas. Returns its image files and (vertices, axes, faces, uv) by name."""
     low = np.concatenate([part.low for part in parts if part.low is not None])
     group = np.concatenate([np.full(len(part.low), i) for i, part in enumerate(parts) if part.low is not None])
-    vertices, axes, uv, faces = unwrap(low, node_normals(parts), size, 3)
+    vertices, axes, uv, faces = unwrap(low, node_normals(parts), size, padding)
     high, high_group = merge_high(parts)
     sheets = bake(high, vertices, axes, uv, faces, size, cage=cage, ao_reach=ao_reach, low_group=group,
                   high_group=high_group, **options)
-    files = write_sheets(sheets, WORK / name, dict(base=86, normal=88, orm=82))
-    writer = GlbWriter('cad/pack_detailed_models.py')
-    material = writer.atlas_material(name, files)
-    nodes = {}
-    pivots = {part.name: np.asarray(part.pivot, float) for part in parts}
+    files = write_sheets(sheets, WORK / name, quality or dict(base=86, normal=88, orm=82))
+    shapes = {}
     for index, part in enumerate(parts):
-        fields = {}
-        if part.low is not None:
-            mine = faces[group == index]
-            used, inner = np.unique(mine, return_inverse=True)
-            fields['mesh'] = writer.mesh(part.name, material, vertices[used] - pivots[part.name], axes[used],
-                                         inner.reshape(-1, 3), uv[used])
-        offset = pivots[part.name] - (pivots[part.parent] if part.parent else 0)
-        nodes[part.name] = writer.node(part.name, nodes.get(part.parent), translation=offset.tolist(), **fields)
+        if part.low is None:
+            continue
+        used, inner = np.unique(faces[group == index], return_inverse=True)
+        points = vertices[used] - np.asarray(part.pivot, float)
+        shapes[part.name] = (points, axes[used], inner.reshape(-1, 3), uv[used])
+    print(name, size, len(faces), 'triangles in the atlas')
+    return files, shapes
+
+
+def finish_glb(writer: GlbWriter, name: str, target: Path) -> None:
     raw = WORK / f'{name}_raw.glb'
     writer.write(raw)
     run_node('compress', raw, target)
     plain_webp_sources(target)
-    print(target.name, len(faces), 'triangles', target.stat().st_size, 'bytes')
+    print(target.name, target.stat().st_size, 'bytes')
+
+
+def pack_nodes(parts, target: Path, size: int, name: str, **options) -> None:
+    """One atlas and one material for a tree of rigid nodes, compressed with meshopt."""
+    files, shapes = bake_parts(parts, size, name, **options)
+    writer = GlbWriter('cad/pack_detailed_models.py')
+    material = writer.atlas_material(name, files)
+    nodes = {}
+    pivots = {part.name: np.asarray(part.pivot, float) for part in parts}
+    for part in parts:
+        fields = {}
+        if part.name in shapes:
+            fields['mesh'] = writer.mesh(part.name, material, *shapes[part.name])
+        offset = pivots[part.name] - (pivots[part.parent] if part.parent else 0)
+        nodes[part.name] = writer.node(part.name, nodes.get(part.parent), translation=offset.tolist(), **fields)
+    finish_glb(writer, name, target)
 
 
 def node_normals(parts) -> np.ndarray:
@@ -275,7 +299,183 @@ def merge_high(parts):
     return MeshSet(np.concatenate(triangles), np.concatenate(owner), bodies), np.concatenate(group)
 
 
-RECIPES = {'tools': tools, 'arm': work_arm}
+# --- Observation ROV --------------------------------------------------------------------------------------------
+
+GLASS = {'name': 'Clear dome', 'alphaMode': 'BLEND',
+         'pbrMetallicRoughness': {'baseColorFactor': [.8, .86, .9, .2], 'metallicFactor': 0, 'roughnessFactor': .04}}
+EMITTER = {'name': 'LED phosphor', 'emissiveFactor': [1, .93, .76],
+           'pbrMetallicRoughness': {'baseColorFactor': [.95, .85, .5, 1], 'metallicFactor': 0, 'roughnessFactor': .5}}
+# File, atlas size, triangles for hull, lamp, camera, motor and propeller, wire sides and turns, error in metres.
+ROV_LEVELS = (
+    ('observation_rov.glb', 2048, (38000, 1500, 1200, 1700, 1000), 5, 28, .0007),
+    ('observation_rov_lod1.glb', 1024, (15500, 600, 500, 700, 420), 3, 16, .002),
+    ('observation_rov_lod2.glb', 512, (8200, 260, 200, 300, 160), 3, 9, .006),
+)
+
+
+def observation_rov(sources: Path) -> None:
+    """models/observation_rov*.glb with the node names, thrust points and anchors of the game contract."""
+    detailed = split_vehicle(sources)
+    for level in ROV_LEVELS:
+        pack_rov_level(detailed, *level)
+
+
+def pack_rov_level(detailed, file, size, budgets, sides, turns, error) -> None:
+    hull, lamp, camera, motor, propeller = budgets
+    stage = {key: STAGE[key] for key in ('thruster', 'propeller')}
+    opaque_lamp = detailed['lamp'].pick(~detailed['lamp'].bodies_where(is_part('led')))
+    motor_low = thruster_shape(detailed['thruster'], MODULES, WORK, motor, error, turns, sides)
+    parts = [
+        Part('hull', None, (0, 0, 0), hull_shape(detailed['hull'], MODULES, hull, error, WORK), detailed['hull']),
+        Part('lamp', None, LAMP_PIVOT, light(opaque_lamp, MODULES, lamp, error, WORK), opaque_lamp),
+        Part('camera', None, CAMERA_PIVOT, light(detailed['camera'], MODULES, camera, error, WORK), detailed['camera']),
+        Part('thruster', None, stage['thruster'], motor_low + stage['thruster'],
+             shifted(detailed['thruster'], np.eye(3), stage['thruster'])),
+        Part('propeller', None, stage['propeller'],
+             light(detailed['propeller'], MODULES, propeller, error, WORK) + stage['propeller'],
+             shifted(detailed['propeller'], np.eye(3), stage['propeller'])),
+    ]
+    name = file.removesuffix('.glb')
+    files, shapes = bake_parts(parts, size, name, cage=.0045, ao_reach=.12, padding=2, ao_rays=32, wear=EDGE_WEAR[size],
+                               quality=dict(base=80, normal=80, orm=74))
+    writer = GlbWriter('cad/pack_detailed_models.py')
+    atlas = writer.atlas_material('body_atlas', files)
+    meshes = {key: writer.mesh(key, atlas, *shape) for key, shape in shapes.items()}
+    glass = writer.material(GLASS)
+    dome = outer_skin(detailed['dome'], MODULES, 700 * size // 2048 + 60, WORK)
+    window = outer_skin(detailed['window'], MODULES, 60, WORK) - LAMP_PIVOT
+    leds = detailed['lamp'].pick(detailed['lamp'].bodies_where(is_part('led'))).triangles - LAMP_PIVOT
+    meshes['dome'] = plain_mesh(writer, 'dome', glass, dome)
+    meshes['window'] = plain_mesh(writer, 'lamp_window', glass, window)
+    meshes['leds'] = plain_mesh(writer, 'lamp_leds', writer.material(EMITTER),
+                                simplify(MODULES, leds, 100, .001, WORK / 'simplify'))
+    rov_nodes(writer, meshes)
+    finish_glb(writer, name, MODELS / file)
+
+
+def plain_mesh(writer: GlbWriter, name: str, material: int, triangles) -> int:
+    """Mesh without a texture, for clear and glowing parts."""
+    axes = crease_normals(triangles, 50)
+    corners = np.concatenate([triangles, axes], 2).reshape(-1, 6).round(6)
+    unique, faces = np.unique(corners, axis=0, return_inverse=True)
+    return writer.mesh(name, material, unique[:, :3], unique[:, 3:], faces.reshape(-1, 3))
+
+
+def rov_nodes(writer: GlbWriter, meshes: dict) -> None:
+    """Scene tree: rotors on the thrust points, lamps and camera on their tilt axes, empty anchors."""
+    writer.node('observation_rov_hull', mesh=meshes['hull'])
+    writer.node('camera_dome', mesh=meshes['dome'])
+    for index, side in enumerate((1, -1)):
+        pivot = writer.node(f'lamp_pivot_{index}', translation=(LAMP_PIVOT * [side, 1, 1]).tolist(),
+                            extras={'role': 'lamp_pivot', 'lamp_index': index})
+        for key in ('lamp', 'leds', 'window'):
+            writer.node(f'lamp_{index}_{key}', pivot, mesh=meshes[key])
+    gimbal = writer.node('camera_gimbal', translation=CAMERA_PIVOT.tolist(), extras={'role': 'camera_gimbal'})
+    writer.node('camera_body', gimbal, mesh=meshes['camera'])
+    for index, name in enumerate(ORDER):
+        turn, place = thruster_basis(name)
+        pose = dict(translation=place.tolist(), rotation=quaternion(turn))
+        writer.node(f'thruster_{index}_{name}', mesh=meshes['thruster'], **pose)
+        rotor = writer.node(f'Rotor_{index}', **pose,
+                            extras={'role': 'rotor', 'thruster_index': index, 'local_axis': [0, 0, 1]})
+        # Port and starboard propellers are opposite hands.
+        mirror = {} if name.startswith('port') else {'scale': [1, 1, -1]}
+        writer.node(f'Rotor_{index}_propeller', rotor, mesh=meshes['propeller'], **mirror)
+    for name, place in ANCHORS.items():
+        writer.node(name, translation=list(place))
+
+
+# --- Deck gear of the work boat ---------------------------------------------------------------------------------
+
+def deck_gear(sources: Path) -> None:
+    """cad/deck_gear.glb: winch, A-frame and console for simulator/tools/build_support_assets.py."""
+    visible = deck.visible_gear(sources)
+    tracer = Tracer(deck.with_rebuilt(visible, 0).triangles)
+    writer = GlbWriter('cad/pack_detailed_models.py')
+    materials = {}
+    places = deck.pivots()
+    for level, (targets, error) in enumerate(deck.LEVELS):
+        group = writer.node(f'LOD{level}')
+        gear = deck.with_rebuilt(visible, level)
+        nodes = deck_nodes(writer, group, places) if level == 0 else {}
+        count = 0
+        for name, target in targets.items():
+            pivot = places.get(name, np.zeros(3)) if level == 0 else np.zeros(3)
+            chosen = gear.bodies_where(lambda body, wanted=name: body['node'] == wanted)
+            low, owner = deck.reduce_node(gear, chosen, MODULES, WORK, target, error)
+            count += len(low)
+            normals = crease_normals(low, 40)
+            for key, faces in by_material(gear, owner).items():
+                offset = deck.hook_offset() if name == 'LiftHook' else np.zeros(3)
+                turn = deck.ram_turn(places, name[-1]) if level == 0 and name.startswith('AFrameRam') else None
+                mesh = shaded_mesh(writer, f'{name}_{key}_{level}', material_named(writer, materials, key), low[faces],
+                                   normals[faces], tones(gear, owner[faces]), tracer, offset - pivot, turn)
+                writer.node(f'{name}_{key}' + (f'_LOD{level}' if level else ''), nodes.get(name, group), mesh=mesh)
+        if level < 2:
+            points, axes, faces, uv = deck.screen_quads()
+            screen = material_named(writer, materials, 'PilotScreen')
+            mesh = writer.mesh(f'screens_{level}', screen, points, axes, faces, uv)
+            writer.node('Console_screen' + (f'_LOD{level}' if level else ''), group, mesh=mesh)
+        print('deck gear level', level, count, 'triangles')
+    raw = WORK / 'deck_gear_raw.glb'
+    writer.write(raw)
+    run_node('compress', raw, ROOT / 'cad' / 'deck_gear.glb')
+    print('deck_gear.glb', (ROOT / 'cad' / 'deck_gear.glb').stat().st_size, 'bytes')
+
+
+def deck_nodes(writer: GlbWriter, group: int, places: dict) -> dict:
+    """Moving parts of the launch gear. The rams point along their own +Y at the lug on the frame."""
+    nodes = {}
+
+    def put(name, parent, origin, **fields):
+        nodes[name] = writer.node(name, parent, translation=(places[name] - origin).tolist(), **fields)
+
+    put('AFrame', group, 0)
+    put('LiftBlock', nodes['AFrame'], places['AFrame'])
+    put('SheaveBottom', nodes['LiftBlock'], places['LiftBlock'])
+    for side in 'PS':
+        put(f'RamAttach_{side}', nodes['AFrame'], places['AFrame'])
+        put(f'AFrameRam_{side}', group, 0, rotation=quaternion(deck.ram_turn(places, side)))
+    put('LiftHook', group, 0)
+    put('TetherDrum', group, 0)
+    return nodes
+
+
+def shaded_mesh(writer, name, material, triangles, normals, tone, tracer, offset, turn=None) -> int:
+    """Mesh with box-projected UVs (1 m tile) and baked shade as vertex colours."""
+    corners = triangles.reshape(-1, 3)
+    axes = normals.reshape(-1, 3)
+    uv = deck.box_uv(corners, axes, 1.)
+    rows = np.concatenate([corners, axes, uv, np.repeat(tone, 3)[:, None]], 1).round(5)
+    unique, faces = np.unique(rows, axis=0, return_inverse=True)
+    points, axes, uv = unique[:, :3], unique[:, 3:6], unique[:, 6:8]
+    light_share = deck.shade(points, axes, tracer) * unique[:, 8]
+    points = points + offset
+    if turn is not None:
+        points, axes = points @ turn, axes @ turn
+    colour = np.repeat(light_share[:, None], 3, 1)
+    if any(plain in name for plain in deck.PLAIN):
+        uv = None
+    return writer.mesh(name, material, points, axes, faces.reshape(-1, 3), uv, colour)
+
+
+def by_material(gear: MeshSet, owner) -> dict:
+    keys = [deck.node_material(gear.bodies[index]) for index in owner]
+    return {key: np.array([i for i, other in enumerate(keys) if other == key]) for key in sorted(set(keys))}
+
+
+def tones(gear: MeshSet, owner) -> np.ndarray:
+    return np.array([deck.family(gear.bodies[index]['part'])[1] for index in owner])
+
+
+def material_named(writer: GlbWriter, known: dict, name: str) -> int:
+    """Placeholder that the boat's material of the same name replaces."""
+    if name not in known:
+        known[name] = writer.material({'name': name})
+    return known[name]
+
+
+RECIPES = {'tools': tools, 'arm': work_arm, 'rov': observation_rov, 'deck': deck_gear}
 
 
 def main() -> int:

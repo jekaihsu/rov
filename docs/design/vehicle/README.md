@@ -8,7 +8,8 @@ touching physics or SDK semantics. The bar is the existing X1 model; see [`x1-ba
   changes which GLB is drawn for the `x1` vehicle id. The menu then lists the vehicle as `觀測型 ROV`.
 - Files: `simulator/viewer/models/observation_rov.glb` (LOD0), `observation_rov_lod1.glb`, `observation_rov_lod2.glb`.
   The player's own vehicle uses LOD0; other players' vehicles (`fleet.js`) use LOD1.
-- Source: `cad/build_observation_rov.py` (Blender) and `cad/pack_observation_rov.py` (glTF-Transform).
+- Source: the project's own CAD through `cad/pack_detailed_models.py rov`. The build steps and asset report below
+  describe the earlier Blender version, which had the same layout and node names.
   Everything is generated from scratch: no third-party models, photographs, scans or texture libraries.
 
 ## Design

@@ -171,13 +171,27 @@ def drop_hidden(mesh: MeshSet, rays: int = 24, seen: float = .0) -> MeshSet:
     normals = face_normals(mesh.triangles)
     a, b, c = mesh.triangles[:, 0], mesh.triangles[:, 1], mesh.triangles[:, 2]
     visible = np.zeros(len(a), bool)
+    hopeless = ~outside_bodies(mesh, tracer, normals, rays) if len(a) > 400_000 else np.zeros(len(a), bool)
     for index, (u, v) in enumerate(((1 / 3, 1 / 3), (.08, .08), (.84, .08), (.08, .84))):
-        rest = ~visible
+        rest = ~visible & ~hopeless
         if not rest.any():
             break
         point = a[rest] * (1 - u - v) + b[rest] * u + c[rest] * v
         visible[rest] = tracer.open_fraction(point, normals[rest], rays, seed=index) > seen
     return mesh.pick(visible)
+
+
+def outside_bodies(mesh: MeshSet, tracer: Tracer, normals, rays: int, samples: int = 300) -> np.ndarray:
+    """Per triangle, whether a sample of its body reaches daylight. Skips bearings and electronics quickly."""
+    order = np.random.default_rng(3).permutation(len(mesh.owner))
+    owner = mesh.owner[order]
+    ranked = np.argsort(owner, kind='stable')
+    first = np.searchsorted(owner[ranked], owner[ranked])
+    pick = order[ranked[np.arange(len(ranked)) - first < samples]]
+    lit = tracer.open_fraction(mesh.triangles[pick].mean(1), normals[pick], rays, seed=9) > 0
+    flags = np.zeros(len(mesh.bodies), bool)
+    flags[mesh.owner[pick[lit]]] = True
+    return flags[mesh.owner]
 
 
 def weld(triangles: np.ndarray, step: float = 2e-6):
