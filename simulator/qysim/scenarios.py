@@ -234,10 +234,11 @@ def jacket_inspection() -> Scenario:
                                                               tide=Tide(kind="rotary", minor_ratio=0.3),
                                                               wave=IrregularSea(0.45, 4.0, 75)),
         visibility_m=8.0,
-        # Launch 4 m down-current of leg D, outside the legs' compass deviation, looking back along the leg's wake:
-        # the leg stands on the right third, and while the pilot settles the current only backs the vehicle away
-        # along that line of sight (4 m to under 8 m in 12 s). Depth hold keeps depth and attitude.
-        start_pos=(14.8, 10.0, 6.0), start_heading_deg=254, start_pitch_deg=-6, start_depth_hold=True,
+        # Launch 4.5 m off leg C, looking square at the south face, where the legs hardly turn the compass (2 deg).
+        # The stream runs along that face: while the pilot settles, the legs and braces pass at 4-8 m and one of
+        # them stays in view for some 25 s. Down-current of leg D the wake is too short to shelter a waiting
+        # vehicle: it lost sight of the jacket within 10 s. Depth hold keeps depth and attitude.
+        start_pos=(9.8, -5.2, 6.0), start_heading_deg=350, start_pitch_deg=-4, start_depth_hold=True,
         near_from=(0.0, 0.0, 3.0), spool_pos=(-4, 0, 0), tether_length=60.0,
         # Jackets work as artificial reefs: schools hold round the legs and braces (fish_kit offshore species).
         fish_schools=[{"home": p, "count": 30} for p in ((13.0, -1.5, 4.0), (27.5, 6.5, 12.0),

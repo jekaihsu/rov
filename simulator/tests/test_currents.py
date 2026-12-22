@@ -545,6 +545,7 @@ class ViewerFlowFieldTests(unittest.TestCase):
     def test_state_carries_a_compact_grid_of_the_physics_flow(self):
         import json
         from qysim.engine import FLOW_GRID_SIZE, Simulator
+        from qysim.physics import q_matrix
         from qysim.room import Room
         room = Room(Simulator("monopile_current"))
         sim = room.primary
@@ -562,9 +563,15 @@ class ViewerFlowFieldTests(unittest.TestCase):
         # In the wake of the pile (this position) eddies are smaller than the 6 m grid: the fine grid holds them.
         sim.vehicle.s.pos = np.array([5.0, 1.0, 12.0])
         near = sim.flow_near_state()
-        fine = np.array(near["cm_s"]).reshape(*near["size"], 3) / 100
-        node = tuple(np.rint((sim.vehicle.s.pos - near["origin"]) / near["step"]).astype(int))
-        np.testing.assert_allclose(fine[node], sim.world.current_at(sim.vehicle.s.pos), atol=0.0051)
+        fine = np.array(near["cm_s"]).reshape(-1, 3) / 100
+        axes = [near["origin"][k] + near["step"][k] * np.arange(near["size"][k]) for k in range(3)]
+        points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+        np.testing.assert_allclose(fine, sim.world.current_at_many(points), atol=0.0051)
+        self.assertGreater(float(np.ptp(fine[:, 0])), 0.5)
+        # It holds the vehicle and the water that the pilot looks at.
+        ahead = sim.vehicle.s.pos + 2.0 * q_matrix(sim.vehicle.s.q)[:, 0]
+        for place in (sim.vehicle.s.pos, ahead):
+            self.assertTrue(all(axis[0] < v < axis[-1] for axis, v in zip(axes, place)))
         # Beside the wake the vehicle's flow is the midpoint average of the two levels at the grid centre.
         sim.vehicle.s.pos = np.array([5.0, 14.0, 12.0])
         sim._flow_grid = None

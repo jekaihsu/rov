@@ -6,7 +6,7 @@ marched downstream from the body) is corrected as little as possible until no wa
 through a surface. The correction gives the slow-down in front, the speed-up beside, above and under the body and
 the vertical motion. It is linear in the current, so one solution per flow direction is scaled with the speed;
 directions are solved every ``DIRECTION_STEP`` degrees when first needed and combined in between. While the current
-turns, the next directions are solved ahead in a helper thread, so that the simulation does not stop for them.
+turns, the next directions are solved ahead, one short piece per tick, so that the simulation does not stop for them.
 
     MassSolver     the correction, on a grid of boxes with partly closed faces
     BodyFlow       hulls, wrecks and blocks that stand close together
@@ -22,7 +22,6 @@ import cmath
 import math
 import zlib
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -56,6 +55,8 @@ FINEST_CELL = 0.08               # smallest cell / smallest side of the box roun
 GROWTH = 1.3                     # cell growth outward
 REACH, WAKE_REACH = 1.6, 6.0     # margin round the bodies: so many lengths plus so many wake widths
 SMALLEST_OPENING = 0.15          # faces less open than this are closed, which halves the solver's iterations
+WEAK_CELL = 0.5                  # cells with less than this share of their coupling are also corrected one by one
+BLAS_ALONE = 2 ** 18             # BLAS multiplies in the calling thread up to this many multiplications
 SLENDER_M = 0.75                 # a block thinner than this in two directions is a slender member instead
 SMALLEST_RELIEF_M = 0.3          # a flatter seabed changes the current by less than 1-2 %
 SAME_SHAPE = 0.1                 # a table serves every current profile that differs from its own by less than this
@@ -68,28 +69,43 @@ QUAY_END_SPEED = 1.6             # most the water speeds up round the end of a q
 FAR = 1e3
 
 _CACHE = OrderedDict()
-_COMING = {}                     # futures of the solutions that the helper thread works on, by key
-_HELPER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="flow-solver")
+_AHEAD = OrderedDict()           # solutions in progress that a turning current will need, by key
 
 
 def remember(key: tuple, make):
     """The value for ``key``, made by ``make`` when missing. Shared by all rooms; the oldest entries are dropped."""
     value = _CACHE.pop(key, None)
     if value is None:
-        coming = _COMING.pop(key, None)
-        value = make() if coming is None else coming.result()
+        value = make()
     _CACHE[key] = value
     while len(_CACHE) > CACHE_SIZE:
         _CACHE.popitem(last=False)
     return value
 
 
-def prepare(key: tuple, make) -> None:
-    """Make the value for ``key`` in the helper thread. ``remember`` takes it, and waits if it is not ready yet."""
-    for ready in [name for name, coming in _COMING.items() if coming.done() and name != key]:
-        remember(ready, None)
-    if key not in _CACHE and key not in _COMING:
-        _COMING[key] = _HELPER.submit(make)
+def finish(pieces):
+    """Run a calculation that is written as a generator, one ``yield`` per piece, to its end; returns its result."""
+    while True:
+        try:
+            next(pieces)
+        except StopIteration as end:
+            return end.value
+
+
+def solve_ahead(wanted) -> None:
+    """Do one piece of the first unfinished solution among ``wanted``: (key, function that starts the generator)."""
+    for key, start in wanted:
+        if key not in _CACHE:
+            if key not in _AHEAD:
+                _AHEAD[key] = start()
+            try:
+                next(_AHEAD[key])
+            except StopIteration as end:
+                del _AHEAD[key]
+                remember(key, lambda: end.value)
+            break
+    while len(_AHEAD) > CACHE_SIZE // 4:
+        _AHEAD.popitem(last=False)
 
 
 def smoothstep(x):
@@ -135,11 +151,22 @@ def _line_modes(edges, fixed: bool):
     return np.maximum(values, 0.0), scale[:, None] * vectors
 
 
+def products(matrix, stack, out) -> None:
+    """``matrix`` times every matrix of ``stack``, in portions too small for BLAS to start its threads.
+
+    Those threads wait for each other actively: on a busy computer they made one solution last seconds.
+    """
+    width = max(BLAS_ALONE // matrix.size, 1)
+    for start in range(0, stack.shape[2], width):
+        np.matmul(matrix, stack[:, :, start:start + width], out=out[:, :, start:start + width])
+
+
 class MassSolver:
     """Smallest correction (a pressure gradient) that makes a face-velocity field divergence-free.
 
     ``open_x/y/z`` are the open fractions of the cell faces. The sides of the domain let water in and out; the top
-    and bottom are closed. Conjugate gradients, preconditioned with the exact solution for an empty domain.
+    and bottom are closed. Conjugate gradients, preconditioned with the exact solution for an empty domain plus, in
+    cells that are almost closed, their own diagonal; without that a hull takes three times the iterations.
     """
 
     def __init__(self, edges, open_x, open_y, open_z):
@@ -147,14 +174,22 @@ class MassSolver:
         dx, dy, dz = self.size
         self.centre = [0.5 * (e[1:] + e[:-1]) for e in edges]
         modes = [_line_modes(edges[0], True), _line_modes(edges[1], True), _line_modes(edges[2], False)]
-        self.modes = [vectors for _, vectors in modes]
-        self.inverse = 1.0 / (modes[0][0][:, None, None] + modes[1][0][None, :, None] + modes[2][0][None, None, :])
+        # Single precision is enough for a preconditioner and takes half the time.
+        self.modes = [vectors.astype(np.float32) for _, vectors in modes]
+        self.inverse = (1.0 / (modes[0][0][:, None, None] + modes[1][0][None, :, None]
+                               + modes[2][0][None, None, :])).astype(np.float32)
         self.slope = [self._slopes(0, True), self._slopes(1, True), self._slopes(2, False)]
-        self.area = [open_x * dy[None, :, None] * dz[None, None, :], open_y * dx[:, None, None] * dz[None, None, :],
-                     open_z * dx[:, None, None] * dy[None, :, None]]
+        whole = [np.broadcast_to(dy[None, :, None] * dz, open_x.shape),
+                 np.broadcast_to(dx[:, None, None] * dz, open_y.shape),
+                 np.broadcast_to(dx[:, None, None] * dy[None, :, None], open_z.shape)]
+        self.area = [part * area for part, area in zip((open_x, open_y, open_z), whole)]
         self.gain = [area * slope for area, slope in zip(self.area, self.slope)]
-        gx, gy, gz = self.gain
-        self.wet = (gx[1:] + gx[:-1] + gy[:, 1:] + gy[:, :-1] + gz[:, :, 1:] + gz[:, :, :-1]) > 1e-9
+        coupling = self._coupling(self.gain)
+        self.wet = coupling > 1e-9
+        weak = self.wet & (coupling < WEAK_CELL * self._coupling([a * slope for a, slope in zip(whole, self.slope)]))
+        self.weak = np.where(weak, 1.0 / np.maximum(coupling, 1e-9), 0.0)
+        self.solid = solid_layers(self.wet)
+        self.advance = advance_loop or advance
         self.iterations = 0
 
     def _slopes(self, axis, fixed):
@@ -164,48 +199,138 @@ class MassSolver:
         return slopes.reshape([-1 if k == axis else 1 for k in range(3)])
 
     @staticmethod
-    def _difference(p, axis):
-        """p(next cell) - p(this cell) at every face, with zero pressure outside the domain."""
-        return np.diff(np.pad(p, [(1, 1) if k == axis else (0, 0) for k in range(3)]), axis=axis)
+    def _coupling(gain):
+        """Sum of the gains of the six faces of every cell."""
+        gx, gy, gz = gain
+        return gx[1:] + gx[:-1] + gy[:, 1:] + gy[:, :-1] + gz[:, :, 1:] + gz[:, :, :-1]
 
     def outflow(self, flow) -> np.ndarray:
         """Net volume flux out of every cell for face velocities ``flow``."""
         return sum(np.diff(area * u, axis=k) for k, (area, u) in enumerate(zip(self.area, flow)))
 
-    def _operator(self, p):
-        return -sum(np.diff(gain * self._difference(p, k), axis=k) for k, gain in enumerate(self.gain))
-
-    def _precondition(self, r):
+    def _solve_empty(self, source) -> np.ndarray:
+        """Pressure in an empty domain for the volume ``source`` in every cell."""
         vx, vy, vz = self.modes
-        nx, ny, nz = r.shape
-        q = (vx.T @ r.reshape(nx, -1)).reshape(nx, ny, nz)
-        q = np.matmul(np.matmul(vy.T, q), vz) * self.inverse
-        q = np.matmul(np.matmul(vy, q), vz.T)
-        return (vx @ q.reshape(nx, -1)).reshape(nx, ny, nz) * self.wet
+        r = source.astype(np.float32)
+        turned = np.empty([r.shape[1], r.shape[0], r.shape[2]], np.float32)
+        products(vx.T, r.transpose(1, 0, 2), turned)
+        products(vy.T, turned.transpose(1, 0, 2), r)
+        r = np.matmul(np.matmul(r, vz) * self.inverse, vz.T)
+        products(vy, r, turned.transpose(1, 0, 2))
+        products(vx, turned, r.transpose(1, 0, 2))
+        return r
 
     def project(self, flow, tolerance: float = 1e-4, most: int = 80) -> list:
         """Corrected face velocities; zero on closed faces."""
-        source = self.outflow(flow) * self.wet
-        target = tolerance * math.sqrt(float(np.vdot(source, source)))
-        p = np.zeros_like(source)
+        return finish(self.pieces(flow, tolerance, most))
+
+    def pieces(self, flow, tolerance: float = 1e-4, most: int = 80):
+        """``project`` as a generator for ``finish`` or ``solve_ahead``."""
+        yield
+        residual = self.outflow(flow) * self.wet
+        target = tolerance ** 2 * float(np.sum(residual * residual))
+        p, direction = np.zeros_like(residual), np.zeros_like(residual)
         self.iterations = 0
-        if target > 0.0:
-            residual = source.copy()
-            z = self._precondition(residual)
-            direction = z.copy()
-            power = float(np.vdot(residual, z))
-            for self.iterations in range(1, most + 1):
-                step = self._operator(direction)
-                length = power / float(np.vdot(direction, step))
-                p += length * direction
-                residual -= length * step
-                if math.sqrt(float(np.vdot(residual, residual))) < target:
-                    break
-                z = self._precondition(residual)
-                before, power = power, float(np.vdot(residual, z))
-                direction = z + (power / before) * direction
-        return [np.where(area > 0.0, u + self._difference(p, k) * self.slope[k], 0.0)
-                for k, (u, area) in enumerate(zip(flow, self.area))]
+        left, power = np.inf, np.inf
+        while target > 0.0 and left >= target and self.iterations < most:
+            yield
+            guess = self._solve_empty(residual)
+            yield
+            power, left = self.advance(p, residual, direction, guess, self.weak, self.wet, *self.gain, power)
+            self.iterations += 1
+        corrected = []
+        for k, (u, area) in enumerate(zip(flow, self.area)):
+            yield
+            corrected.append(np.where(area > 0.0, u + pressure_step(p, k) * self.slope[k], 0.0))
+        return corrected
+
+    def fill_solid(self, table):
+        """Generator that copies the flow of the water beside it into solid cells, for the interpolation."""
+        table[~self.wet] = 0.0
+        values = table.reshape(-1, table.shape[-1])
+        for cells, beside, weight in self.solid:
+            yield
+            values[cells] = np.sum(values[beside] * weight[..., None], axis=0)
+
+
+def between(values, axis):
+    """Mean of every two neighbours along an axis."""
+    v = np.moveaxis(values, axis, 0)
+    return np.moveaxis(0.5 * (v[1:] + v[:-1]), 0, axis)
+
+
+def pressure_step(p, axis):
+    """p(next cell) - p(this cell) at every face, with zero pressure outside the domain."""
+    return np.diff(np.pad(p, [(1, 1) if k == axis else (0, 0) for k in range(3)]), axis=axis)
+
+
+def advance(p, residual, direction, guess, weak, wet, gain_x, gain_y, gain_z, power) -> tuple:
+    """One step of the conjugate gradients, in place (NumPy reference of ``advance_loop``).
+
+    ``guess`` is the residual solved for an empty domain and ``power`` the value this function returned before.
+    Returns (residual . correction, residual . residual).
+    """
+    correction = guess * wet + weak * residual
+    now = float(np.sum(residual * correction))
+    direction *= now / power
+    direction += correction
+    step = -sum(np.diff(gain * pressure_step(direction, k), axis=k) for k, gain in enumerate((gain_x, gain_y, gain_z)))
+    length = now / float(np.sum(direction * step))
+    p += length * direction
+    residual -= length * step
+    return now, float(np.sum(residual * residual))
+
+
+def _advance_loop(p, residual, direction, guess, weak, wet, gain_x, gain_y, gain_z, power):
+    """Compiled ``advance``."""
+    nx, ny, nz = p.shape
+    step = np.empty((nx, ny, nz))
+    now = 0.0
+    for i in range(nx):
+        for j in range(ny):
+            for k in range(nz):
+                r = residual[i, j, k]
+                value = weak[i, j, k] * r
+                if wet[i, j, k]:
+                    value += guess[i, j, k]
+                step[i, j, k] = value
+                now += r * value
+    share = now / power
+    for i in range(nx):
+        for j in range(ny):
+            for k in range(nz):
+                direction[i, j, k] = step[i, j, k] + share * direction[i, j, k]
+    still = np.zeros(nz)
+    along = 0.0
+    for i in range(nx):
+        for j in range(ny):
+            here = direction[i, j]
+            before = direction[i - 1, j] if i > 0 else still
+            after = direction[i + 1, j] if i + 1 < nx else still
+            left = direction[i, j - 1] if j > 0 else still
+            right = direction[i, j + 1] if j + 1 < ny else still
+            for k in range(nz):
+                value = (gain_x[i, j, k] * (here[k] - before[k]) + gain_x[i + 1, j, k] * (here[k] - after[k])
+                         + gain_y[i, j, k] * (here[k] - left[k]) + gain_y[i, j + 1, k] * (here[k] - right[k]))
+                if k > 0:
+                    value += gain_z[i, j, k] * (here[k] - here[k - 1])
+                if k + 1 < nz:
+                    value += gain_z[i, j, k + 1] * (here[k] - here[k + 1])
+                step[i, j, k] = value
+                along += here[k] * value
+    length = now / along
+    rest = 0.0
+    for i in range(nx):
+        for j in range(ny):
+            for k in range(nz):
+                p[i, j, k] += length * direction[i, j, k]
+                r = residual[i, j, k] - length * step[i, j, k]
+                residual[i, j, k] = r
+                rest += r * r
+    return now, rest
+
+
+advance_loop = njit(cache=True)(_advance_loop) if njit is not None else None
 
 
 # ── tables ───────────────────────────────────────────────────────────────────
@@ -238,7 +363,7 @@ class SolvedFlow:
         self._solver = None
         self._shapes = []
         self._now = (None, None, None)
-        self._prepared = None
+        self._wanted = (None, ())
 
     def to_local(self, points: np.ndarray) -> np.ndarray:
         rel = points - self.origin
@@ -262,6 +387,7 @@ class SolvedFlow:
         now = share @ layers[:, :2]
         speed = math.hypot(now[0], now[1])
         if speed < 1e-4:
+            self.solver()
             return None
         angle = math.atan2(now[1], now[0])
         along = np.array([now[0], now[1]]) / speed
@@ -275,7 +401,7 @@ class SolvedFlow:
         part = max(turn - low, 0.0)
         turning = part > 1e-6
         if turning or speed < STARTING_SPEED:
-            self._prepare(anchor, (low, low + 1, low + 2, low - 1) if turning else (low,), shape, profile)
+            solve_ahead(self._next_solutions(anchor, low, turning, shape, profile))
             if speed < STARTING_SPEED:
                 return None
         if min(part, 1.0 - part) < SAME_DIRECTION:
@@ -289,13 +415,13 @@ class SolvedFlow:
             gains[1] = sign * speed * math.sin(part * width) / math.sin(width)
         return first, second, np.array(gains)
 
-    def _prepare(self, anchor, steps, shape, profile) -> None:
-        """Have the solutions for these direction steps made in the background, once."""
-        wanted = (anchor, steps[0], len(steps), id(shape), profile.weight_key())
-        if self._prepared != wanted:
-            self._prepared = wanted
-            for step in steps:
-                prepare(*self._solution(anchor, step, shape, profile)[:2])
+    def _next_solutions(self, anchor, low, turning, shape, profile) -> tuple:
+        """What ``solve_ahead`` needs for the directions round ``low``, the most urgent first."""
+        case = (anchor, low, turning, id(shape), profile.weight_key())
+        if self._wanted[0] != case:
+            steps = (low, low + 1, low + 2, low - 1) if turning else (low,)
+            self._wanted = (case, tuple(self._solution(anchor, step, shape, profile)[:2] for step in steps))
+        return self._wanted[1]
 
     def _known_shape(self, shape):
         """The profile shape itself, or one close to it that is already in use (injected currents change it slowly)."""
@@ -306,7 +432,7 @@ class SolvedFlow:
         return self._shapes[-1]
 
     def _solution(self, anchor, steps, shape, profile):
-        """(cache key, function that solves it, sign) of the table for ``steps`` direction steps from ``anchor``."""
+        """(cache key, function that starts solving it, sign) for ``steps`` direction steps from ``anchor``."""
         turns = int(round(360.0 / self.step))
         steps %= turns
         sign = 1.0
@@ -317,11 +443,11 @@ class SolvedFlow:
         c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
         inflow = profile.layer_weights(self.centres[2], self.seabed) @ shape @ np.array([[c, s], [-s, c]])
         key = (self.key, angle, shape.tobytes(), profile.weight_key())
-        return key, lambda: self.solve(math.radians(angle), inflow), sign
+        return key, lambda: self.pieces(math.radians(angle), inflow), sign
 
     def _table(self, anchor, steps, shape, profile):
-        key, make, sign = self._solution(anchor, steps, shape, profile)
-        return remember(key, make), sign
+        key, start, sign = self._solution(anchor, steps, shape, profile)
+        return remember(key, lambda: finish(_AHEAD.pop(key, None) or start())), sign
 
     def solve(self, angle: float, inflow: np.ndarray) -> np.ndarray:
         """Table (nx, ny, nz + 2, 4) of the velocity change and the wake deficit for flow toward ``angle``.
@@ -329,30 +455,49 @@ class SolvedFlow:
         ``inflow`` is the undisturbed horizontal velocity (nz, 2) at the cell depths, 1 at the reference level. Angle
         and velocities are in the frame of the grid.
         """
+        return finish(self.pieces(angle, inflow))
+
+    def pieces(self, angle: float, inflow: np.ndarray):
+        """``solve`` as a generator for ``finish`` or ``solve_ahead``."""
+        solver = self.solver()
+        yield
+        deficit = yield from self.shelter(angle)
+        yield
+        keep = np.pad(1.0 - deficit, 1, mode="edge")
+        ambient = (inflow[None, None, :, 0], inflow[None, None, :, 1], 0.0)
+        yield
+        guess = [between(keep[:, 1:-1, 1:-1], 0) * ambient[0]]
+        yield
+        guess.append(between(keep[1:-1, :, 1:-1], 1) * ambient[1])
+        guess.append(np.zeros_like(solver.area[2]))
+        flow = yield from solver.pieces(guess)
+        table = np.empty(deficit.shape + (4,))
+        for axis in range(3):
+            yield
+            table[..., axis] = between(flow[axis], axis) - ambient[axis]
+        table[..., 3] = deficit
+        yield
+        yield from solver.fill_solid(table)
+        yield
+        table *= self.edge_fade()[..., None]
+        yield
+        table = np.pad(table.astype(np.float32), ((0, 0), (0, 0), (1, 1), (0, 0)), mode="edge")
+        table[:, :, [0, -1], 2] = 0.0
+        return table
+
+    def solver(self) -> MassSolver:
+        """The pressure solver of this grid, made when first asked for."""
         if self._solver is None:
             self._solver = MassSolver(self.edges, *self.open_fractions())
-        solver = self._solver
-        deficit = self.shelter(angle)
-        keep = np.pad(1.0 - deficit, 1, mode="edge")
-        guess = [0.5 * (keep[1:, 1:-1, 1:-1] + keep[:-1, 1:-1, 1:-1]) * inflow[None, None, :, 0],
-                 0.5 * (keep[1:-1, 1:, 1:-1] + keep[1:-1, :-1, 1:-1]) * inflow[None, None, :, 1],
-                 np.zeros_like(solver.area[2])]
-        flow = solver.project(guess)
-        table = np.stack([0.5 * (flow[0][1:] + flow[0][:-1]) - inflow[None, None, :, 0],
-                          0.5 * (flow[1][:, 1:] + flow[1][:, :-1]) - inflow[None, None, :, 1],
-                          0.5 * (flow[2][:, :, 1:] + flow[2][:, :, :-1]), deficit], axis=-1)
-        fill_solid(table, solver.wet)
-        table *= self.edge_fade()[..., None]
-        table = np.pad(table, ((0, 0), (0, 0), (1, 1), (0, 0)), mode="edge")
-        table[:, :, [0, -1], 2] = 0.0
-        return table.astype(np.float32)
+        return self._solver
 
     def open_fractions(self) -> list:
         """Share of every cell face (x, y and z faces) that is open to the water."""
         raise NotImplementedError
 
-    def shelter(self, angle: float) -> np.ndarray:
-        """Velocity deficit of the first guess at the cell centres."""
+    def shelter(self, angle: float):
+        """Generator that returns the velocity deficit of the first guess at the cell centres."""
+        yield
         return np.zeros([len(c) for c in self.centres])
 
     def core(self) -> tuple:
@@ -374,24 +519,26 @@ class SolvedFlow:
         return fades[0][:, None, None] * fades[1][None, :, None] * fades[2][None, None, :]
 
 
-def fill_solid(table, wet) -> None:
-    """Copy the flow of neighbouring water cells into the first two layers of solid cells, for interpolation."""
+def solid_layers(wet) -> list:
+    """The first two layers of solid cells beside the water, as flat indices, and what each cell is filled with.
+
+    [(cells, their neighbours (6, cells), weight of each neighbour), ...]; closed neighbours have no weight.
+    """
     known = wet.copy()
+    layers = []
     for _ in range(2):
-        total = np.zeros_like(table)
-        count = np.zeros(known.shape)
-        for axis in range(3):
-            for side in (-1, 1):
-                there = np.roll(known, side, axis=axis)
-                edge = [slice(None)] * 3
-                edge[axis] = 0 if side == 1 else -1
-                there[tuple(edge)] = False
-                total += np.roll(table, side, axis=axis) * there[..., None]
-                count += there
-        new = ~known & (count > 0)
-        table[new] = total[new] / count[new][:, None]
-        known |= new
-    table[~known] = 0.0
+        padded = np.pad(known, 1)
+        near = padded[2:, 1:-1, 1:-1] | padded[:-2, 1:-1, 1:-1] | padded[1:-1, 2:, 1:-1] | padded[1:-1, :-2, 1:-1]
+        near |= padded[1:-1, 1:-1, 2:] | padded[1:-1, 1:-1, :-2]
+        cells = np.argwhere(near & ~known)
+        beside = cells + np.concatenate([np.eye(3, dtype=int), -np.eye(3, dtype=int)])[:, None, :]
+        inside = np.all((beside >= 0) & (beside < known.shape), axis=2)
+        beside[~inside] = 0
+        weight = (inside & known[tuple(np.moveaxis(beside, 2, 0))]).astype(float)
+        layers.append((np.ravel_multi_index(cells.T, known.shape),
+                       np.ravel_multi_index(np.moveaxis(beside, 2, 0), known.shape), weight / weight.sum(axis=0)))
+        known[tuple(cells.T)] = True
+    return layers
 
 
 # ── hulls, wrecks and blocks ─────────────────────────────────────────────────
@@ -409,8 +556,11 @@ class Body:
 
     def distance(self, points: np.ndarray) -> np.ndarray:
         """Distance to the surface, negative inside."""
+        from .world import ship_hull_local_sdf
         if self.plates:
             return self.obstacle._lookup(self.obstacle.to_local(points)) - self.obstacle.thickness
+        if self.shape == "hull":
+            return ship_hull_local_sdf(self.obstacle.to_local(points), self.obstacle.hp)
         return self.obstacle.sdf_many(points)[0]
 
     def key(self) -> tuple:
@@ -546,7 +696,7 @@ class BodyFlow(SolvedFlow):
         along, across = BLUNTNESS[self.bodies[0].shape]
         return along + (across - along) * math.sin(angle) ** 2
 
-    def shelter(self, angle: float) -> np.ndarray:
+    def shelter(self, angle: float):
         """Wake marched downstream: the body's shadow, mixed sideways and vertically behind it."""
         c, s = math.cos(angle), math.sin(angle)
         box = np.array([[x, y] for x in (self.low[0], self.high[0]) for y in (self.low[1], self.high[1])])
@@ -560,27 +710,27 @@ class BodyFlow(SolvedFlow):
         half = 0.5 * np.ptp(across) + layer + 2.5 * spread
         y = 0.5 * (across.max() + across.min()) + np.linspace(-half, half, 97)
         z = self.centres[2]
-        cross = np.stack(np.meshgrid(y, z, indexing="ij"), axis=-1).reshape(-1, 2)
         cell = min(y[1] - y[0], float(np.min(np.diff(self.edges[2]))))
-        near, far = np.zeros((len(y), len(z))), np.zeros((len(y), len(z)))
+        behind = stations - along.max() - layer
+        cross = np.stack(np.meshgrid(y, z, indexing="ij"), axis=-1).reshape(-1, 2)
+        share = np.array([BASE_WAKE - FAR_WAKE, FAR_WAKE])[:, None, None]
+        wake = np.zeros((2, len(y), len(z)))            # what exceeds the far wake, and the far wake
         planes = np.zeros((len(stations), len(y), len(z)))
         for i in range(1, len(stations)):
+            if i % 3 == 0:
+                yield
             x, run = stations[i], stations[i] - stations[i - 1]
-            behind = x - along.max() - layer
-            if behind > 0.0:
+            if behind[i] > 0.0:
                 # Beside the body the flow is attached; the wake only starts to mix behind it.
-                blur = Blur(y, self.edges[2], (MIXING * scale + 2.0 * AMBIENT_MIXING ** 2 * behind) * run)
-                far = blur(far)
-                near = blur(near)
-            near = near * math.exp(-run / (NEAR_WAKE * scale))
-            if behind <= 0.0:
+                wake = Blur(y, self.edges[2], (MIXING * scale + 2.0 * AMBIENT_MIXING ** 2 * behind[i]) * run)(wake)
+            wake[0] *= math.exp(-run / (NEAR_WAKE * scale))
+            if behind[i] <= 0.0:
                 spots = np.stack([c * x - s * cross[:, 0], s * x + c * cross[:, 0], cross[:, 1]], axis=1)
-                gap = self.distance(spots, layer + cell) - layer
-                solid = np.clip(0.5 - gap / cell, 0.0, 1.0).reshape(near.shape) * blunt
-                far = np.maximum(far, FAR_WAKE * solid)
-                near = np.maximum(near, (BASE_WAKE - FAR_WAKE) * solid)
-            planes[i] = near + far
-        return self._read_planes(planes, stations, y, c, s)
+                gap = self.distance(spots, layer + cell).reshape(len(y), len(z)) - layer
+                np.maximum(wake, share * (np.clip(0.5 - gap / cell, 0.0, 1.0) * blunt), out=wake)
+            planes[i] = wake.sum(axis=0)
+        yield
+        return (yield from self._read_planes(planes, stations, y, c, s))
 
     @staticmethod
     def _stations(start, stop, end) -> np.ndarray:
@@ -593,27 +743,32 @@ class BodyFlow(SolvedFlow):
             tail.append(tail[-1] + step)
         return np.concatenate([[start - 1e-3], inside, tail[1:]])
 
-    def _read_planes(self, planes, stations, y, c, s) -> np.ndarray:
+    def _read_planes(self, planes, stations, y, c, s):
         """Bilinear read-out of the marched planes at the cell centres (their depths are the planes' own)."""
         px, py = np.meshgrid(self.centres[0], self.centres[1], indexing="ij")
         along, across = (c * px + s * py).ravel(), (-s * px + c * py).ravel()
         i, fx = cell_of(stations, along)
         j, fy = cell_of(y, across)
-        fx, fy = fx[:, None], fy[:, None]
-        value = ((planes[i, j] * (1 - fy) + planes[i, j + 1] * fy) * (1 - fx)
-                 + (planes[i + 1, j] * (1 - fy) + planes[i + 1, j + 1] * fy) * fx)
         inside = (along > stations[0]) & (across > y[0]) & (across < y[-1])
-        return (value * inside[:, None]).reshape([len(centre) for centre in self.centres])
+        value = np.zeros([len(along), len(self.centres[2])])
+        for a in (0, 1):
+            for b in (0, 1):
+                yield
+                weight = np.abs(1 - a - fx) * np.abs(1 - b - fy) * inside
+                value += planes[i + a, j + b] * weight[:, None]
+        return value.reshape([len(centre) for centre in self.centres])
 
 
 class Blur:
-    """Gaussian spreading of a plane across the flow; the surface and the bed reflect."""
+    """Gaussian spreading of planes across the flow; the surface and the bed reflect."""
 
     def __init__(self, y, z_edges, variance: float):
         reach = math.sqrt(2.0 * variance)
         step = y[1] - y[0]
-        gap = y[:, None] - y[None, :]
-        self.sideways = 0.5 * (_erf((gap + 0.5 * step) / reach) - _erf((gap - 0.5 * step) / reach))
+        offset = np.arange(1 - len(y), len(y)) * step
+        weight = 0.5 * (_erf((offset + 0.5 * step) / reach) - _erf((offset - 0.5 * step) / reach))
+        place = np.arange(len(y))
+        self.sideways = weight[place[:, None] - place + len(y) - 1]
         z = 0.5 * (z_edges[1:] + z_edges[:-1])
         top, bottom = z_edges[0], z_edges[-1]
         self.down = np.zeros((len(z), len(z)))
@@ -621,8 +776,10 @@ class Blur:
                              (2 * bottom - z_edges[1:], 2 * bottom - z_edges[:-1])):
             self.down += 0.5 * (_erf((z[:, None] - lower) / reach) - _erf((z[:, None] - upper) / reach))
 
-    def __call__(self, plane):
-        return self.sideways @ plane @ self.down.T
+    def __call__(self, planes):
+        out = np.empty_like(planes)
+        products(self.sideways, planes @ self.down.T, out)
+        return out
 
 
 def _erf(x):
