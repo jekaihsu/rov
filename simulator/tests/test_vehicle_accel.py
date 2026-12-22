@@ -50,6 +50,17 @@ class CompiledTwinTests(unittest.TestCase):
                     np.testing.assert_allclose(vehicle._flow_factor(*state, *options),
                                                vehicle.flow_factor_reference(*state, *options), rtol=0., atol=1e-13)
 
+    def test_the_first_tick_has_nothing_left_to_compile(self):
+        def versions():
+            return [len(loop.signatures) for loop in (_vehicle_accel.uneven_flow, _vehicle_accel.flow_factor)]
+        for model in MODELS:
+            sim = Simulator("open_water", seed=4, model_id=model)
+            built = versions()
+            for depth in (3., .1):
+                sim.vehicle.s.pos[2] = depth
+                sim.step()
+            self.assertEqual(versions(), built, model)
+
     def test_a_flight_is_the_same_without_the_compiler(self):
         def fly(model):
             sim = Simulator("open_water", seed=4, model_id=model)
