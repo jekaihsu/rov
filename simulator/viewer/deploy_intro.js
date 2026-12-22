@@ -58,6 +58,7 @@ const T = {
 const THETA_IN = 0.5;           // A-frame apex inboard: hook over the vehicle's deck spot
 const THETA_OUT = -0.45;        // apex about 1.3 m aft of the transom
 const BRIDLE = 0.42;            // master link height above the vehicle top while lifting (m)
+const LINK_RADIUS = 0.04;       // of the bridle's master link (launch_rig.js)
 const LIFT_CLEAR = 0.3;         // vehicle underside above the bulwark cap while luffing (m)
 const FLOAT_DRAFT = 0.55;       // fraction of the half height below the surface when afloat
 const CLAMP_HEAD = 0.02;        // hull parts beside the tether clamp reach this far above the pull point (m)
@@ -485,7 +486,9 @@ export class DeployIntro {
       V(half.x * 0.55, half.y, half.z * 0.5), V(-half.x * 0.55, half.y, half.z * 0.5),
       V(-half.x * 0.55, half.y, -half.z * 0.5), V(half.x * 0.55, half.y, -half.z * 0.5),
     ];
-    if (this.rov) for (const p of this.slingPoints) p.y = surfaceHeight(this.rov, p.x, p.z, p.y);
+    this.linkRest = V(half.x * 0.3, half.y, half.z * 0.25);
+    if (this.rov) for (const p of [...this.slingPoints, this.linkRest]) p.y = surfaceHeight(this.rov, p.x, p.z, p.y);
+    this.linkRest.y += 0.008;
     this.lampPoints = [V(Math.min(0.12, half.x * 0.4), -0.02, half.z * 0.95),
       V(-Math.min(0.12, half.x * 0.4), -0.02, half.z * 0.95)];
     this.thrusterPoints = [V(half.x * 0.8, 0, half.z * 0.6), V(-half.x * 0.8, 0, half.z * 0.6),
@@ -622,22 +625,17 @@ export class DeployIntro {
   /** Lifting wire, hook and bridle: link above the vehicle while lifting, slack after set-down, hook home. */
   _drawRigging(t, pose) {
     const slings = this.slingPoints.map((p) => this._local(p));
-    const top = this._local(V(0, this.half.y, 0));
-    const up = V(0, 1, 0);
-    let link;
-    if (t < T.wet) {
-      link = this._local(V(0, this.half.y + BRIDLE, 0));
-    } else {
-      const k = phase(t, T.wet, T.release);
-      link = this._local(V(0, this.half.y + BRIDLE * (1 - k) + 0.04 * k, 0));
-    }
+    // The master link comes down beside the tether clamp, and the bridle is left lying on the frame.
+    const standing = this.linkRest.clone().add(V(0, LINK_RADIUS, 0));
+    let link = this._local(V(0, this.half.y + BRIDLE, 0).lerp(standing, phase(t, T.wet, T.release)));
     let hook = this.rig.hookForLink(link);
     if (t >= T.release) {
-      const home = this.rig.sheaveWorld().addScaledVector(up, -0.32);
+      const home = this.rig.sheaveWorld().add(V(0, -0.32, 0));
       hook = hook.lerp(home, phase(t, T.release, T.hookHome));
     }
-    if (t >= T.dive) link = top.addScaledVector(up, 0.02);              // bridle left lying on the frame
-    this.rig.draw(hook, link, slings);
+    const lying = t >= T.dive;
+    if (lying) link = this._local(this.linkRest);
+    this.rig.draw(hook, link, slings, lying ? pose.quat : null);
     this.rig.group.visible = t < T.end;
     for (const leg of this.rig.legs) leg.visible = leg.visible && pose.pos.y > -2.5;
   }
