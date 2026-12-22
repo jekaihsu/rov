@@ -13,6 +13,10 @@ Even samples alone miss whatever is thinner than their spacing: a mooring chain,
 between two samples 0.35 m apart. Where the distance falls at one sample and rises at the next, the closest point lies
 between them, and it is added as a sample of its own (``_closest_approach``).
 
+A straight piece passes a corner or a round member where the surface normal is square to the piece. A sample a few
+centimetres before that place sees a normal that leans against the cable, and a cable sliding along its own length ran
+head-on into it: 4 N of drag became a jerk of 54 N on a net panel. ``_square_to_pieces`` turns such planes.
+
 Each point carries a tangent plane (anchor, distance, normal), refreshed when it has moved further than its
 ``travel``: ``contact_cache_m`` near a surface, and more the further it is from anything the cable could touch
 (``_travel``). The solver projects penetrating points out by moving both end nodes with barycentric weights.
@@ -36,6 +40,7 @@ TOUCH_M = 0.02              # a point this close to its surface counts as touchi
 # How far a point beside or inside a sampled piece may move before the set is rebuilt. Samples further than this from
 # contact are not kept, and it is the margin with which an unsampled piece stays clear.
 CLEAR_TRAVEL_M = 0.05
+STRAIGHT_COSINE = 0.98      # a node bent by less than some 11 degrees counts as part of a straight cable
 
 
 @dataclass
@@ -211,6 +216,73 @@ def _guard_samples(world, x, cand, reached, length, guard, limit, at_nodes, radi
     return [seg[keep], s[keep], points[keep], dist[keep], normal[keep], idx[keep]]
 
 
+def _square_to_pieces(x, seg, s, dist, normal, node_count, near):
+    """Turn planes square to the piece that passes the surface closer than the sample itself does.
+
+    The point of the surface next to a sample at p is p - dist n. With d the direction of a piece, that point stands
+    beside the piece at -dist (n.d) metres from the sample. If this is inside the piece, the piece and not the sample
+    is the nearest part of the cable, so the plane becomes the one through the piece: normal n - (n.d) d and distance
+    dist sqrt(1 - (n.d)^2). A node counts as part of a straight piece only where the cable runs straight through it;
+    where it bends, the node itself lies on the surface and keeps its plane."""
+    last = len(x) - 1
+    d = np.empty(3)
+    best = np.empty(3)
+    for k in range(len(seg)):
+        if dist[k] >= near:
+            continue
+        inside = k >= node_count
+        i = seg[k]
+        node = i if s[k] == 0.0 else i + 1
+        if not inside and node < last:
+            before = 0.0
+            after = 0.0
+            both = 0.0
+            for axis in range(3):
+                back = x[node, axis] - x[node - 1, axis]
+                ahead = x[node + 1, axis] - x[node, axis]
+                before += back * back
+                after += ahead * ahead
+                both += back * ahead
+            if both < STRAIGHT_COSINE * math.sqrt(before * after):
+                continue
+        passed = 0
+        facing = 0.0
+        # a sample inside a piece looks both ways along it, a node along the pieces on either side of it
+        for side in range(-1, 2, 2):
+            if inside:
+                start, end = (i, i + 1) if side > 0 else (i + 1, i)
+                share = 1.0 - s[k] if side > 0 else s[k]
+            else:
+                start, end = node, node + side
+                share = 1.0
+                if end < 0 or end > last:
+                    continue
+            length = 0.0
+            along = 0.0
+            for axis in range(3):
+                d[axis] = x[end, axis] - x[start, axis]
+                length += d[axis] * d[axis]
+                along += normal[k, axis] * d[axis]
+            length = math.sqrt(length)
+            if length < 1e-9:
+                continue
+            along /= length
+            if along < 0.0 and -dist[k] * along < share * length:
+                passed += 1
+                facing = along
+                for axis in range(3):
+                    best[axis] = d[axis] / length
+        if passed != 1 or facing < -0.95:
+            continue
+        across = math.sqrt(1.0 - facing * facing)
+        for axis in range(3):
+            normal[k, axis] = (normal[k, axis] - facing * best[axis]) / across
+        dist[k] *= across
+
+
+square_to_pieces = _square_to_pieces if njit is None else njit(cache=True)(_square_to_pieces)
+
+
 def build(world, x: np.ndarray, cand: list[int], broken: bool, radius: float, spacing: float,
           cache_m: float, guard: float = 0.0) -> ContactSet:
     """Contact points with fresh tangent planes for the cable shape ``x``.
@@ -247,8 +319,12 @@ def build(world, x: np.ndarray, cand: list[int], broken: bool, radius: float, sp
             found.append(_guard_samples(world, x, cand, reached, length, guard, limit, at_nodes, radius))
         parts = [[seg, s, pts, dist, normal, idx]] + [part for part in found if part is not None]
         seg, s, pts, dist, normal, idx = (np.concatenate(column) for column in zip(*parts))
-    return ContactSet(seg.astype(np.int64), s.astype(float), pts, dist, normal, idx.astype(np.int64),
-                      idx >= 0, node_count, _travel(dist, node_count, radius, cache_m, room))
+    seg = seg.astype(np.int64)
+    s = s.astype(float)
+    travel = _travel(dist, node_count, radius, cache_m, room)
+    if far is not None:
+        square_to_pieces(x, seg, s, dist, normal, node_count, radius + TOUCH_M + cache_m + CLEAR_TRAVEL_M)
+    return ContactSet(seg, s, pts, dist, normal, idx.astype(np.int64), idx >= 0, node_count, travel)
 
 
 def _clearances(x, seg, s, anchor, dist0, normal, near, radius, out):

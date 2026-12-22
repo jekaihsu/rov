@@ -223,7 +223,9 @@ X1_TETHER_PARAMETERS = {
  'chafe_limit_j': {'value': 20000.0, 'level': 'estimated',
                    'source': 'TP §5: IMCA SF 02/23 纜線磨斷；無公開磨耗量，僅供訓練顯示'},
  'chafe_failure': {'value': False, 'level': 'estimated', 'source': '磨耗不致斷纜（無資料），只回報磨耗比例'},
- 'snag_hook_tension_n': {'value': 8.0, 'level': 'estimated', 'source': 'tether_snag.py：訓練用假設'},
+ 'snag_hook_tension_n': {'value': 3.0, 'level': 'estimated',
+                         'source': 'tether_snag.py：訓練用假設（暫定）。以 1 m/s 拖著鬆纜擦過網箱時，觸網處的平穩拉力為 3–5 N；'
+                                   '原值 8 N 只有舊求解器的瞬間假峰值達得到，見 tether-improvement.md'},
  'snag_hook_speed': {'value': 0.05, 'level': 'estimated', 'source': 'tether_snag.py：訓練用假設'},
  'snag_hook_angle_deg': {'value': 25.0, 'level': 'estimated', 'source': 'tether_snag.py：訓練用假設'},
  'snag_release_angle_deg': {'value': 10.0, 'level': 'estimated', 'source': 'tether_snag.py：訓練用假設'},
