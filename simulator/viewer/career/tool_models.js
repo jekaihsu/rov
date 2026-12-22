@@ -149,12 +149,11 @@ function detailedTool(key, seat) {
   return mesh;
 }
 
-// The two observation hulls share a camera datum but their front crossmembers differ by 30 mm.
+// The training X1 and the observation ROV share the camera datum, and their fronts lie within 3 mm of each other.
 function railSeat(vehicle) {
   if (vehicle.cameraAnchor.z < .3) return { key: 'rail_compact', drop: .09, spread: .175, depth: .062 };
   if (vehicle.arm) return { key: 'rail_work', drop: .12, spread: .064, depth: .043 };
-  if (vehicle.model.position.y < -.1) return { key: 'rail_legacy', drop: .09, spread: .032, depth: .046 };
-  return { key: 'rail_observation', drop: .09, spread: RAIL_SPREAD, depth: RAIL_DEPTH };
+  return { key: 'rail_observation', drop: .09, spread: RAIL_SPREAD, depth: .074 };
 }
 
 function buildKit(vehicle, items) {
