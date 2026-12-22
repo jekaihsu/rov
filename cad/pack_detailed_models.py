@@ -324,10 +324,12 @@ def observation_rov(sources: Path) -> None:
 def pack_rov_level(detailed, file, size, budgets, sides, turns, error) -> None:
     hull, lamp, camera, motor, propeller = budgets
     stage = {key: STAGE[key] for key in ('thruster', 'propeller')}
+    round_parts = {2048: (16, 7, 5), 1024: (10, 7, 3), 512: (6, 0, 2)}[size]
     opaque_lamp = detailed['lamp'].pick(~detailed['lamp'].bodies_where(is_part('led')))
     motor_low = thruster_shape(detailed['thruster'], MODULES, WORK, motor, error, turns, sides)
     parts = [
-        Part('hull', None, (0, 0, 0), hull_shape(detailed['hull'], MODULES, hull, error, WORK), detailed['hull']),
+        Part('hull', None, (0, 0, 0), hull_shape(detailed['hull'], MODULES, hull, error, WORK, *round_parts),
+             detailed['hull']),
         Part('lamp', None, LAMP_PIVOT, light(opaque_lamp, MODULES, lamp, error, WORK), opaque_lamp),
         Part('camera', None, CAMERA_PIVOT, light(detailed['camera'], MODULES, camera, error, WORK), detailed['camera']),
         Part('thruster', None, stage['thruster'], motor_low + stage['thruster'],

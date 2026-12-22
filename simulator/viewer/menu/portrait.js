@@ -1,20 +1,19 @@
 // Foreground light and umbilical for the launch screens, in vehicle-local metres.
 // In a dive the tether comes from the simulator. This short segment is only a menu prop.
 import * as THREE from 'three';
+import { findTetherOutlet } from '../tether/outlet.js';
 
 function tether(vehicle) {
-  // The work vehicle has an inclined strain spring above its physics anchor.
-  // Continue out of the top of the actual spring rather than through its side.
-  const spring = vehicle.model.getObjectByName('Tether_spring_core') ||
-    vehicle.model.getObjectByName('Tether spring core');
+  // Some hulls guide the cable out above its physics anchor, through an inclined spring or an upright restrictor.
+  // Continue out of the top of it rather than through its side.
+  const outlet = findTetherOutlet(vehicle.model);
   const start = vehicle.tetherAnchor.clone();
   const forward = new THREE.Vector3(0, .10, -1).normalize();
-  if (spring) {
-    spring.getWorldPosition(start);
-    forward.set(0, 1, 0).transformDirection(spring.matrixWorld);
-    start.addScaledVector(forward, .078);
+  if (outlet) {
+    outlet.node.localToWorld(start.copy(outlet.point));
+    forward.set(0, 1, 0).transformDirection(outlet.node.matrixWorld);
   }
-  const offsets = spring
+  const offsets = outlet
     ? [[.018, .34, -.19], [.068, .72, -.33], [.11, 1.5, -.54], [.13, 3.5, -.79]]
     : [[.055, .10, -.34], [.14, .34, -.58], [.16, .7, -.88], [.12, 1.7, -1.6], [.04, 3.5, -2.1]];
   const path = [start, start.clone().addScaledVector(forward, .13)];

@@ -25,6 +25,7 @@ from scipy.spatial import cKDTree
 HERE = Path(__file__).resolve().parent
 SIMPLIFIER = HERE / 'pack_detailed_models.mjs'
 RAY_CHUNK = 2_000_000
+UNWRAP_UNITS = 100
 # First matching keyword wins: roughness, metalness, painted. A finish text overrides the base material.
 FINISHES = (
     (('漆', '塗裝', '塗層', '環氧'), .46, .0, True),
@@ -249,7 +250,8 @@ def unwrap(triangles: np.ndarray, normals: np.ndarray, size: int, padding: int):
     points = triangles.reshape(-1, 3)[first]
     axes = normals.reshape(-1, 3)[first]
     atlas = xatlas.Atlas()
-    scale = 1 / np.ptp(points, axis=0).max()
+    # The library skips triangles below a fixed area. In units of a hundredth of the model that is no visible one.
+    scale = UNWRAP_UNITS / np.ptp(points, axis=0).max()
     atlas.add_mesh((points * scale).astype(np.float32), inverse.reshape(-1, 3).astype(np.uint32),
                    axes.astype(np.float32))
     chart = xatlas.ChartOptions()
@@ -271,7 +273,7 @@ def unwrap(triangles: np.ndarray, normals: np.ndarray, size: int, padding: int):
 
 def unwrap_loose(points, axes, faces, size, padding, chart, scale):
     """Search the largest texel density that still fits one sheet."""
-    low, high, best = 0., 4. * size, None
+    low, high, best = 0., 4. * size / UNWRAP_UNITS, None
     for _ in range(12):
         density = (low + high) / 2
         atlas = xatlas.Atlas()
@@ -310,7 +312,25 @@ def texel_map(uv: np.ndarray, faces: np.ndarray, size: int):
         rows, columns = np.nonzero(inside)
         owner[low[1] + rows, low[0] + columns] = index
         weights[low[1] + rows, low[0] + columns] = np.stack([wa, wb, wc], -1)[inside]
+    cover_edges(corners, size, owner, weights)
     return owner, weights
+
+
+def cover_edges(corners, size: int, owner, weights) -> None:
+    """Give each triangle the free texels that its edges cross, or thin ends would show a neighbour's colour."""
+    steps = (np.linalg.norm(corners - np.roll(corners, -1, 1), axis=2) * 2).astype(int).reshape(-1) + 2
+    edge = np.repeat(np.arange(len(steps)), steps)
+    along = np.arange(len(edge)) - np.repeat(np.cumsum(steps) - steps, steps)
+    along = .02 + .96 * along / (steps[edge] - 1)
+    triangle, start = edge // 3, edge % 3
+    rows = np.arange(len(edge))
+    share = np.full((len(edge), 3), .02)
+    share[rows, start] = (1 - along) * .98
+    share[rows, (start + 1) % 3] = along * .98
+    column, row = np.clip((corners[triangle] * share[..., None]).sum(1).astype(int), 0, size - 1).T
+    free = owner[row, column] < 0
+    owner[row[free], column[free]] = triangle[free]
+    weights[row[free], column[free]] = share[free]
 
 
 def noise(points: np.ndarray, scale: float, seed: int) -> np.ndarray:

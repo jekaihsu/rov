@@ -330,7 +330,7 @@ tetherLine.frustumCulled = false; scene.add(tetherLine);
 let fracture;
 const tubeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: CABLE_TUBE_ROUGHNESS, metalness: 0 });
 tubeMat.color.setScalar(CABLE_TUBE_SHADE);
-const GLAND_LOCAL = new THREE.Vector3(0, .06, -.38);   // tether.py GLAND_BODY (FRD -0.38, 0, -0.06) in model space
+const GLAND_LOCAL = new THREE.Vector3(0, .2, .02);   // tether.py GLAND_BODY (FRD 0.02, 0, -0.20) in model space
 let tetherTarget = [], tetherDisp = [], tetherInfo = null;
 const cable = new Cable(tubeMat, {fadeNearCamera: true});
 cable.mesh.name = 'tether-tube';
@@ -1124,7 +1124,7 @@ async function startIntro(held = false) {
   introStarts++;
   if (intro) { intro.dispose(); intro = null; }
   intro = new DeployIntro(scene, { spool: W.spool || [-4, 0, 0], start: startPresentation.introStart(W, S?.pos || [0, 0, 3]), seabed: W.seabed_depth || 30, assets });
-  intro.showVehicle(() => activeModel?.model);       // the onboard view hides the hull; the intro shows it
+  intro.showVehicle(() => activeModel?.model, GLAND_LOCAL);   // the onboard view hides the hull; the intro shows it
   vp.classList.add('intro'); $('skipIntro').hidden = held;
   let wasPaused = !!S?.paused;
   if (!wasPaused && !held) send({ type: 'pause', value: true });
