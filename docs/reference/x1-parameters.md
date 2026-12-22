@@ -61,7 +61,9 @@
 | tether.working_load_ratio | `0.5` | estimated | TP §2: VideoRay「工作負載不得超過斷裂強度一半」；Fathom 為 23% |
 | tether.float_area | `0.0` | estimated | 暫定：均布浮套每米增加的排水體積，預設裸纜 (m²) |
 | tether.float_density | `300.0` | estimated | 暫定：浮套材料模型假設 (kg/m³)，待量測 |
-| tether.ei | `0.004` | estimated | 暫定：柔性纜等效 EI；假設 10 MPa × πd⁴/64，待 X1 三點彎曲試驗 |
+| tether.ei | `0.03` | estimated | 暫定：公開纜線按直徑四次方換算到 9.5 mm 為 0.016–0.11 N·m²（Buckham 2003 的 13.6 mm 纜 0.124 換算得 0.030，Zand 2009 的 14 mm 纜 0.54 換算得 0.11）；7.6 mm 纜的水池紀錄支持 0.01–0.07；待 X1 三點彎曲試驗 |
+| tether.set_radius_m | `1.0` | estimated | 暫定：纜盤留下的彎曲半徑，決定鬆弛段開始抵抗壓縮的快慢。Zand 2009 表 B-2：0.5 m 跨距的 14 mm 纜彎到約 0.3 m 半徑後，卸載仍留 35 mm 撓度，約合 1 m 半徑；待 X1 纜平放量測 |
+| tether.bend_damping_ratio | `0.15` | estimated | 暫定：由 Zand 2009 表 B-2 自行換算：14 mm 纜加載做功 375 mJ、卸載只還 100 mJ，等效阻尼比 0.12–0.18；待 X1 三點彎曲試驗的卸載段 |
 | tether.deck_drag_n | `1.0` | estimated | 暫定：甲板平放段的滑動阻力；待 X1 導纜路線拉力量測 |
 | tether.reel_drum_mass_kg | `5.0` | estimated | SH §1：無公開纜盤慣量；空盤等效線慣量假設，捲上纜線另以 ρA×未放出長度計 |
 | tether.reel_free_drag_n | `20.0` | estimated | SH §1 Gaps：無公開纜盤阻力；自由轉動軸承與滑環阻力假設 |
@@ -85,7 +87,7 @@
 | tether.friction_regular_v | `0.01` | estimated | CD §5: Palm & Eskilsson 2020 eq. 16 tanh 正則化 Coulomb；門檻速度未公開 |
 | tether.chafe_limit_j | `20000.0` | estimated | TP §5: IMCA SF 02/23 纜線磨斷；無公開磨耗量，僅供訓練顯示 |
 | tether.chafe_failure | `False` | estimated | 磨耗不致斷纜（無資料），只回報磨耗比例 |
-| tether.snag_hook_tension_n | `8.0` | estimated | tether_snag.py：訓練用假設 |
+| tether.snag_hook_tension_n | `3.0` | estimated | tether_snag.py：訓練用假設（暫定）。以 1 m/s 拖著鬆纜擦過網箱時，觸網處的平穩拉力為 3–5 N；原值 8 N 只有舊求解器的瞬間假峰值達得到，見 tether-improvement.md |
 | tether.snag_hook_speed | `0.05` | estimated | tether_snag.py：訓練用假設 |
 | tether.snag_hook_angle_deg | `25.0` | estimated | tether_snag.py：訓練用假設 |
 | tether.snag_release_angle_deg | `10.0` | estimated | tether_snag.py：訓練用假設 |
@@ -96,6 +98,19 @@
 | tether.snag_pin_stiffness | `3000.0` | estimated | 卡點約束彈簧；數值求解設定，非物理量；見 tether_solver.py |
 | tether.snag_pin_damping | `30.0` | estimated | 卡點約束阻尼；數值求解設定，非物理量；見 tether_solver.py |
 | tether.snag_cooldown_s | `3.0` | estimated | tether_snag.py：訓練用假設 |
+| tether.end_segment_m | `0.25` | estimated | ROV 端第一段的長度；鬆纜都在這裡動。收斂比較見 tether-improvement.md；數值求解設定，非物理量；見 tether_solver.py |
+| tether.hull_segment_rad | `0.7` | estimated | 纜線靠在自己機身上時，每段最多跨過機身圓角的弧度；段長一致，承力夾的拉力才符合絞盤公式；數值求解設定，非物理量；見 tether_solver.py |
+| tether.hull_shelter_m | `0.17` | estimated | 暫定：貼著機身的水跟著機身走，纜線離機身這麼遠才受到完整水流；取機身圓角半徑，無實測 |
+| tether.mesh_growth | `0.2` | estimated | 分段長度隨離 ROV 距離的增加率（每米）；收斂比較見 tether-improvement.md；數值求解設定，非物理量；見 tether_solver.py |
+| tether.mesh_segments | `48` | estimated | 漸變網格的基本分段數；數值求解設定，非物理量；見 tether_solver.py |
+| tether.mesh_max_segments | `72` | estimated | 含接觸點與急彎加密後的分段上限；數值求解設定，非物理量；見 tether_solver.py |
+| tether.contact_segment_m | `0.15` | estimated | 繞過障礙處可加節點的最短間距，約為樁徑 1 m 的 0.3 rad；數值求解設定，非物理量；見 tether_solver.py |
+| tether.strum_even | `0.5` | estimated | 暫定：流速沿纜一致時的弦振均方根振幅 ÷ 直徑。Vandiver 潮流實驗（非 X1 實測）阻力係數 2.4–3.2，見 tether-improvement.md |
+| tether.strum_uneven | `0.055` | estimated | 暫定：流速沿纜不一致時，產生相同阻力的等效振幅 ÷ 直徑。由 Kim、Vandiver、Holler 1985 長纜阻力係數約 1.5 對靜止圓柱 1.2 反算；非 X1 實測 |
+| tether.strum_even_shear | `0.2` | estimated | 暫定：兩倍的沿纜流速標準差 ÷ 最大流速，低於一半視為一致、高於一倍半視為不一致。Vandiver 報告流速差約 20%（相當於 0.12）仍見鎖定，紊流 10–20%（0.2–0.4）則不鎖定；非 X1 實測 |
+| tether.strum_taut_low | `5.0` | estimated | 暫定：橫波速 ÷ 橫向流速，低於此值視為鬆纜，不加弦振阻力。鬆纜阻尼約大十倍（Ramberg、Griffin 1977） |
+| tether.strum_taut_high | `20.0` | estimated | 暫定：同上，高於此值視為繃緊；無公開門檻 |
+| tether.strum_cycles | `10.0` | estimated | 暫定：弦振建立與消退約需的渦脫週期數；無公開值 |
 | tether.substeps | `10` | estimated | 數值求解設定，非物理量；見 tether_solver.py |
 | tether.contact_cache_m | `0.01` | estimated | 數值求解設定，非物理量；見 tether_solver.py |
 | tether.accelerated | `True` | estimated | 數值求解設定，非物理量；見 tether_solver.py |
@@ -125,15 +140,17 @@
 | wobble.frontal_area | `0.17` | estimated | 暫定。原廠外形 560×400 mm 的迎風面扣除圓角與開口，約 76 % |
 | wobble.length | `0.35` | estimated | 暫定。脫落單元高度，約機身高度 |
 | wobble.force | `(0.01, 0.02, 0.02)` | estimated | 假設：外殼較封閉、較流線，取開架機身的三分之一。大小沒有 X1 依據，待靜水直行紀錄 |
-| wobble.moment | `(0.004, 0.005, 0.004)` | estimated | 假設：使懸停落在原廠宣稱的 ±0.1° 內、航行中介於宣稱值與公開海上紀錄之間；待 X1 姿態紀錄 |
+| wobble.moment | `(0.007, 0.004, 0.007)` | estimated | 假設：同上，取開架機身的三分之一。結果是懸停落在原廠宣稱的 ±0.1° 內、航行中介於宣稱值與公開海上紀錄之間；待 X1 姿態紀錄 |
 | waterline.length | `0.77` | official | 原廠規格書外形 770×560×400 mm |
 | waterline.beam | `0.56` | official | 原廠規格書外形 770×560×400 mm |
 | waterline.top | `-0.2` | estimated | 原廠機高 400 mm 的一半；重心在半高處是假設，待吊掛試驗 |
 | waterline.bottom | `0.2` | estimated | 原廠機高 400 mm 的一半；重心在半高處是假設，待吊掛試驗 |
 | waterline.buoyant | `0.12` | estimated | 暫定。浮材集中在上層的厚度；兩層的比例由浮心高度算出，不另外假設。原廠影片：馬達停止時背部與水面齊平、前後水平 |
-| loops.outer_ratio | `3.0` | estimated | 暫定。外環比內環慢的倍數；內環增益由推力上升時間與指令延遲算出，1/(2T)（magnitude optimum） |
-| loops.reset_ratio | `2.0` | estimated | 暫定。積分比外環慢的倍數；X1 自身的回正力矩大，再快會使敏感度峰值超過 2 |
-| loops.turn_accel_deg | `270.0` | published | 開源水下自駕儀預設值（ArduPilot master，2026-12 查閱）：偏航角加速度上限 270 °/s²（AC_AttitudeControl.h）。非 X1 韌體值，暫定 |
+| loops.outer_ratio | `3.0` | estimated | 暫定。外環比內環慢的倍數；內環增益 1/(2T)（magnitude optimum），T 是最後剩下的延遲。取 3 時各軸敏感度峰值不超過 1.9，取 2 時會到 2.1 以上。對照：小型觀測型因此為航向每弧度 0.48、每 rad/s 0.12 滿推力；由公開水池紀錄（Khanmeh 2025，doi 10.1038/s41597-025-06347-0）的馬達訊號反推為 0.65–0.80 與 0.06–0.13 滿訊號，橫搖大角度時每弧度 1.3–1.9 |
+| loops.reset_ratio | `3.0` | estimated | 暫定。積分比外環慢的倍數，與上一項一起由敏感度峰值決定 |
+| loops.gyro_filter_s | `0.013` | published | 開源水下自駕儀預設值（ArduPilot master，2026-12 查閱）：陀螺儀低通 20 Hz（8.0 ms）加橫搖、俯仰角速度濾波 30 Hz（5.3 ms）。非 X1 韌體值，暫定 |
+| loops.turn_ease_s | `0.17` | estimated | 暫定。公開水池紀錄（Khanmeh 2025，doi 10.1038/s41597-025-06347-0）的 51 次停轉：放桿後多轉的角度除以放桿時角速度，25–40 °/s 時為 0.17 s，等於一階響應的時間常數 |
+| loops.turn_accel_deg | `200.0` | estimated | 暫定，單位 °/s²。同上：該比值在 50–60 °/s 為 0.20 s、60–90 °/s 為 0.27 s，隨角速度增加，故另設加速度上限。開源水下自駕儀的預設是 1100，等於不限 |
 | loops.climb_accel | `1.0` | published | 開源水下自駕儀預設值（ArduPilot master，2026-12 查閱）：定深時的垂直加速度 1.0 m/s²（ArduSub/config.h）。非 X1 韌體值，暫定 |
 | loops.thrust_floor | `0.5` | estimated | 暫定。推力不夠分時先保姿態與深度，操作員的推力至少留這個比例；分配順序是本專案的選擇 |
 | loops.turn_still_deg | `2.0` | estimated | 暫定。放開搖桿後轉速低於此值才鎖定航向，單位 °/s；「先煞停、再鎖定」是本專案的選擇 |
