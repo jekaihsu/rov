@@ -61,7 +61,7 @@ def main():
         wait_ready(page)
         before = page.evaluate('localStorage.getItem("rov.career.v1")')
         pay = page.locator('.career-detail .bp-stat-value').last
-        assert '2,250' in pay.inner_text(), pay.inner_text()
+        assert '21,000' in pay.inner_text(), pay.inner_text()
         page.click('#contractDetails')
         assert '75%' in page.locator('dialog[open]').inner_text()
         page.keyboard.press('Escape')

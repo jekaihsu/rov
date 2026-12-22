@@ -57,8 +57,8 @@ def lower_first(page, panel):
     panel.locator('.pp-link[data-focus=skip]').click()
     page.wait_for_function(f'{P}.confirmed === true', timeout=timeout(30000))
     panel.locator('#procedurePrimary').click()
-    page.wait_for_function('window.__intro?.()?.starts > 0 && window.__intro().held === false',
-                           timeout=timeout(90000))
+    # A pool launch has no boat, so the launch film may never start. The host phase is the common signal.
+    page.wait_for_function(f'{P}.phase === "water_check" && !window.__intro?.()?.held', timeout=timeout(90000))
     page.evaluate('document.querySelector("#skipIntro")?.click()')
     page.wait_for_function('!window.__intro?.() || window.__intro().playing === false',
                            timeout=timeout(60000))
