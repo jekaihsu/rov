@@ -20,16 +20,31 @@ def switch_state(status):
     }
 
 
+def _finite(value):
+    """Copy a reply with NaN and infinity replaced by None, which strict JSON can store."""
+    if isinstance(value, dict):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
 def _observe(read, clock):
     sent = clock()
     error = None
     try:
         raw = read()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raw = None
         error = type(exc).__name__
     received = clock()
-    return raw, {'request_s': sent, 'response_s': received, 'error': error}
+    timing = {'request_s': sent, 'response_s': received, 'error': error}
+    clean = _finite(raw)
+    if clean != raw:
+        timing['nonfinite'] = True
+    return clean, timing
 
 
 def record(read_status, read_data, output, *, source, seconds, period_s=0.1, clock=time.monotonic, wait=time.sleep):

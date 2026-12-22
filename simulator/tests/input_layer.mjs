@@ -19,6 +19,13 @@ test("automatic resume respects radial dead zones, trigger travel and rebound fl
   assert.equal(centeredForResume(snapshot, rebound, 0.08, 0.08), false);
   snapshot.axes[4] = 0;
   assert.equal(centeredForResume(snapshot, rebound, 0, 0), true);
+  // A worn pad at rest: slight drift with the dead zone set to zero, trigger resting at 1/255.
+  snapshot.axes[0] = 0.02;
+  snapshot.buttons[7] = 1 / 255;
+  assert.equal(centeredForResume(snapshot, BINDINGS, 0, 0), true);
+  snapshot.axes[0] = 0.04;
+  assert.equal(centeredForResume(snapshot, BINDINGS, 0, 0), false);
+  snapshot.axes[0] = 0;
   snapshot.rawAxes = [0, 0, 1, 0];
   assert.equal(centeredForResume(snapshot, BINDINGS, 0.08, 0.08), false, "masked stick is still held");
 });

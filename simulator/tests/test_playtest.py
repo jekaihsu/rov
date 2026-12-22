@@ -31,6 +31,8 @@ class Playtest(unittest.IsolatedAsyncioTestCase):
             async with websockets.connect(ws_url, origin=url.rstrip('/')) as ws:
                 world = await asyncio.wait_for(ws.recv(), 5)
                 self.assertEqual(json.loads(world)['type'], 'world')
+            local, _, _ = await asyncio.to_thread(read_local, f'http://localhost:{port}/')
+            self.assertTrue(local.startswith(url), 'localhost must land on the origin the socket accepts')
             _, mime, script = await asyncio.to_thread(read_local, url + 'boot.js')
             self.assertEqual(mime, 'text/javascript')
             self.assertTrue(script)

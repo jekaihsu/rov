@@ -1,0 +1,3 @@
+# cmd.exe can miss labels in LF scripts, and GitHub source ZIPs follow these rules.
+*.cmd text eol=crlf
+*.bat text eol=crlf

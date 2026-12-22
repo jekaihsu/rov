@@ -33,6 +33,13 @@ class Viewer(_Static):
     def do_GET(self):
         # A bookmark from an earlier run may still point to an expired socket.
         url = urlsplit(self.path)
+        # The socket accepts one origin, and saves belong to it. Send other local names there.
+        address = f"{HOST}:{self.server.server_port}"
+        if self.headers.get("Host", address) != address:
+            self.send_response(302)
+            self.send_header("Location", f"http://{address}/")
+            self.end_headers()
+            return
         if url.path in ("/", "/index.html"):
             query = parse_qs(url.query, keep_blank_values=True)
             if query.get("ws") != [self.server.ws_url]:
