@@ -9,17 +9,20 @@
 // the lead over the stern.
 //
 // Every node gets a ring of the tube, so the drawn cable never cuts a corner off, and the other rings go where the
-// cable bends. Where a structure is drawn thicker than it collides, the line is lifted onto it (surface_lift.js).
+// cable would show its corners most: in the bends, and in those near the eye. Where a structure is drawn thicker than
+// it collides, the line is lifted onto it (surface_lift.js).
 // Presentation only; loads and contacts come from the host.
 import * as THREE from 'three';
-import {CABLE_EI} from './jacket.js';
+import {CABLE_EI, CLAMP_BEND_M} from './jacket.js';
 
 const LEAST_PULL_N = 0.05;                  // a slack cable still has some pull from its weight and drag
 const STEEPEST = 60;                        // beyond this many bend lengths a piece is simply straight in between
-const EVEN_SHARE = 0.25;                    // part of the spare rings that is spread by length
+const LEAST_TURN = 0.003;                   // a straight piece is treated as turning by this angle (rad)
+const NEAREST_EYE_M = 0.2;                  // the lens dissolves the cable from here on (cable.js)
 
 const chordA = new THREE.Vector3();
 const chordB = new THREE.Vector3();
+const span = new THREE.Line3();
 
 /** Stiffness of a piece against turning at its end, for length / bend length `sigma` (3 / L when slack). */
 function turningStiffness(sigma, length) {
@@ -66,6 +69,7 @@ export class DrawnPath {
     this.sigmas = [];
     this.bends = [];                        // per half piece: angle turned near the node
     this.lift = null;                       // SurfaceLift or null
+    this.eye = null;                        // where the picture is taken from, or null
     this._curvature = [];
   }
 
@@ -73,11 +77,13 @@ export class DrawnPath {
    * points: Vector3 per node, spool to vehicle. pull(i): tension in N at node i.
    * start, end: optional unit directions along the cable (towards the vehicle) at its two ends.
    * lift: optional SurfaceLift for the parts of the site drawn thicker than they collide. The two ends stay put.
+   * eye: optional Vector3 the cable is seen from.
    */
-  set(points, {pull = null, start = null, end = null, ei = CABLE_EI, lift = null} = {}) {
+  set(points, {pull = null, start = null, end = null, ei = CABLE_EI, lift = null, eye = null} = {}) {
     const n = points.length;
     this.count = n;
     this.points = points;
+    this.eye = eye;
     this.lift = lift?.watch(points) ?? null;
     if (n < 2) return this;
     grow(this.tangents, n);
@@ -89,6 +95,7 @@ export class DrawnPath {
       this.lengths[i] = length;
       this.sigmas[i] = Math.min(STEEPEST, length * Math.sqrt(tension / ei));
     }
+    if (end) this.sigmas[n - 2] = Math.min(this.sigmas[n - 2], this.lengths[n - 2] / CLAMP_BEND_M);
     this._bow();
     for (let i = 0; i < n; i++) this._tangent(i, start, end);
     for (let i = 0; i < n - 1; i++) {
@@ -100,16 +107,16 @@ export class DrawnPath {
 
   /**
    * The cable of a host packet, whose tension is taken to run evenly from spool to vehicle.
-   * into: unit direction in which it enters the hull, or null. A severed cable ends free. lift: see set().
+   * into: unit direction in which it enters the hull, or null. A severed cable ends free. lift, eye: see set().
    */
-  trace(points, tether, into = null, lift = null) {
+  trace(points, tether, into = null, {lift = null, eye = null} = {}) {
     const spool = tether?.tension_spool || 0;
     const vehicle = tether?.tension_rov || 0;
     const last = Math.max(1, points.length - 1);
     return this.set(points, {
       pull: i => spool + (vehicle - spool) * i / last,
       end: tether?.broken ? null : into,
-      lift,
+      lift, eye,
     });
   }
 
@@ -222,27 +229,37 @@ export class DrawnPath {
     return along;
   }
 
-  // Spare rings per half piece: by the angle it turns through, and some by its length.
+  // How much of a corner a half piece shows. A bend of angle a over the length l, drawn with n straight pieces, misses
+  // the curve by l a / (8 n^2), which looks smaller with the distance d: the square root, so that it falls with n.
+  _corner(half) {
+    const i = half >> 1;
+    const across = this.bends[half ^ 1] / Math.max(4, this.sigmas[i] - 2);  // the bend at its other end reaches here
+    const turn = LEAST_TURN + this.bends[half] + across + this.arcs[i].length() * this.lengths[i] / 2;
+    const over = this.lengths[i] * Math.min(0.5, 3 / Math.max(this._tightness(half), 1e-9));
+    return Math.sqrt(turn * over / this._away(half));
+  }
+
+  // Distance from the eye to the nearest point of a half piece's chord; 1 without an eye.
+  _away(half) {
+    if (!this.eye) return 1;
+    const i = half >> 1;
+    const middle = chordA.lerpVectors(this.points[i], this.points[i + 1], 0.5);
+    span.set(middle, this.points[i + half % 2]);
+    return Math.max(NEAREST_EYE_M, span.closestPointToPoint(this.eye, true, chordB).distanceTo(this.eye));
+  }
+
+  // Spare rings per half piece: one at a time to the one that shows its corners most.
   _share(spare) {
     const halves = 2 * (this.count - 1);
-    const turns = [];
-    let turning = 0;
-    let length = 0;
-    for (let h = 0; h < halves; h++) {
-      turns[h] = this.bends[h] + this.arcs[h >> 1].length() * this.lengths[h >> 1] / 2;
-      turning += turns[h];
-      length += this.lengths[h >> 1];
+    const out = new Array(halves).fill(0);
+    const whole = [];
+    for (let h = 0; h < halves; h++) whole[h] = this._corner(h);
+    const shown = whole.slice();
+    for (; spare > 0; spare--) {
+      let worst = 0;
+      for (let h = 1; h < halves; h++) if (shown[h] > shown[worst]) worst = h;
+      shown[worst] = whole[worst] / (++out[worst] + 1);
     }
-    const even = turning > 0.02 ? EVEN_SHARE : 1;
-    const out = new Array(halves);
-    let given = 0;
-    let owed = 0;
-    for (let h = 0; h < halves; h++) {
-      owed += spare * ((1 - even) * turns[h] / Math.max(turning, 1e-9) + even * this.lengths[h >> 1] / length);
-      out[h] = Math.max(0, Math.round(owed) - given);
-      given += out[h];
-    }
-    out[halves - 1] += spare - given;
     return out;
   }
 }

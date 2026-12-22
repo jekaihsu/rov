@@ -5,10 +5,11 @@ import { fitCompactThrusters, restoreOpticalWindows } from './vehicle_details.js
 import { genericVehicleUrl } from './asset_config.js';
 import { loadWorkArm } from './work_arm.js';
 import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchLodQuality } from './model_lod.js';
+import { fitDeckClamp } from './tether/deck_clamp.js';
 
 const point = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
 const defaults = {
-  x1: { id: 'x1', model: 'models/rov.glb', camera_body: [.39, 0, -.03], lamp_body: [[.36, -.12, .02], [.36, .12, .02]], gland_body: [-.38, 0, -.06], arm_mount_body: [.27, 0, .16] },
+  x1: { id: 'x1', model: 'models/rov.glb', camera_body: [.39, 0, -.03], lamp_body: [[.36, -.12, .02], [.36, .12, .02]], gland_body: [.02, 0, -.2], arm_mount_body: [.27, 0, .16] },
   bluerov2_heavy: { id: 'bluerov2_heavy', model: 'models/bluerov2_heavy.glb', camera_body: [.245, 0, -.015], lamp_body: [[.24, -.18, -.09], [.24, .18, -.09]], gland_body: [-.2, 0, -.15], arm_mount_body: [.18, 0, .15] },
   falcon: { id: 'falcon', model: 'models/falcon.glb', camera_body: [.485, 0, -.175], lamp_body: [[.418, -.225, .025], [.418, .225, .025]], gland_body: [-.25, 0, -.27], arm_mount_body: [.30, -.12, .40] },
 };
@@ -388,6 +389,8 @@ export async function createVehicleModel(definition='x1', options={}) {
   // Preserve the legacy X1 centring convention; fleet GLBs are authored about CG.
   if (legacyX1) model.position.sub(legacyX1Centre(model, loadError));
   root.add(model); root.updateMatrixWorld(true);
+  const tetherAnchor = point(def.gland_body);
+  fitDeckClamp(model, tetherAnchor);
   const rotors = collectRotors(model, def);
   if (legacyX1) matchLegacyRotors(rotors, def.thrusters);
   const arm=id==='falcon'?(bindModelArm(root,model) || await standInArm(def.arm_mount_body)):null;
@@ -397,7 +400,7 @@ export async function createVehicleModel(definition='x1', options={}) {
   const lampPivots = [0, 1].map((i) => model.getObjectByName(`lamp_pivot_${i}`)).filter(Boolean);
   const ensureCover = model.userData?.ensureCover || function coverAlreadyLoaded() {};
   return {root,model,rotors,arm,definition:def,loadError,lampAnchors,cameraGimbal,lampPivots,
-    cameraAnchor:point(def.camera_body),tetherAnchor:point(def.gland_body),
+    cameraAnchor:point(def.camera_body),tetherAnchor,
     ensureCover,
     updateArm:(state) => arm?.update(state), dispose:() => disposeTree(root)};
 }

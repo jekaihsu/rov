@@ -48,6 +48,7 @@ export class Cable {
     this._t = new THREE.Vector3();
     this._n = new THREE.Vector3();
     this._b = new THREE.Vector3();
+    this._d = new THREE.Vector3();
     this._c = new THREE.Color();
     this.setOptions(options);
   }
@@ -113,9 +114,7 @@ export class Cable {
     // parallel-transport frames so the tube does not twist
     let k = 0;
     for (let i = 0; i <= S; i++) {
-      T.subVectors(P[Math.min(S, i + 1)], P[Math.max(0, i - 1)]);
-      if (T.lengthSq() < 1e-12) T.set(0, 1, 0);
-      T.normalize();
+      this._heading(i, T);
       if (i === 0) {
         N.set(0, 1, 0); if (Math.abs(T.y) > 0.9) N.set(1, 0, 0);
       }
@@ -137,6 +136,15 @@ export class Cable {
     if (at.color) at.color.needsUpdate = true;
     // frustumCulled is false; a full computeBoundingSphere walk every frame is wasted CPU on long cables.
     this._refreshBounds(P);
+  }
+
+  // Direction of the line at ring i. Rings stand at uneven distances, and the nearer neighbour counts more.
+  _heading(i, out) {
+    const {S, _p: P, _d: step} = this;
+    out.set(0, 0, 0);
+    if (i > 0) out.addScaledVector(step.subVectors(P[i], P[i - 1]), 1 / Math.max(step.lengthSq(), 1e-12));
+    if (i < S) out.addScaledVector(step.subVectors(P[i + 1], P[i]), 1 / Math.max(step.lengthSq(), 1e-12));
+    return out.lengthSq() > 1e-12 ? out.normalize() : out.set(0, 1, 0);
   }
 
   // On frames between full tube updates, move just the first ring with the
