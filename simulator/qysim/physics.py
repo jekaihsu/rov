@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
-from .model_o import demand_thrust, published_thrust
+from .model_o import demand_limits, demand_thrust, published_thrust
 from .vehicles import (
     HYDRO_FITS, MODEL_O_ASSIST_GAIN, VEHICLE_DEFINITIONS, X1_PARAMETERS, X1_THRUSTERS, get_vehicle_definition,
 )
@@ -427,6 +427,12 @@ class Vehicle:
         t = self.B_pinv @ w / self.p.thruster_max
         peak = np.max(np.abs(t))
         return t / peak if peak > 1.0 else t
+
+    def motor_limits(self):
+        """Lowest and highest force fraction the motors can give at the present supply voltage."""
+        if self.thrust_map is not None:
+            return demand_limits(self.supply_voltage, self.p.thruster_max)
+        return (-1.0, 1.0) if self.reach is None else self.reach
 
     def deliverable(self, thrust_cmd: np.ndarray) -> np.ndarray:
         """The part of a force demand the motors can hold: a pair that is weaker astern runs out there.

@@ -82,6 +82,12 @@ def demand_thrust(command, voltage, scale):
     return np.where(np.abs(demand) <= 1e-12, 0.0, np.asarray(delivered, dtype=float))
 
 
+def demand_limits(voltage, scale):
+    """Lowest and highest force demand the sheet can meet at this voltage, as fractions of ``scale``."""
+    column = _column(float(voltage))
+    return max(-1.0, float(column[0]) / scale), min(1.0, float(column[-1]) / scale)
+
+
 def pool_voltage():
     """Voltage where full-forward bollard thrust equals Eq. 18 at input 1 (30.4 N).
 
