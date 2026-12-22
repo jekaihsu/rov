@@ -652,7 +652,7 @@ class Tether:
         self._gather_obstacles()
         contacts = self._reuse_contacts()
         ms, ma, lw = self._node_masses()
-        loads = self._water_loads(lw, fairlead_end) if fairlead_end is not None or self.broken else _FULLY_WET
+        loads = self._water_loads(lw, fairlead_end)
         if len(loads):
             ma *= loads[:, 0] / lw
         column = _NO_COLUMNS
