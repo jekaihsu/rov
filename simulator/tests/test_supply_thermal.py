@@ -36,7 +36,7 @@ class SupplyTests(unittest.TestCase):
         self.assertGreater(power.loaded_v, power.values["derate_v"])
         self.assertAlmostEqual(power.demand_w, power.values["available_w"], places=3)
         state = power.state(sim)
-        self.assertEqual(state["available_w"], 4800)
+        self.assertEqual(state["available_w"], 1800)     # maker's sheet: subsea unit 1.8 kW at most
         self.assertLessEqual(state["demand_w"], state["available_w"])
         np.testing.assert_allclose(out, commands * power.scale)
         # One thruster at full is within its branch limit along the whole rated tether.
@@ -55,17 +55,17 @@ class SupplyTests(unittest.TestCase):
         power = PowerSystem("x1")
         sim = SimpleNamespace(battery=100, tether=SimpleNamespace(length=200))
         rc = RCState(right_switch=2)
-        power.values["total_limit_a"] = 10.0
+        power.values["total_limit_a"] = 1.5              # about 1.1 kW at 750 V, under the 1.8 kW budget
         commands = np.array([1, -.7, .5, -1, .3, .8])
         out = power.apply(sim, commands, rc)
         np.testing.assert_allclose(out / commands, power.scale)
         self.assertGreater(power.scale, 0)
         self.assertLess(power.scale, 1)
-        self.assertAlmostEqual(power.current_a, 10.0)
+        self.assertAlmostEqual(power.current_a, 1.5)
         self.assertFalse(power.voltage_limited)
-        power.values["branch_limit_a"] = 3.0
+        power.values["branch_limit_a"] = 0.5             # half of one full longitudinal motor
         out = power.apply(sim, commands[:1], rc)
-        self.assertAlmostEqual(power.values["thruster_full_w"] * out[0] ** 1.5 / power.loaded_v, 3.0)
+        self.assertAlmostEqual(power.values["thruster_full_w"] * out[0] ** 1.5 / power.loaded_v, 0.5)
 
     def test_battery_has_no_pack_current_limit_or_derate(self):
         # Model O: the published map owns the voltage effect; full forward is never scaled here.

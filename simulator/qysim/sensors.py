@@ -13,7 +13,8 @@ Sensor models (realistic path, the default):
   heading   gyro bias drift fused with a magnetometer through a complementary filter; magnetometer deviation
             from steel in the scene (cube-law dipoles derived from obstacle definitions and the wreck distance
             field); occasional EKF-style "yaw re-aligned" jumps when the anomaly is strong
-  depth     surface zero offset, fresh/salt density setting, quantisation and noise, 50 Hz sample-and-hold
+  depth     surface zero offset, fresh/salt density setting, wave pressure, quantisation and noise, 50 Hz
+            sample-and-hold
   echo      altimeter and forward range as 25 degree cones with a 0.3 m blind zone against terrain and
             obstacles, false returns from fish schools and vegetation
   DVL       four-beam bottom lock with altitude window, slope limit, vegetation, soft mud, aeration, silt,
@@ -35,6 +36,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .flow import wave_number
 from .navigation import wrap_pi
 from .silt import seabed_type_for
 from .thermal import water_temperature
@@ -155,6 +157,24 @@ class SensorFrame:
     @property
     def dvl_valid(self) -> bool:
         return self.dvl_status != "lost"
+
+
+def wave_pressure_head(world, position) -> float:
+    """Metres of water that a passing wave adds at a pressure gauge.
+
+    The dynamic pressure of a progressive linear wave is rho c u: phase speed times the orbital velocity along
+    its travel. A gauge under a crest reads deeper, so a vehicle on depth hold rises and falls with the swell.
+    """
+    current = world.current
+    wave = current.wave
+    if wave is None or not wave.height_m:
+        return 0.0
+    depth = world.seabed_depth
+    omega = math.tau / wave.period_s
+    north, east, _ = wave.velocity(position, current._clock, depth)[0]
+    bearing = math.radians(wave.direction_deg)
+    along = north * math.cos(bearing) + east * math.sin(bearing)
+    return float(along * omega / (wave_number(omega, depth) * G))
 
 
 def stable_seed(seed, vehicle_id: str) -> list:
@@ -522,7 +542,8 @@ class SensorSuite:
         load = sim.vehicle.trim_load
         density = self._site_density if load is None or load.density == RHO else load.density
         self.density_ratio = density / self._calibration_density
-        value = float(sim.vehicle.s.pos[2]) * self.density_ratio + self.zero_offset + self.fault_depth_offset
+        column = float(sim.vehicle.s.pos[2]) + wave_pressure_head(sim.world, sim.vehicle.s.pos)
+        value = column * self.density_ratio + self.zero_offset + self.fault_depth_offset
         value += cfg.depth_temp_m_per_c * (water_temperature(sim.depth) - cfg.depth_reference_c)
         if noise:
             value += float(self.streams["depth"].normal(0.0, cfg.depth_noise_m))
@@ -810,7 +831,7 @@ class SensorSuite:
             f.vel_world = np.zeros(3)
         else:
             f.pos[:2] += f.vel_world[:2] * dt
-        if s.pos[2] < 0.3:
+        if s.pos[2] < 1.0 and sim.surface_depth < 0.3:
             f.pos[:2] = s.pos[:2]                 # GPS fix at the surface resets dead reckoning [assumption]
         f.pos[2] = f.depth
 

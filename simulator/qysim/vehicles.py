@@ -17,6 +17,11 @@ def shaft_time_constant(force_tau):
     return -force_tau / math.log1p(-math.sqrt(-math.expm1(-1.0)))
 
 
+def thrust_rise_time(shaft_tau):
+    """Time for a bollard thrust step to reach 63.2 %, the inverse of ``shaft_time_constant``."""
+    return -shaft_tau * math.log1p(-math.sqrt(-math.expm1(-1.0)))
+
+
 # Keys are the VehicleParams fields this entry overrides. Every value is traced in the calibration note.
 MODEL_O_ASSIST_GAIN = 3.0  # Reference-filter stiffness scale at full acceleration fraction.
 MODEL_O_PARAMS = {
@@ -53,6 +58,25 @@ MODEL_O_SOURCES = {
 
 
 
+# The maker's X1 data sheet (linked from the product page, dated 2026-03-17). These are claims without a test
+# condition or tolerance. They outrank reseller listings and our estimates; none is a measurement.
+_SHEET = '官方規格書（2026-03-17）。廠商宣稱，未附測試條件，非實測'
+X1_SHEET = {
+ 'thrust_ahead_kgf': {'value': 30.0, 'level': 'official', 'source': _SHEET},
+ 'thrust_astern_kgf': {'value': 24.0, 'level': 'official', 'source': _SHEET},
+ 'thrust_lateral_kgf': {'value': 15.0, 'level': 'official', 'source': _SHEET},
+ 'thrust_vertical_kgf': {'value': 21.0, 'level': 'official', 'source': _SHEET},
+ 'speed_ahead_kn': {'value': 4.5, 'level': 'official', 'source': _SHEET},
+ 'speed_astern_kn': {'value': 3.5, 'level': 'official', 'source': _SHEET},
+ 'speed_lateral_kn': {'value': 2.5, 'level': 'official', 'source': _SHEET},
+ 'speed_vertical_kn': {'value': 1.5, 'level': 'official', 'source': _SHEET},
+ 'current_hold_kn': {'value': 4.0, 'level': 'official', 'source': _SHEET + '；前進方向'},
+ 'subsea_power_w': {'value': 1800.0, 'level': 'official', 'source': _SHEET + '；水下端最大總功率，含燈與電子負載'},
+ 'topside_power_w': {'value': 2200.0, 'level': 'official', 'source': _SHEET + '；岸端最大功率'},
+ 'cable_voltage_v': {'value': (700.0, 800.0), 'level': 'official', 'source': _SHEET + '；水下端直流輸入範圍'},
+}
+_KNOT = 0.514444
+
 # Canonical provisional X1 values and evidence levels; no measured data yet.
 X1_PARAMETERS = {'mass': {'value': 30.0, 'level': 'official', 'source': 'real-rov-research.md: X1 官方 ≤30 kg（此處取上限）'},
  'net_buoyancy': {'value': 2.943,
@@ -70,21 +94,24 @@ X1_PARAMETERS = {'mass': {'value': 30.0, 'level': 'official', 'source': 'real-ro
              'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
  'thruster_max': {'value': 148.0,
                   'level': 'estimated',
-                  'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
+                  'source': '暫定：兩具縱向推進器各約 148 N，合計對應官方前進 30 kgf。向量推進器較小，比例見 hydro.rating。'
+                            '非 X1 實測'},
  'motor_tau': {'value': shaft_time_constant(.08), 'level': 'estimated',
                'source': '暫定：沿用原繫樁推力上升時間 0.08 s，以 T ∝ n² 換算槳軸時間常數；待同步記錄轉速／推力'},
  'vmax': {'value': (2.314998, 1.28611, 0.771666),
           'level': 'reseller',
-          'source': 'real-rov-research.md: 經銷商分軸速度；前進亦有官網宣稱'},
- 'wmax': {'value': (2.0943951023931953, 1.5707963267948966, 1.5707963267948966),
+          'source': 'real-rov-research.md: 經銷商分軸速度；官方規格書（2026-03-17）三軸同值'},
+ 'wmax': {'value': (math.radians(84.5), math.radians(63.5), math.radians(90.0)),
           'level': 'estimated',
-          'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
+          'source': '暫定：機身轉動阻尼沿用先前估算（約 20／48／24 N·m·s²）。向量推進器推力減半後，'
+                    '同一阻尼對應的橫滾、俯仰最大角速度由 120／90 降為 84.5／63.5 °/s。非 X1 實測'},
  'quadratic_drag': {'value': None,
                     'level': 'estimated',
                     'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
  'reverse_ratio': {'value': 1.0,
                    'level': 'estimated',
-                   'source': '暫定中性值，不宣稱正反推不對稱；待 x1-measurement-checklist.md 正反推實測'},
+                   'source': '暫定中性值。此欄削弱「負指令」；X1 的縱向推進器負指令才是前進，官方後退 24 kgf 因此改由 '
+                             'hydro.reach 限制後退推力。各推進器正反推差異待 x1-measurement-checklist.md 實測'},
  'thrust_asymmetry': {'value': True,
                       'level': 'estimated',
                       'source': '暫定工程估算；非 X1 實測，見 real-rov-research.md 對齊清單'},
@@ -105,9 +132,10 @@ X1_PARAMETERS = {'mass': {'value': 30.0, 'level': 'official', 'source': 'real-ro
  'hull_radius': {'value': 0.22,
                  'level': 'estimated',
                  'source': 'Blender 重建／工程假設，非實測；見 real-rov-research.md 幾何缺口'},
- 'gland_body': {'value': (-0.38, 0.0, -0.06),
+ 'gland_body': {'value': (0.02, 0.0, -0.20),
                 'level': 'estimated',
-                'source': 'Blender 重建／工程假設，非實測；見 real-rov-research.md 幾何缺口'},
+                'source': '暫定：由廠商影片（水槽與外海布放）目測，承力夾在甲板中線、車身長度中點，'
+                          '纜線在車身中心上方約 0.20 m 離開。讀圖誤差約 ±0.02 m，非 X1 實測'},
  'camera_body': {'value': (0.39, 0.0, -0.03),
                  'level': 'estimated',
                  'source': 'Blender 重建／工程假設，非實測；見 real-rov-research.md 幾何缺口'},
@@ -225,11 +253,29 @@ class HydroFit:
     wake_loss: float      # additional fraction for unit coincident downstream disk
     dry_depth_d: float = -.5   # hub half a diameter above the surface: even the lowest blade is dry
     wet_depth_d: float = 1.    # assumed immersion for ventilation-free operation, in diameters
+    rating: tuple | None = None        # full thrust of each thruster over ``thruster_max``; None: all equal
+    bore: tuple | None = None          # propeller diameter of each thruster over ``diameter``; None: all equal
+    reach: tuple | None = None         # (lowest, highest) force fraction each thruster settles at; None: ±1
+    astern_speed: float | None = None  # published top speed astern [m/s]; None: same drag both ways
+    oblique: float = 1.                # quadratic drag of an axis goes with 0: its own speed, 1: the whole speed
+    munk: float = 0.                   # share of the potential-flow Munk moment a hull with separated flow develops
+    drag_height: tuple | None = None   # z of the line on which (surge, sway) drag acts [m]; None: through the CG
+    rotary_drag: tuple | None = None   # quadratic (roll, pitch, yaw) drag [N m s^2]; None: fitted to ``wmax``
+    coast: tuple | None = None         # propeller slowed only by (water: time to half speed [s], friction: torque
+                                       # over full-speed water torque); None: the driver brakes it
+    reaction: tuple | None = None      # propeller torque of each thruster over (bollard thrust x diameter), signed
+                                       # about its axis; None: the propellers turn in pairs that cancel
 
 
 HYDRO_FITS = {
-    "x1": HydroFit(-.015, (.275, .4, .45), .11, 65., .30, .015, .12),
-    "falcon": HydroFit(-.0475, (1., 1.75, 2.), .14, 50., .30, .015, .12),
+    "x1": HydroFit(-.015, (.275, .4, .45), .11, 65., .30, .015, .12,
+                   rating=(.5, .5, .5, .5, 1., 1.),
+                   bore=(.775, .775, .775, .775, 1., 1.),
+                   reach=((-1., 1.),) * 4 + ((-1., .8),) * 2,
+                   astern_speed=X1_SHEET["speed_astern_kn"]["value"] * _KNOT),
+    "falcon": HydroFit(-.0475, (1., 1.75, 2.), .14, 50., .30, .015, .12,
+                       drag_height=(.069, .069), rotary_drag=(34., 20., 26.), coast=(.09, .008),
+                       reaction=(0., 0., 0., 0., .12)),
     # Table A1 uses coincident principal axes. Published in-water coefficients
     # already include installation effects; allow only residual losses on this fit.
     "bluerov2_heavy": HydroFit(0., ADDED_INERTIA, .076, 65., .08, .002, .03),
@@ -240,16 +286,44 @@ HYDRO_FITS = {
 X1_HYDRO_SOURCES = {
     "added_centre_z": "暫定：流體慣性中心取 CG 上方半個 GM",
     "rotary_added": "暫定：原有效轉動慣量的四分之一歸於附加慣量",
-    "diameter": "暫定：依重建導管外形估算槳徑，m",
-    "rated_rps": "暫定：設計工作點轉速假設，rev/s，待光學轉速計校正",
+    "diameter": "暫定：縱向推進器的槳徑，依重建導管外形估算，m（官方影片可見約 105–115 mm）",
+    "rated_rps": "暫定：縱向推進器設計工作點轉速假設，rev/s，待光學轉速計校正；向量推進器依相同推力係數換算",
     "kt_slope": "暫定：以線性開水域近似，一單位前進比損失三成靜推力",
     "hull_loss": "暫定：機身裝機遮蔽造成的靜推力損失比例",
     "wake_loss": "暫定：同軸近距離雙槳損失比例上界，再依軸距與橫距衰減",
     "dry_depth_d": "暫定：槳心高於水面半個槳徑時全槳離水",
     "wet_depth_d": "暫定：槳心在水面下一個槳徑時吸氣消失",
+    "oblique": "由公開水池紀錄反推，非 X1 實測：同框架小型載具斜向移動時，二次阻力跟著合成速率而不是各軸自己的速率。"
+               "可在 0 到 1 之間自由擬合時得 0.97；沒參與擬合的資料中，最斜的一成片段橫移誤差少 26 %（95 % 區間 19–32 %）。"
+               "單軸運動不受影響",
+    "munk": "暫定：開架機身後方水流分離，勢流的 Munk 俯仰力矩不成立。公開水池紀錄七段迴歸得 −2.3（−3.4 到 −1.4）1/m²，"
+            "勢流要 +33.8。X1 三軸附加質量目前取同值，此項對它沒有作用",
+    "rating": "推論：官方側視圖（±5 %）可見縱向推進器較大，馬達筒徑約 1.4 倍、導管約 1.3 倍；向量取縱向的 0.5 倍"
+              "是為了同時符合官方前進 30、橫移 15、垂直 21 kgf，六具等大做不到。待單具繫樁推力",
+    "bore": "官方側視圖量得向量導管外徑約 118 mm、縱向約 153 mm（±5 %），槳徑比假設相同；"
+            "轉速與馬達延遲依此以同一系列螺旋槳換算",
+    "reach": "官方後退 24 kgf／前進 30 kgf＝0.8，記為縱向推進器正指令（後退）的推力上限；向量推進器正反差異未公布",
+    "astern_speed": "官方後退 3.5 kn。後退推力與極速反推的二次阻力約為前進的 1.35 倍，待拖曳或滑行試驗",
 }
 
+# The two entries above that restate the maker's sheet. All others are estimates.
+X1_HYDRO_OFFICIAL = ("reach", "astern_speed")
+
 X1_THRUSTERS = X1_PARAMETERS["thrusters"]["value"]
+
+
+# Hull and shaft values of the larger vehicle that go beyond an estimate from its frame. They come from the one
+# published identification of its class: Proctor 2014 (University of Victoria), 116 kg with a sled underneath.
+FALCON_HYDRO_SOURCES = {
+    "drag_height": "同級公開值換算：Proctor 2014 表 3.1、3.12 的前進阻力作用線在推進器軸線上方 6 mm，照此取在推力線上方；"
+                   "橫移作用線受其掛架影響不能沿用，暫設與前進相同",
+    "rotary_drag": "同級公開值換算：Proctor 2014 表 3.12 橫搖 101.6、俯仰 59.9、偏航 76.9 N·m·s²，"
+                   "依排水體積比 (60/116)^(5/3) 縮小，暫定",
+    "coast": "同級公開值換算：Proctor 2014 圖 3.3，無轉速控制的推進器由 100 % 降到 0 約 1 s，靠水阻與摩擦減速；"
+             "此組使轉速 0.4 s 剩兩成、1.5 s 停止，摩擦取最小可維持推力的比例，暫定",
+    "reaction": "Proctor 2014 第 3.3.4 節：槳的反作用力矩以垂直推進器使機體偏航最明顯，但未給數值。0.12 由滿推力所需軸功率估算"
+                "（約 0.10–0.2），旋向是假設；四具水平推進器假設成對抵消。暫定",
+}
 
 # Trim inputs. Every value is provisional: none is an X1 measurement. The published vehicle
 # (mass, net_buoyancy, gm) is the seawater baseline with the camera and lamps already inside it.
@@ -385,5 +459,6 @@ BENCHMARK_HEAVY = replace(
 
 from .evidence import validate_catalog
 
+validate_catalog('X1_SHEET', X1_SHEET)
 validate_catalog('X1_PARAMETERS', X1_PARAMETERS)
 validate_catalog('X1_TETHER_PARAMETERS', X1_TETHER_PARAMETERS)

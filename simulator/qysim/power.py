@@ -10,8 +10,9 @@ commands by one non-negative factor, so the commanded thrust direction is preser
 Battery vehicles keep a state of charge, now integrated from the total supply current, with a loaded
 low-voltage cutoff and restart hysteresis.
 
-All numbers are provisional engineering assumptions, labelled with their source. X1 supply voltage,
-power, conductor resistance and protection thresholds are unpublished; see
+X1's total subsea power and its supply voltage range come from the maker's data sheet (claims, not
+measurements). Everything else is a provisional engineering assumption, labelled with its source: motor
+input power, conductor resistance and protection thresholds are unpublished; see
 ``docs/reference/x1-measurement-checklist.md`` (PF section).
 """
 from __future__ import annotations
@@ -25,12 +26,14 @@ LIGHT_LEVELS = (0.0, 0.55, 1.0)    # right_switch 0/1/2, same fractions as the v
 BATTERY_RESTART_PERCENT = 2.0      # cutoff hysteresis (assumption)
 
 _ASSUMPTION = "暫定工程假設；非實測"
+_SHEET = "官方規格書（2026-03-17），廠商宣稱、非實測"
 POWER_PROFILES = {
     "x1": {
         "type": {"value": "tether", "source": "real-rov-research.md: X1 由纜線供電、無電池"},
-        "available_w": {"value": 4800.0, "source": _ASSUMPTION + "：X1 供電功率未公開；約可同時供應燈光、"
-                                                      "電子負載與全部推進器滿推力的 60%"},
-        "thruster_full_w": {"value": 1290.0, "source": _ASSUMPTION + "：暫定推力 148 N ÷ 約 0.115 N/W"},
+        "available_w": {"value": 1800.0, "source": _SHEET + "：水下端最大總功率 1.8 kW，燈與電子負載含在內"},
+        "thruster_full_w": {"value": 750.0, "source": _ASSUMPTION + "：由官方前進 30 kgf 與 1.8 kW 反推，縱向推進器"
+                                                      "滿推力 148 N 約 750 W（關燈時剛好用完）。同尺寸公開推進器"
+                                                      "（114.5 mm 槳、16.1 kgf、1044 W）換算約 950 W，故屬偏樂觀的上限"},
         "light_w": {"value": 60.0, "source": _ASSUMPTION + "：每盞 6000 lm（經銷商）÷ 約 100 lm/W"},
         "lights": {"value": 2, "source": "經銷商：兩盞 LED"},
         "hotel_w": {"value": 50.0, "source": _ASSUMPTION + "：相機、電子艙、通訊模組"},
@@ -64,17 +67,23 @@ def loaded_voltage(source, resistance, watts):
 # Current limits refer to the vehicle input bus, including equivalent branch currents
 # upstream of the onboard converters. Cable resistance is for BOTH conductors per paid-out metre.
 #
-# Tether sizing rule (provisional, X1 data pending): the published X1 operating range is a 350 m
-# tether with full performance. The source voltage and topside current limit are therefore the
-# smallest round values that still deliver ``available_w`` through 350 m of the assumed conductor
-# while the vehicle bus stays above the converter derate threshold. A 300 V source cannot: its
-# maximum transfer through 6.3 ohm is 3.6 kW, and the vehicle would lose most thrust at full
-# tether, which the published 4 kn current-holding claim contradicts.
+# X1: the sheet gives 700-800 V DC into the vehicle, at most 1.8 kW there and at most 2.2 kW topside.
+# The source sits at the middle of that range. The topside current limit is what 2.2 kW leaves after an
+# assumed 85 % conversion, and it still delivers the full 1.8 kW through 350 m of the assumed conductor.
+# Converter dropout and derating stay at the assumed 50 % and 60 % of the nominal source.
 #
 # Battery vehicles have no command derate band and no separate pack current limit. The published
 # propeller map is the place where bus voltage changes thrust, and it stays on its nominal sheet
 # (``bus_v`` is left None, see PowerSystem.__init__); a command derate here would invent a second,
 # unpublished voltage effect. Only the loaded low-voltage cutoff remains.
+TETHER_SUPPLY = {      # nominal source volts, topside current limit in amperes
+    "x1": (750.0, 2.48),
+    "falcon": (400.0, 11.0),
+}
+SUPPLY_SOURCES = {
+    "source_v": _SHEET + "：水下端輸入 700–800 V DC，取中值",
+    "total_limit_a": _ASSUMPTION + "：岸端最大 2.2 kW（官方）× 假設轉換效率 0.85 ÷ 750 V",
+}
 for model, profile in POWER_PROFILES.items():
     battery = profile["type"]["value"] == "battery"
     full_w = profile["thruster_full_w"]["value"]
@@ -91,21 +100,24 @@ for model, profile in POWER_PROFILES.items():
             "internal_ohm": 0.010,
         }
     else:
+        source_v, topside_limit_a = TETHER_SUPPLY[model]
+        derate_v = 0.6 * source_v
         estimates = {
-            "cutoff_v": 200.0,
-            "derate_v": 240.0,
+            "cutoff_v": 0.5 * source_v,
+            "derate_v": derate_v,
             "restart_margin_v": 10.0,
             # A full single thruster is deliverable down to the start of the derate band.
-            "branch_limit_a": math.ceil(10.0 * full_w / 240.0) / 10.0,
-            "total_limit_a": 17.0 if model == "x1" else 11.0,
+            "branch_limit_a": math.ceil(10.0 * full_w / derate_v) / 10.0,
+            "total_limit_a": topside_limit_a,
             "camera_w": 12.0,
             "sensors_w": 10.0,
-            "source_v": 400.0,
+            "source_v": source_v,
             "loop_ohm_m": 0.018,
         }
     estimates.update(record_w=2.0, gimbal_w=2.0)
     for key, value in estimates.items():
-        profile[key] = {"value": value, "source": _ASSUMPTION + "；見 x1-measurement-checklist.md PF"}
+        source = SUPPLY_SOURCES.get(key) if model == "x1" else None
+        profile[key] = {"value": value, "source": source or _ASSUMPTION + "；見 x1-measurement-checklist.md PF"}
     if battery:
         # Match 0.004 percent/s at the legacy full-charge, lamps-off idle operating point
         # (pinned by test_power). See the PF checklist for the endurance question this leaves open.
@@ -165,6 +177,36 @@ class PowerSystem:
         supply = max(0.0, min(1.0, sim.battery / 100.0))
         return self.values["available_w"] * supply
 
+    @staticmethod
+    def _branch_size(sim):
+        """Rated input of each motor over ``thruster_full_w``, or None when all motors are alike.
+
+        Bollard input power goes with T^1.5 / D, so a half-size thruster draws less than half.
+        """
+        fit = getattr(getattr(sim, "vehicle", None), "fit", None)
+        if fit is None or fit.rating is None:
+            return None
+        return np.array(fit.rating) ** 1.5 / np.array(fit.bore)
+
+    @staticmethod
+    def _motor_reach(sim, thr):
+        """The demand each motor driver passes on: a thruster that is weaker astern runs out there."""
+        limit = getattr(getattr(sim, "vehicle", None), "deliverable", None)
+        return thr if limit is None else limit(thr)
+
+    @staticmethod
+    def _motor_load(sim, thr):
+        """Input power of each motor over its own rating at the commanded force.
+
+        A propeller that is weaker astern turns at rated speed and draws rated power to give its reduced
+        thrust: published bollard sheets list one current for both directions at full throttle.
+        """
+        magnitude = np.abs(thr)
+        reach = getattr(getattr(sim, "vehicle", None), "reach", None)
+        if reach is not None:
+            magnitude = magnitude / np.where(thr < 0.0, -reach[0], reach[1])
+        return magnitude ** 1.5
+
     def apply(self, sim, thr: np.ndarray, rc) -> np.ndarray:
         """Reserve accessories first, then preserve signed thrust ratios under all limits."""
         p = self.values
@@ -198,6 +240,7 @@ class PowerSystem:
         self.voltage_limited = False
         self.scale = 1.0
         self.limited = False
+        thr = self._motor_reach(sim, thr)
         if not self.lights_on:
             self.loaded_v = 0.0 if self.tripped else source
             self.scale = 0.0
@@ -214,8 +257,11 @@ class PowerSystem:
         magnitude = np.abs(thr)
         peak = float(magnitude.max())
         full_w = p["thruster_full_w"]
-        self.motor_load = magnitude ** 1.5
-        requested = full_w * float(np.sum(self.motor_load))
+        self.motor_load = self._motor_load(sim, thr)
+        size = self._branch_size(sim)
+        input_load = self.motor_load if size is None else self.motor_load * size
+        branch_peak = peak if size is None else float(input_load.max()) ** (2.0 / 3.0)
+        requested = full_w * float(np.sum(input_load))
         self.thruster_w = min(requested, max(0.0, budget - auxiliary))
 
         if requested:
@@ -223,9 +269,9 @@ class PowerSystem:
             # below the shared budget. Lower power raises bus voltage monotonically.
             def feasible(watts):
                 voltage = loaded_voltage(source, resistance, auxiliary + watts)
-                fraction = peak * (watts / requested) ** (2.0 / 3.0)
-                branch_ok = full_w * fraction ** 1.5 <= voltage * p["branch_limit_a"]
-                return fraction <= self._voltage_cap(voltage), branch_ok
+                share = (watts / requested) ** (2.0 / 3.0)
+                branch_ok = full_w * (branch_peak * share) ** 1.5 <= voltage * p["branch_limit_a"]
+                return peak * share <= self._voltage_cap(voltage), branch_ok
 
             voltage_ok, current_ok = feasible(self.thruster_w)
             if not (voltage_ok and current_ok):

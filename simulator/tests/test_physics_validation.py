@@ -84,7 +84,7 @@ class TestPhysicsValidation(unittest.TestCase):
             vehicle.s.pos[2] = 10
             p = vehicle.p
             command = -np.eye(len(vehicle.thrusters))[0]
-            vehicle.step(p.motor_tau, command)
+            vehicle.step(float(vehicle.motor_lag[0]), command)
             expected = command * p.thruster_max * (1 - np.exp(-1))**2
             np.testing.assert_allclose(vehicle.s.thrust, expected * (1 - vehicle.fit.hull_loss))
 

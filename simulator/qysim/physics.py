@@ -5,9 +5,9 @@ Frames
     world NED: x north, y east, z down (origin at the local geodetic reference)
 
 The thruster layout is the X1-class vectored layout measured from the Blender
-reconstruction: four diagonal thrusters tilted in 3-D plus two longitudinal ones.
-Nominal independent-axis speeds use provisional reseller targets (forward 4.5 kn,
-lateral 2.5 kn, vertical 1.5 kn) to fit drag. Coupled free-body speeds can differ;
+reconstruction: four diagonal thrusters tilted in 3-D plus two larger longitudinal ones.
+Drag is fitted to the maker's thrust and speed pairs (ahead 30 kgf at 4.5 kn, astern 24 at 3.5,
+lateral 15 at 2.5, vertical 21 at 1.5). Those are claims, and coupled free-body speeds can differ;
 these fits are not experimental validation of complete vehicle motion.
 """
 
@@ -206,7 +206,8 @@ class VehicleState:
     q: np.ndarray = field(default_factory=lambda: np.array([1.0, 0, 0, 0]))
     vel: np.ndarray = field(default_factory=lambda: np.zeros(3))          # body m/s
     omega: np.ndarray = field(default_factory=lambda: np.zeros(3))        # body rad/s
-    thrust: np.ndarray = field(default_factory=lambda: np.zeros(len(THRUSTERS)))  # N
+    # N for a full-size thruster. Multiply by ``Vehicle.rating`` for the force of a smaller one.
+    thrust: np.ndarray = field(default_factory=lambda: np.zeros(len(THRUSTERS)))
     accel: np.ndarray = field(default_factory=lambda: np.zeros(3))        # body m/s^2 (specific force w/o gravity)
 
 
@@ -220,7 +221,10 @@ class Vehicle:
         self.thrusters = self.definition.thrusters
         self.capabilities = self.definition.capabilities
         self.p = params or VehicleParams(**self.definition.params)
-        self.B = allocation_matrix(self.thrusters)
+        self.fit = HYDRO_FITS[self.model_id]
+        mounts = allocation_matrix(self.thrusters)
+        self._size_thrusters()
+        self.B = mounts if self.fit.rating is None else mounts * self.rating
         # Optimize only independently controlled axes. Falcon cannot cancel
         # horizontal-thrust roll/pitch moments; asking the inverse to do so
         # would unnecessarily sacrifice attainable surge/sway authority.
@@ -241,14 +245,16 @@ class Vehicle:
         self.disk_surface = None           # optionally (NED waterline depths, local unit down normals)
         self.disk_current_ned = None        # local ambient flow at each propeller hub
         self.current_points = None          # optional (body points (k,3), world currents (k,3))
+        self.unsteady = None                # optional unsteady.Unsteadiness: wake shedding and uneven motors
+        self.waterline = None               # optional waterline.Waterline: floats at the surface instead of stopping
         self.seabed_depth = 30.0            # m
         m = self.p.mass
         self.M = np.array([m + a for a in self.p.added_mass])
         self.I = np.array(self.p.inertia)
-        self.fit = HYDRO_FITS[self.model_id]
         # Transform added-fluid kinetic energy from its principal centre to CG.
         transform = np.eye(6)
         transform[:3, 3:] = -skew((0., 0., self.fit.added_centre_z))
+        self._added_centre = np.array((0., 0., self.fit.added_centre_z))
         principal = np.diag((*self.p.added_mass, *self.fit.rotary_added))
         self._bare_added = transform.T @ principal @ transform
         self._bare_rigid = np.diag([m, m, m, *(self.I - self.fit.rotary_added)])
@@ -257,20 +263,51 @@ class Vehicle:
         self.shaft = np.zeros(len(self.thrusters))  # signed fraction of rated shaft speed
         self.efflux_ratio = np.ones(len(self.thrusters))  # propeller over delivered thrust, last step
         self.disks = np.array([position for _, position, _ in self.thrusters])
-        self.axes = self.B[:3].T
+        self.axes = mounts[:3].T
+        self._hub_arms = mounts[3:].T
+        # (lowest, highest) force fraction of each motor, or None when both directions reach full scale.
+        self.reach = None if self.fit.reach is None else np.array(self.fit.reach, float).T
+        self._reaction = None           # N m on the hull per newton of bollard thrust, one row per thruster
+        if self.fit.reaction is not None:
+            self._reaction = (np.array(self.fit.reaction) * self.bore)[:, None] * self.axes
         # Beyond this depth all hubs clear the ventilation band at any attitude.
         reach = float(np.linalg.norm(self.disks, axis=1).max())
-        self._full_immersion_depth = reach + self.fit.diameter * self.fit.wet_depth_d
+        self._full_immersion_depth = reach + float(self.bore.max()) * self.fit.wet_depth_d
         # i is the receiving disk, j the source. Positive thrust sheds a jet along -axis.
         delta = self.disks[:, None, :] - self.disks[None, :, :]
         axial = np.sum(delta * self.axes, axis=2)
         radial = np.linalg.norm(delta - axial[:, :, None] * self.axes, axis=2)
-        overlap = np.exp(-(radial / self.fit.diameter) ** 2) / (1 + abs(axial) / self.fit.diameter)
+        overlap = np.exp(-(radial / self.bore) ** 2) / (1 + abs(axial) / self.bore)
         self.forward_wake = overlap * (axial < 0)
         self.reverse_wake = overlap * (axial > 0)
         # authority per wrench axis with every thruster at full scale
         self.authority = self._authority()
         self._fit_drag()
+
+    def _size_thrusters(self):
+        """Rated force, propeller, shaft speed and lag of each thruster; ``fit`` and ``p`` describe the largest.
+
+        Commands, shaft speeds and ``s.thrust`` are fractions of a thruster's own rating times
+        ``thruster_max``, so a smaller thruster is smaller in its column of B and in its wash. Propellers of
+        one family share Kt (T ~ n^2 D^4), and the lag J w / 2Q then goes with 1 / n.
+        """
+        count = len(self.thrusters)
+        self.rating = np.ones(count) if self.fit.rating is None else np.array(self.fit.rating, float)
+        self.bore = np.full(count, self.fit.diameter)
+        self.rated_rps = np.full(count, self.fit.rated_rps)
+        self._lag_ratio = None
+        if self.fit.bore is not None:
+            size = np.array(self.fit.bore, float)
+            pace = np.sqrt(self.rating) / size ** 2
+            self.bore *= size
+            self.rated_rps *= pace
+            self._lag_ratio = 1.0 / pace
+
+    @property
+    def motor_lag(self):
+        """Shaft time constant of each thruster [s]."""
+        ratio = np.ones(len(self.thrusters)) if self._lag_ratio is None else self._lag_ratio
+        return self.p.motor_tau * ratio
 
     @property
     def trim_load(self):
@@ -283,6 +320,8 @@ class Vehicle:
         self.density_ratio = 1.0 if load is None else load.density / RHO
         self._trimmed_rigid = self._bare_rigid if load is None else load.rigid_matrix(self._bare_rigid)
         self.added_matrix = self._bare_added * self.density_ratio
+        # Equal added mass in all directions has no Munk moment to correct.
+        self._no_munk = 0.0 if np.ptp(self.p.added_mass) == 0.0 else 1.0 - self.fit.munk
         self._update_matrices()
 
     def _update_matrices(self):
@@ -325,8 +364,8 @@ class Vehicle:
         delta = (np.asarray(flows) - self.current_ned) @ rotation
         reference = v_rel + points @ skew(self.s.omega).T
         local = reference - delta
-        quadratic = np.abs(reference) * reference - np.abs(local) * local
-        force = (lin[:3] * delta + self.quad_drag * quadratic) / len(points)
+        quadratic = self.quadratic_drag(reference) - self.quadratic_drag(local)
+        force = (lin[:3] * delta + quadratic) / len(points)
         # Same row-wise r × F and reduction order, without np.cross's axis moves and broadcasting.
         x, y, z = np.asarray(points).T
         fx, fy, fz = force.T
@@ -335,6 +374,36 @@ class Vehicle:
         moments[:, 1] = z * fx - x * fz
         moments[:, 2] = x * fy - y * fx
         return force.sum(axis=0), moments.sum(axis=0)
+
+    def quadratic_drag(self, velocity):
+        """Quadratic resistance for velocities (..., 3), with the astern coefficient where surge is negative."""
+        coefficient = self.quad_drag
+        if self.astern_drag is not None:
+            coefficient = np.broadcast_to(coefficient, velocity.shape).copy()
+            coefficient[..., 0] = np.where(velocity[..., 0] < 0., self.astern_drag, coefficient[..., 0])
+        return coefficient * velocity * self.drag_speed(velocity)
+
+    def drag_speed(self, velocity):
+        """Speed that sizes the quadratic drag on each axis, for velocities (..., 3).
+
+        Behind a blunt hull the pressure goes with the whole speed, so moving ahead also makes the hull stiffer
+        sideways. On a pure axis the two readings agree and a coefficient fitted there keeps its meaning.
+        """
+        share = self.fit.oblique
+        own = np.abs(velocity)
+        if share == 0.0:
+            return own
+        if velocity.ndim == 1:
+            whole = math.sqrt(velocity @ velocity)
+        else:
+            whole = np.sqrt(np.einsum("...i,...i->...", velocity, velocity))[..., None]
+        return share * whole + (1.0 - share) * own
+
+    def drag_coefficients(self, v_rel):
+        """Quadratic coefficients for one relative velocity: the bow and the stern do not resist alike."""
+        if self.astern_drag is None or v_rel[0] >= 0.:
+            return self.quad_drag
+        return self._astern_quad_drag
 
     def _authority(self) -> np.ndarray:
         """Largest achievable force/torque along each wrench axis (thrusters saturated)."""
@@ -359,6 +428,14 @@ class Vehicle:
         peak = np.max(np.abs(t))
         return t / peak if peak > 1.0 else t
 
+    def deliverable(self, thrust_cmd: np.ndarray) -> np.ndarray:
+        """The part of a force demand the motors can hold: a pair that is weaker astern runs out there.
+
+        The motor drivers (``PowerSystem.apply``) use this between the flight controller and ``step``. The
+        mixer does not know the limit, so a saturated demand loses force instead of being re-shared.
+        """
+        return thrust_cmd if self.reach is None else np.clip(thrust_cmd, *self.reach)
+
     def step(self, dt: float, thrust_cmd: np.ndarray, extra_wrench: np.ndarray | None = None,
              *, hull_contact: bool = False) -> None:
         """Advance ``dt`` seconds. ``extra_wrench`` is an external body-frame [F; M]
@@ -369,18 +446,39 @@ class Vehicle:
         current_body = q_rot(q_inv, self.current_ned)
         v_rel = s.vel - current_body
         rotation = q_matrix(s.q)
+        dry = None if self.waterline is None else self.waterline.exposed(s.pos, rotation)
         immersion, moments = self._surface_loading(rotation)
         shaft, thrust, efflux_ratio = self._installed_thrust(dt, thrust_cmd, v_rel, rotation, immersion)
-        wrench = self.B @ thrust
+        if self.unsteady is None:
+            wrench = self.B @ thrust
+        else:
+            # ``s.thrust`` stays the nominal force; what differs from motor to motor only reaches the hull.
+            swirl = self.unsteady.fit.length * .5 * s.omega
+            speed = math.sqrt(v_rel @ v_rel + swirl @ swirl)
+            buffet, strength = self.unsteady.step(dt, speed, RHO * self.density_ratio)
+            wrench = self.B @ (thrust * strength)
+            wrench += buffet if dry is None else buffet * (1.0 - self.waterline.bulk @ dry)
         if moments is not None:
-            wrench[3:] += thrust @ moments
+            wrench[3:] += (thrust * self.rating) @ moments
+        if self._reaction is not None:
+            torque = p.thruster_max * shaft * np.abs(shaft)
+            wrench[3:] += (torque if immersion is None else torque * immersion) @ self._reaction
         if extra_wrench is not None:
             wrench += extra_wrench
         F, Mt = wrench[:3], wrench[3:]
 
         lin = np.array(p.linear_drag)
-        F_drag = -lin[:3] * v_rel - self.quad_drag * v_rel * np.abs(v_rel)
+        quad_drag = self.drag_coefficients(v_rel)
+        height = self.fit.drag_height
+        v_drag = v_rel
+        if height is not None:
+            # Taking the speed at the point where the drag acts keeps the pair of force and moment dissipative.
+            v_drag = v_rel + (s.omega[1] * height[0], -s.omega[0] * height[1], 0.0)
+        pace = self.drag_speed(v_drag)
+        F_drag = -lin[:3] * v_drag - quad_drag * v_drag * pace
         M_drag = -lin[3:] * s.omega - self.quad_rdrag * s.omega * np.abs(s.omega)
+        if height is not None:
+            M_drag += (-height[1] * F_drag[1], height[0] * F_drag[0], 0.0)
         if self.current_points is not None:
             F_shear, M_shear = self._uneven_flow_wrench(v_rel, lin, rotation)
             F_drag = F_drag + F_shear
@@ -404,22 +502,40 @@ class Vehicle:
         else:
             F_buoy, M_right, displaced, _ = load.dynamics(up_body)
 
+        added_matrix, mass_matrix = self.added_matrix, self.mass_matrix
+        wet = 1.0
+        if dry is not None:
+            F_dry, M_dry, afloat, wet = self.waterline.lost(dry, up_body, displaced * G)
+            F_buoy, M_right = F_buoy + F_dry, M_right + M_dry
+            displaced *= afloat
+            F_drag, M_drag = F_drag * wet, M_drag * wet
+            added_matrix = added_matrix * wet
+            mass_matrix = self.rigid_matrix + added_matrix
+
         nu = np.concatenate((s.vel, s.omega))
         relative = np.concatenate((v_rel, s.omega))
-        rigid_matrix, mass_matrix = self.rigid_matrix, self.mass_matrix
+        rigid_matrix = self.rigid_matrix
         rigid_c = momentum_coriolis(rigid_matrix @ nu)
-        added_c = momentum_coriolis(self.added_matrix @ relative)
+        added_momentum = added_matrix @ relative
+        added_c = momentum_coriolis(added_momentum)
         loads = np.concatenate((F + F_drag + F_buoy, Mt + M_drag + M_right))
         loads -= rigid_c @ nu + added_c @ relative
+        if self._no_munk:
+            # Potential flow turns a hull broadside to its path. Behind a blunt open frame the flow separates
+            # and that couple does not appear (docs/reference/real-flight.md, regression on recorded flights).
+            centre = v_rel + cross3(s.omega, self._added_centre)
+            loads[3:] += self._no_munk * cross3(centre, added_momentum[:3])
         fluid_accel = q_rot(q_inv, self.current_accel_ned)
-        loads += self.added_matrix[:, :3] @ (fluid_accel - cross3(s.omega, current_body))
+        loads += added_matrix[:, :3] @ (fluid_accel - cross3(s.omega, current_body))
         loads[:3] += displaced * fluid_accel
 
         # Semi-implicit Euler. Freeze momenta and drag magnitudes, solve for the
         # new velocity. Skew C does no work and the drag diagonal is nonnegative.
-        damping = lin + np.concatenate((self.quad_drag, self.quad_rdrag)) * abs(relative)
+        damping = lin + np.concatenate((quad_drag * pace, self.quad_rdrag * abs(s.omega)))
         if self.density_ratio != 1.0:
             damping *= self.density_ratio
+        if dry is not None:
+            damping *= wet
         # Both Coriolis matrices are skew-symmetric with a zero diagonal.
         implicit = rigid_c + added_c
         implicit.flat[::7] = damping
@@ -450,7 +566,7 @@ class Vehicle:
         s.pos = s.pos + v_world * dt
 
         # surface and seabed limits (``vel`` is velocity over ground: drop its vertical part)
-        if s.pos[2] < 0.0:
+        if s.pos[2] < 0.0 and self.waterline is None:
             s.pos[2] = 0.0
             if v_world[2] < 0:
                 s.vel = q_rot(q_conj(s.q), v_world * np.array([1, 1, 0]))
@@ -468,7 +584,10 @@ class Vehicle:
         Fitting to bollard authority and then applying those losses again undershoots the speed.
         Rotational drag stays on the bollard-moment fit. Re-fitting it to the slowed disks would
         cut pitch damping, and the open-loop pitch mode is already the stability limit.
+        A published top speed astern gets its own surge coefficient from the thrust left astern.
         """
+        self.astern_drag = None
+        self._astern_quad_drag = None
         if self.p.quadratic_drag is not None:
             self.quad_drag = np.asarray(self.p.quadratic_drag[:3], float)
             self.quad_rdrag = np.asarray(self.p.quadratic_drag[3:], float)
@@ -477,6 +596,8 @@ class Vehicle:
         rate = np.asarray(self.p.wmax, float)
         linear_moment = np.asarray(self.p.linear_drag[3:], float)
         self.quad_rdrag = np.maximum((moment - linear_moment * rate) / rate ** 2, 0.05)
+        if self.fit.rotary_drag is not None:
+            self.quad_rdrag[:] = self.fit.rotary_drag
         saved_pos = self.s.pos.copy()
         saved_q = self.s.q.copy()
         self.s.pos = np.array([0.0, 0.0, 10.0])
@@ -488,17 +609,26 @@ class Vehicle:
         for axis, name in enumerate(names):
             if name not in self.capabilities or speed[axis] <= 1e-9:
                 continue
-            command = self.allocate(np.eye(6)[axis])
-            shaft = self._settled_shaft(command)
-            velocity = np.zeros(3)
-            velocity[axis] = speed[axis]
-            gain = self._installation_gain(shaft, velocity, np.zeros(3))
-            thrust = self.p.thruster_max * shaft * np.abs(shaft) * gain
-            force = float((self.B @ thrust)[axis])
+            force = self._settled_force(axis, speed[axis])
             drag[axis] = max((force - linear[axis] * speed[axis]) / speed[axis] ** 2, 1.0)
         self.quad_drag = drag
+        astern = self.fit.astern_speed
+        if astern is not None:
+            force = -self._settled_force(0, -astern)
+            self.astern_drag = max((force - linear[0] * astern) / astern ** 2, 1.0)
+            self._astern_quad_drag = np.array([self.astern_drag, *drag[1:]])
         self.s.pos = saved_pos
         self.s.q = saved_q
+
+    def _settled_force(self, axis, speed):
+        """Installed force along one body axis with the stick held over and the hull moving at ``speed``."""
+        command = self.deliverable(self.allocate(math.copysign(1., speed) * np.eye(6)[axis]))
+        shaft = self._settled_shaft(command)
+        velocity = np.zeros(3)
+        velocity[axis] = speed
+        gain = self._installation_gain(shaft, velocity, np.zeros(3))
+        thrust = self.p.thruster_max * shaft * np.abs(shaft) * gain
+        return float((self.B @ thrust)[axis])
 
     def _settled_shaft(self, command):
         """Shaft fraction at which bollard thrust would match the force demand."""
@@ -512,12 +642,12 @@ class Vehicle:
 
     def _flow_factor(self, shaft, v_rel, omega, rotation=None, immersion=None):
         """Per-disk factor from advance ratio, hull shadow and wake, for a fully wetted disk."""
-        inflow = self.axes @ v_rel + self.B[3:].T @ omega
+        inflow = self.axes @ v_rel + self._hub_arms @ omega
         if rotation is not None and self.disk_current_ned is not None:
             # Body-relative inflow at r_i is v + omega x r_i - R.T @ u_water(r_i).
             delta = (self.disk_current_ned - self.current_ned) @ rotation
             inflow -= np.einsum("ij,ij->i", self.axes, delta)
-        denom = np.maximum(np.abs(shaft), 1e-12) * self.fit.rated_rps * self.fit.diameter
+        denom = np.maximum(np.abs(shaft), 1e-12) * self.rated_rps * self.bore
         advance = np.sign(shaft) * inflow / denom
         # Wake speed scales with sqrt(thrust). A spinning but dry source cannot block a wet neighbour.
         source = shaft if immersion is None else shaft * np.sqrt(immersion)
@@ -547,16 +677,16 @@ class Vehicle:
             surface, normals = self.disk_surface
             # Project the vertical separation onto the tangent plane normal at each hub.
             depth = (depth - surface) * normals[:, 2]
-        diameter = self.fit.diameter
-        fully_wet = diameter * self.fit.wet_depth_d
-        if depth.min() >= fully_wet:
+        if (depth >= self.bore * self.fit.wet_depth_d).all():
             return None, None
         immersion = np.ones_like(self.shaft)
         moments = np.zeros_like(self.disks)
-        radius = diameter * .5
         for i, z in enumerate(depth):
+            diameter = self.bore[i]
+            fully_wet = diameter * self.fit.wet_depth_d
             if z >= fully_wet:
                 continue
+            radius = diameter * .5
             axis = self.axes[i]
             down = rotation[2] if self.disk_surface is None else normals[i] @ rotation
             in_plane = down - (down @ axis) * axis
@@ -588,14 +718,26 @@ class Vehicle:
         neighbouring disk and the advance-ratio loss of the force on the vehicle do not shrink it.
         A dry disk sheds no jet. ``s.thrust`` is the delivered force; the last step's flow factor
         converts it back, so a thrust written straight into ``s.thrust`` is its own wash.
+        Like ``s.thrust`` it is referred to a full-size thruster; the jet carries ``rating`` times this.
         """
         return self.s.thrust * self.efflux_ratio
 
     def _installed_thrust(self, dt, thrust_cmd, v_rel, rotation, immersion):
         """First-order shaft speed, instantaneous installed propeller force and its wash ratio."""
         rpm_target = self._settled_shaft(thrust_cmd)
-        blend = -math.expm1(-dt / self.p.motor_tau)
+        if self._lag_ratio is None:
+            blend = -math.expm1(-dt / self.p.motor_tau)
+        else:
+            blend = -np.expm1(-dt / self.motor_lag)
         shaft = self.shaft + (rpm_target - self.shaft) * blend
+        if self.fit.coast is not None:
+            # A driver without a speed loop never brakes: told to slow down, the propeller only loses speed to
+            # water and friction, J dw/dt = -k w^2 - f. A demand in the other direction is still driven.
+            seconds, friction = self.fit.coast
+            speed = np.abs(self.shaft)
+            slowing = (rpm_target * self.shaft >= 0.0) & (np.abs(rpm_target) < speed)
+            free = np.maximum(speed - (speed * speed + friction) * dt / seconds, np.abs(rpm_target))
+            shaft = np.where(slowing, np.copysign(free, self.shaft), shaft)
         flow = self._flow_factor(shaft, v_rel, self.s.omega, rotation, immersion)
         thrust = self.p.thruster_max * shaft * np.abs(shaft) * flow
         if immersion is not None:

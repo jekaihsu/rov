@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .stabiliser import Stabiliser
 from .station import StationLock, allocate_limited_station
 from .physics import Vehicle, q_conj, q_mul, q_rot, q_from_euler, q_to_euler
 
@@ -57,6 +58,7 @@ class FlightController:
         self.v = vehicle
         self.station = StationLock()
         self.g = gains or ControllerGains()
+        self.stabiliser = Stabiliser(vehicle, self.g)
         self.q_hold = vehicle.s.q.copy()
         self.depth_hold: float | None = None
         self.last_wrench = np.zeros(6)
@@ -156,7 +158,11 @@ class FlightController:
         self.velocity_integral = (old_integral + integration_error * dt).clip(-max_acceleration, max_acceleration)
         # Normalized gains derived from effective mass and independent axis authority.
         drag = np.asarray(v.p.linear_drag[:3]) * self.velocity_target
-        drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
+        if measured is None:
+            # The ideal-sensor path replays the pre-layer controller, which knew one drag law per axis.
+            drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
+        else:
+            drag += v.quadratic_drag(self.velocity_target)
         newtons = v.M * (VELOCITY_KP * error + VELOCITY_KI * self.velocity_integral) + drag
         if keep_depth:
             # Depth is controlled in world coordinates even in S mode.
@@ -177,7 +183,62 @@ class FlightController:
     def reset_holds(self, q_now: np.ndarray | None = None) -> None:
         self.q_hold = (self.v.s.q if q_now is None else q_now).copy()
         self.depth_hold = None
+        self.stabiliser.reset()
         self.reset_assist()
+
+    def _ideal_torque(self, dt, c, mode, heading_target, assist):
+        """Attitude PD on physics truth, as before the sensor layer existed. Its gains ignore the motor lag."""
+        q_now = self.v.s.q
+        rot_active = {k: abs(c[k]) > ACTIVE for k in ("roll", "pitch", "yaw")}
+        if mode == "S":
+            if any(rot_active.values()):
+                self.q_hold = q_now.copy()
+        else:
+            _, hp, hy = q_to_euler(self.q_hold)
+            if rot_active["pitch"] or rot_active["yaw"]:
+                _, pitch, yaw = q_to_euler(q_now)
+                if rot_active["pitch"]:
+                    hp = pitch
+                if rot_active["yaw"]:
+                    hy = yaw
+            if heading_target is not None and not rot_active["yaw"]:
+                hy = heading_target
+            self.q_hold = q_from_euler(0.0, hp, hy)
+
+        q_err = q_mul(q_conj(q_now), self.q_hold)
+        if q_err[0] < 0:
+            q_err = -q_err
+        err = 2.0 * q_err[1:]                     # body-frame rotation vector to target
+
+        g = self.g
+        rate_des = np.zeros(3)
+        axis_cmd = (c["roll"], c["pitch"], c["yaw"])
+        for i, name in enumerate(("roll", "pitch", "yaw")):
+            if rot_active[name]:
+                rate_des[i] = axis_cmd[i] * g.rate_max[i]
+            else:
+                rate_des[i] = max(-g.rate_max[i], min(g.rate_max[i], g.att_p * err[i]))
+        if assist:
+            yaw_max = self.v.p.wmax[2] * PROFILES[self.profile][3]
+            yaw_target = min(max(rate_des[2], -yaw_max), yaw_max)
+            yaw_step = yaw_max * dt
+            self.yaw_rate += float(min(max(yaw_target - self.yaw_rate, -yaw_step), yaw_step))
+            rate_des[2] = self.yaw_rate
+        return (np.array(g.rate_d) * (rate_des - self.v.s.omega)).clip(-1, 1)
+
+    def _sensed_torque(self, dt, c, mode, heading_target, assist, measured):
+        """Attitude loops matched to the motor lag, on the sensor estimates (stabiliser.py)."""
+        axes = (c["roll"], c["pitch"], c["yaw"])
+        active = [abs(x) > ACTIVE for x in axes]
+        sticks = [x * top for x, top in zip(axes, self.stabiliser.rate_max)]
+        yaw_limits = None
+        if assist:
+            yaw_max = self.v.p.wmax[2] * PROFILES[self.profile][3]
+            yaw_limits = (yaw_max, yaw_max)
+        torque, self.q_hold = self.stabiliser.attitude(
+            dt, measured.q, measured.omega, self.q_hold, sticks, active, mode != "S", heading_target, yaw_limits)
+        self.yaw_rate = self.stabiliser.turn[2].reference
+        return torque
 
     def update(self, dt: float, cmd: dict, mode: str, locked: bool, keep_depth: bool,
                heading_target: float | None = None, assist: int = 0, profile: str = "normal",
@@ -209,46 +270,12 @@ class FlightController:
              for k in ("surge", "sway", "heave", "roll", "pitch", "yaw")}
         if mode != "S":
             c["roll"] = 0.0
-        rot_active = {k: abs(c[k]) > ACTIVE for k in ("roll", "pitch", "yaw")}
-
-        # ── attitude hold target ────────────────────────────────────────────
-        if mode == "S":
-            if any(rot_active.values()):
-                self.q_hold = q_now.copy()
-        else:
-            _, hp, hy = q_to_euler(self.q_hold)
-            if rot_active["pitch"] or rot_active["yaw"]:
-                _, pitch, yaw = q_to_euler(q_now)
-                if rot_active["pitch"]:
-                    hp = pitch
-                if rot_active["yaw"]:
-                    hy = yaw
-            if heading_target is not None and not rot_active["yaw"]:
-                hy = heading_target
-            self.q_hold = q_from_euler(0.0, hp, hy)
-
-        inverse = q_conj(q_now)
-        q_err = q_mul(inverse, self.q_hold)
-        if q_err[0] < 0:
-            q_err = -q_err
-        err = 2.0 * q_err[1:]                     # body-frame rotation vector to target
-
         g = self.g
-        rate_des = np.zeros(3)
-        axis_cmd = (c["roll"], c["pitch"], c["yaw"])
-        for i, name in enumerate(("roll", "pitch", "yaw")):
-            if rot_active[name]:
-                rate_des[i] = axis_cmd[i] * g.rate_max[i]
-            else:
-                rate_des[i] = max(-g.rate_max[i], min(g.rate_max[i], g.att_p * err[i]))
-        if assist:
-            yaw_max = self.v.p.wmax[2] * PROFILES[self.profile][3]
-            yaw_target = min(max(rate_des[2], -yaw_max), yaw_max)
-            yaw_step = yaw_max * dt
-            self.yaw_rate += float(min(max(yaw_target - self.yaw_rate, -yaw_step), yaw_step))
-            rate_des[2] = self.yaw_rate
-        omega = s.omega if measured is None else measured.omega
-        torque = (np.array(g.rate_d) * (rate_des - omega)).clip(-1, 1)
+        inverse = q_conj(q_now)
+        if measured is None:
+            torque = self._ideal_torque(dt, c, mode, heading_target, assist)
+        else:
+            torque = self._sensed_torque(dt, c, mode, heading_target, assist, measured)
 
         # ── translation ───────────────────────────────────────────────────
         if assist:
@@ -256,14 +283,21 @@ class FlightController:
         else:
             force = np.array([c["surge"], c["sway"], 0.0])
         heave_world = -c["heave"]                 # NED: +down
+        steady = np.zeros(3)                      # the depth loop's part of ``force``
         if keep_depth:
-            depth = s.pos[2] if measured is None else measured.depth
-            if self.depth_hold is None:
-                self.depth_hold = float(depth)
-            self.depth_hold += heave_world * g.depth_rate * dt
-            self.depth_hold = max(0.0, min(self.v.seabed_depth - 0.3, self.depth_hold))
-            vz = self.v.world_velocity()[2] if measured is None else measured.vz
-            heave_world = g.depth_p * (self.depth_hold - depth) - g.depth_d * vz
+            floor = self.v.seabed_depth - 0.3
+            if measured is None:
+                depth = s.pos[2]
+                if self.depth_hold is None:
+                    self.depth_hold = float(depth)
+                self.depth_hold += heave_world * g.depth_rate * dt
+                self.depth_hold = max(0.0, min(floor, self.depth_hold))
+                vz = self.v.world_velocity()[2]
+                heave_world = g.depth_p * (self.depth_hold - depth) - g.depth_d * vz
+            else:
+                climb = c["heave"] * g.depth_rate if abs(c["heave"]) > ACTIVE else 0.0
+                heave_world, self.depth_hold = self.stabiliser.depth(
+                    dt, climb, float(measured.depth), float(measured.vz), self.depth_hold, floor)
         else:
             self.depth_hold = None
         if keep_depth or (not assist and mode != "S"):
@@ -274,7 +308,10 @@ class FlightController:
             authority = self.v.authority[:3]
             vertical_newtons = heave_world * authority[2]
             body_force = q_rot(inverse, np.array([0.0, 0.0, vertical_newtons]))
-            force += np.divide(body_force, authority, out=np.zeros(3), where=authority > 1e-9)
+            vertical = np.divide(body_force, authority, out=np.zeros(3), where=authority > 1e-9)
+            force += vertical
+            if keep_depth:
+                steady = vertical
         elif not assist:
             force[2] += heave_world               # body-frame heave in sport mode
 
@@ -297,4 +334,7 @@ class FlightController:
         self.last_wrench = wrench
         if station_lock and self.limited:
             return allocate_limited_station(self.v, primary_force, torque, force)
-        return self.v.allocate(wrench)
+        if measured is None:
+            return self.v.allocate(wrench)
+        steady = np.concatenate([steady, torque])
+        return self.stabiliser.mix(steady, wrench - steady)
