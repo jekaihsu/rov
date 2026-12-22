@@ -20,7 +20,8 @@ from . import site_dressing as dressing
 from . import scene_density
 from .cable_watch import crossing, repaired_crossing
 from .fleet_names import WRECK_NAME
-from .flow import AiryWave, Tide
+from .flow import Tide
+from .sea import IrregularSea
 from .silt import seabed_type_for as silt_seabed_type
 from .weather import story_weather
 from .wind_watch import wind_return, wind_set, wind_shadow
@@ -231,7 +232,7 @@ def jacket_inspection() -> Scenario:
         "jacket_inspection", "導管架樁腿巡檢", "四腳導管架＋水平/X 斜撐，表層 1.5 kn 洋流。逐一在 0.8–2.5 m 距離內面向樁腿陽極塊停留 5 秒。注意斜撐會卡纜。",
         seabed_depth=sea, obstacles=obs, current=CurrentProfile(1.5, 80, 1.0, 95, 0.4, 110, TI_OFFSHORE,
                                                               tide=Tide(kind="rotary", minor_ratio=0.3),
-                                                              wave=AiryWave(0.45, 4.0, 75)),
+                                                              wave=IrregularSea(0.45, 4.0, 75)),
         visibility_m=8.0,
         # Launch 4 m down-current of leg D, outside the legs' compass deviation, looking back along the leg's wake:
         # the leg stands on the right third, and while the pilot settles the current only backs the vehicle away

@@ -52,6 +52,11 @@ LED_LABEL = {0: "OFF", 1: "1", 2: "2"}
 FLOW_GRID_SIZE = (5, 5, 2)
 FLOW_GRID_STEP = (6.0, 6.0, 6.0)
 FLOW_GRID_PERIOD_S = 0.5
+# Finer grid in front of the vehicle (state.flow_near, capability flow_near): 9 x 9 x 3 points, 1 m apart and 2 m in
+# depth, on whole metres so that successive grids share their points. Shows the eddies behind a pile.
+FLOW_NEAR_SIZE = (9, 9, 3)
+FLOW_NEAR_STEP = (1.0, 1.0, 2.0)
+FLOW_NEAR_AHEAD_M = 2.0
 STRINGS = {"camera_off": "Camera power unavailable"}
 
 
@@ -226,6 +231,7 @@ class Simulator:
         self._flow_points = hull_flow_points(self.vehicle.definition)
         self._water_stations = np.vstack((self._flow_points, self.vehicle.disks))
         self._flow_grid = None
+        self._flow_near = None
         self._flow_grid_seq = getattr(self, "_flow_grid_seq", 0)
         self.vehicle.seabed_depth = sc.seabed_depth
         self.vehicle.s.pos = np.array(sc.start_pos, float)
@@ -1265,6 +1271,26 @@ class Simulator:
             state["trim"] = self.vehicle.trim_load.public()
         return state
 
+    def _sample_grid(self, origin, step, size) -> list:
+        """Water velocity in cm/s at the nodes of a grid, north index slowest, as integers."""
+        axes = [origin[k] + step[k] * np.arange(size[k]) for k in range(3)]
+        points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+        return np.rint(self.world.current_at_many(points, self.t) * 100).astype(int).ravel().tolist()
+
+    def flow_near_state(self) -> dict:
+        """Fine flow grid around the water in front of the vehicle, in the format of ``flow_field_state``."""
+        grid = self._flow_near
+        if grid is not None and 0.0 <= self.t - grid["t"] < FLOW_GRID_PERIOD_S - 1e-9:
+            return grid
+        s = self.vehicle.s
+        size, step = np.array(FLOW_NEAR_SIZE), np.array(FLOW_NEAR_STEP)
+        origin = np.rint(s.pos + FLOW_NEAR_AHEAD_M * q_matrix(s.q)[:, 0]) - step * (size - 1) / 2
+        origin[2] = max(0.0, min(origin[2], math.floor(self.world.seabed_depth) - step[2] * (size[2] - 1)))
+        self._flow_near = {"seq": (grid["seq"] if grid else 0) + 1, "t": round(self.t, 2), "origin": origin.tolist(),
+                           "step": step.tolist(), "size": size.tolist(),
+                           "cm_s": self._sample_grid(origin, step, size)}
+        return self._flow_near
+
     def flow_field_state(self) -> dict:
         """Compact flow sample around the vehicle for viewer particles and kelp (optional state field).
 
@@ -1279,13 +1305,10 @@ class Simulator:
         origin = pos - step * (size - 1) / 2
         top = max(0.0, self.world.seabed_depth - step[2] * (size[2] - 1) - 0.5)
         origin[2] = min(max(pos[2] - step[2] * (size[2] - 1) / 2, 0.0), top)
-        axes = [origin[k] + step[k] * np.arange(size[k]) for k in range(3)]
-        points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
-        flow = self.world.current_at_many(points, self.t)
+        origin = np.round(origin, 2)              # sample exactly where the viewer will place the values
         self._flow_grid_seq += 1
-        grid = {"seq": self._flow_grid_seq, "t": round(self.t, 2), "origin": np.round(origin, 2).tolist(),
-                "step": step.tolist(), "size": size.tolist(),
-                "cm_s": np.rint(flow * 100).astype(int).ravel().tolist()}
+        grid = {"seq": self._flow_grid_seq, "t": round(self.t, 2), "origin": origin.tolist(),
+                "step": step.tolist(), "size": size.tolist(), "cm_s": self._sample_grid(origin, step, size)}
         tide = self.world.current.tide_info()
         if tide is not None:
             grid["tide"] = tide

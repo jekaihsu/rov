@@ -1,17 +1,19 @@
 """Ocean flow building blocks shared by ``world.CurrentProfile``.
 
 Every number marked "assumed" is a provisional simulator value from
-``research_notes/洋流與波浪對ROV作業/`` and must be replaced by measurements when they exist.
+``research_notes/洋流與波浪對ROV作業/`` or ``docs/reference/current-engine.md`` and must be replaced by
+measurements when they exist.
 
 Pieces
-    TurbulenceField  smooth anisotropic frozen turbulence: random Fourier modes (Matern-3/2
+    TurbulenceField  large eddies: smooth anisotropic frozen turbulence from random Fourier modes (Matern-3/2
                      spectrum) advected with the depth-averaged mean current (Taylor hypothesis)
                      plus a slow eddy evolution. The state is integrated once per tick, so the
                      field and its time derivative are bounded and independent of the step size.
+    EddyBand         smaller divergence-free eddies between two wavelengths, for the inertial range and for wakes.
     Tide             optional M2/S2 tidal modulation of the layer profile, rectilinear or rotary.
     bed_factor       log-law velocity reduction near the local seabed (biome roughness z0).
-    StructureFlow    analytic flow around cylinders (doublet, Gaussian wake, Strouhal shedding)
-                     and lee shelter / blocking around boxes, wreck meshes and walls.
+    StructureFlow    flow around the scene's structures and over its seabed: slender members (flow_members.py),
+                     hulls, wrecks, blocks, terrain and quays (flow_solver.py), net pens.
 """
 
 from __future__ import annotations
@@ -24,12 +26,11 @@ from typing import ClassVar
 import numpy as np
 
 from .physics import G, KNOT
-from ._flow_accel import boxes as _compiled_boxes
-from ._flow_accel import mean_profile as _compiled_mean
+from . import flow_members, flow_solver
+from ._flow_accel import ambient as _compiled_ambient
+from ._flow_accel import eddies as _compiled_eddies
 from ._flow_accel import pen_flow as _compiled_pen
-from ._flow_accel import turbulence as _compiled_turbulence
 from ._flow_accel import wave_velocity as _compiled_wave
-from ._flow_accel import cylinders as _compiled_cylinders
 from ._flow_accel import walls as _compiled_walls
 
 M2_PERIOD_S = 12.4206012 * 3600.0    # principal lunar semidiurnal constituent
@@ -46,14 +47,23 @@ DEFAULT_Z0 = BED_ROUGHNESS_M["rippled_sand"]
 # use), metres. Assumptions after Soulsby (1990): fluff and mud 0.2 mm, silt 1 mm, sand taken as rippled 6 mm
 # (the previous default for every non-harbour site), gravel 10 mm, rock 30 mm.
 SEABED_Z0 = {"fluff": 0.0002, "mud": 0.0002, "silt": 0.001, "sand": 0.006, "gravel": 0.01, "rock": 0.03}
-STROUHAL = 0.2                       # high-Re circular cylinder (assumed constant)
 # Fluid acceleration fed to the inertia terms is clipped to this magnitude (m/s^2). Natural
 # currents and gusts stay far below it; it only guards instant host overrides.
 MAX_FLUID_ACCEL = 3.0
 FLUID_ACCEL_TAU = 0.05               # s, low-pass on the finite-difference flow acceleration
 
 # streamwise : cross-stream : vertical turbulence ratios (Islay 1 : 0.75 : 0.55, open channel 0.71/0.55)
-COMPONENT_RATIOS = np.array([1.0, 0.7, 0.5])
+COMPONENT_RATIOS = np.array([1.0, 0.75, 0.55])
+# Eddy strength over height, after the undisturbed ADCP record of Austin et al. 2025 (Rhyl Flats): sigma_u falls as
+# exp(-height / depth) from the bed to the surface. The scenario's intensity applies at mid-depth.
+EDDY_MID = 0.55                      # height / depth at which the profile is 1
+EDDY_BED_M = 0.25                    # the eddies die out over this height above the bed (assumed)
+# Share of the streamwise variance carried by isotropic eddies of 2.5-9 m with a -5/3 spectrum. With it f S(f) / U^2
+# at f h / U = 2-4 is a third of its low-frequency plateau; the tidal ADCP record shows about half.
+SMALL_SHARE = 0.22
+SMALL_WAVES_M = (2.5, 9.0)
+WAKE_WAVES_M = (1.0, 2.5)            # finer eddies, only present in wakes
+LARGE_RATIOS = np.sqrt(COMPONENT_RATIOS ** 2 - SMALL_SHARE)
 
 
 class FlowAccelerometer:
@@ -295,7 +305,9 @@ class AiryWave:
 
     Height is crest to trough. The wave number follows the finite-depth dispersion relation for the
     site's nominal water depth, which is the deep-water e^(-kz) decay when the depth exceeds half a wavelength
-    (research_notes/洋流與波浪對ROV作業/currents_and_waves_physics.md §5). Stokes drift is not included.
+    (research_notes/洋流與波浪對ROV作業/currents_and_waves_physics.md §5). The mean velocity at a fixed point is zero;
+    a float still drifts along (Stokes drift), because it samples the orbital velocity on its own path.
+    ``sea.IrregularSea`` is a whole sea of such waves with the same interface.
     """
 
     height_m: float
@@ -314,6 +326,11 @@ class AiryWave:
         k = wave_number(omega, depth)
         bearing = math.radians(self.direction_deg)
         return depth, omega, k, math.cos(bearing), math.sin(bearing)
+
+    def components(self, depth: float = math.inf) -> np.ndarray:
+        """(1, 6) amplitude m, angular frequency, wave number rad/m, direction north and east, phase."""
+        _, omega, k, north, east = self._components(depth)
+        return np.array([[0.5 * self.height_m, omega, k, north, east, 0.0]])
 
     def surface_down(self, points, time_s, depth: float = math.inf, *, with_normals=False):
         """Free-surface down coordinate (m) per NE or NED point, optionally with unit normals into water."""
@@ -339,6 +356,9 @@ class AiryWave:
 
 
 # ── turbulence ───────────────────────────────────────────────────────────────
+NO_WAKE = np.zeros((0, 2))
+
+
 class TurbulenceField:
     """Frozen, smoothly evolving unit-variance turbulence with three independent components.
 
@@ -367,7 +387,16 @@ class TurbulenceField:
         self.displacement = np.zeros(3)
         self.theta = np.zeros((3, self.MODES))
         self.phase = self.psi.copy()
+        self.phase_turns = self.phase / math.tau
         self._k_all = self.k.reshape(3 * self.MODES, 3).T.copy()
+        self._turns = None
+
+    def turns(self, ell: float) -> np.ndarray:
+        """Wave vectors in turns per metre for the compiled loop, (3 axes, 3 components, modes)."""
+        if self._turns is None or self._turns[0] != ell:
+            # Contiguous, or the compiler cannot turn the loop over the modes into vector code.
+            self._turns = (ell, np.ascontiguousarray(np.moveaxis(self.k, 2, 0) / (math.tau * ell)))
+        return self._turns[1]
 
     def advance(self, dt: float, advect: np.ndarray, ell: float, sigma: float) -> None:
         """Integrate advection displacement and eddy evolution over ``dt`` (midpoint velocities)."""
@@ -375,6 +404,7 @@ class TurbulenceField:
         rate = max(sigma, 0.02) / ell
         self.theta = self.theta + self.evolve * rate * dt
         self.phase = self.psi + self.theta
+        self.phase_turns = self.phase / math.tau
 
     def unit(self, points: np.ndarray, ell: float) -> np.ndarray:
         """(N, 3) unit-variance fluctuations (u, v, w) at NED points, before frame rotation."""
@@ -398,23 +428,41 @@ class TurbulenceField:
         return {"displacement": self.displacement.copy(), "theta": self.theta.copy()}
 
 
-def turbulence_vectors(unit: np.ndarray, mean: np.ndarray, intensity: float, depths: np.ndarray,
-                       fallback_dir: np.ndarray) -> np.ndarray:
-    """Scale unit fluctuations into the local mean-flow frame with ratios (1, 0.7, 0.5).
+class EddyBand:
+    """Divergence-free eddies between two wavelengths: 12 Fourier modes, k^(-5/3) spectrum, unit variance per axis.
 
-    sigma_u = intensity * |mean|. Vertical fluctuations taper to zero within 2 m of the surface.
+    The wave vectors lie on the six axes of a randomly turned icosahedron, two per axis with crossed polarisation.
+    That gives the same variance along every direction in spite of the few modes.
     """
-    mx, my = mean[:, 0], mean[:, 1]
-    speed_h = np.sqrt(mx * mx + my * my)
-    sigma = intensity * np.sqrt(speed_h * speed_h + mean[:, 2] * mean[:, 2])
-    calm = speed_h < 1e-6
-    inv = 1.0 / np.where(calm, 1.0, speed_h)
-    ex = np.where(calm, fallback_dir[0], mx * inv)
-    ey = np.where(calm, fallback_dir[1], my * inv)
-    u = unit[:, 0] * (COMPONENT_RATIOS[0] * sigma)
-    v = unit[:, 1] * (COMPONENT_RATIOS[1] * sigma)
-    w = unit[:, 2] * (COMPONENT_RATIOS[2] * sigma) * np.clip(np.asarray(depths, float) * 0.5, 0.0, 1.0)
-    return np.stack([ex * u - ey * v, ey * u + ex * v, w], axis=1)
+
+    MODES = 12
+
+    def __init__(self, seed: int, waves_m):
+        rng = np.random.default_rng((int(seed), 0xEDD7, int(round(100 * waves_m[0]))))
+        golden = (1.0 + math.sqrt(5.0)) / 2.0
+        axes = np.array([[0, 1, golden], [0, 1, -golden], [1, golden, 0], [1, -golden, 0], [golden, 0, 1],
+                         [-golden, 0, 1]]) / math.hypot(1.0, golden)
+        turn, _ = np.linalg.qr(rng.standard_normal((3, 3)))
+        axes = np.repeat(rng.permutation(axes) @ turn, 2, axis=0)
+        shortest, longest = waves_m
+        slot = (np.arange(self.MODES) + rng.uniform(0.0, 1.0, self.MODES)) / self.MODES
+        turns = (longest / shortest) ** slot / longest
+        size = turns ** (-1.0 / 3.0)
+        first = np.cross(axes, rng.standard_normal(3))
+        first /= np.linalg.norm(first, axis=1)[:, None]
+        sideways = np.where((np.arange(self.MODES) % 2)[:, None] == 0, first, np.cross(axes, first))
+        self.k = (axes * turns[:, None]).T                       # turns per metre, (3, modes)
+        self.gain = (sideways * (size * math.sqrt(6.0 / float(np.sum(size * size))))[:, None]).T
+        self.rate = 0.5 * rng.standard_normal(self.MODES) * turns   # turns per metre of eddy travel
+        self.phase = rng.uniform(0.0, 1.0, self.MODES)
+
+    def advance(self, dt: float, sigma: float) -> None:
+        """Let the eddies turn over at their own speed (midpoint values, like ``TurbulenceField.advance``)."""
+        self.phase = self.phase + self.rate * sigma * dt
+
+    def unit(self, positions: np.ndarray) -> np.ndarray:
+        """(N, 3) unit-variance NED velocities at points relative to the drifting water."""
+        return np.cos(math.tau * (positions @ self.k + self.phase)) @ self.gain.T
 
 
 @dataclass
@@ -445,13 +493,18 @@ class CurrentProfile:
     _turb: object = field(default=None, repr=False)
     _seabed_hint: float = field(default=30.0, repr=False)
     _layer_cache: object = field(default=None, repr=False)
-    use_compiled: ClassVar[bool] = True   # numba turbulence loop when available (NumPy is the reference)
+    use_compiled: ClassVar[bool] = True   # numba loops when available (NumPy is the reference)
     _inj: dict | None = field(default=None, repr=False)
     _tide_cache: object = field(default=None, repr=False)
-    _travel: float = field(default=0.0, repr=False)
+    _travel: object = field(default=None, repr=False)
+    _bands: object = field(default=None, repr=False)
 
-    wave: AiryWave | None = None
+    wave: object = None                # AiryWave, sea.IrregularSea or None
     bypass_flow: bool = False
+    # Optional density interface: the surface layer's current applies above it and changes to the mid layer's across
+    # ``pycnocline_thickness_m``, the bottom value at the bed. None = the three layers blend linearly.
+    pycnocline_m: float | None = None
+    pycnocline_thickness_m: float = 2.0
 
     # ── layers and mean profile ───────────────────────────────────────────
     def layer(self, which: str) -> np.ndarray:
@@ -477,7 +530,7 @@ class CurrentProfile:
             if tau is not None:
                 layers = self.tide.transform(layers, self.surface_dir + rotate, tau)
             average = (layers[0] + 2 * layers[1] + layers[2]) / 4
-            self._layer_cache = (key, layers, average, float(np.linalg.norm(average)))
+            self._layer_cache = (key, layers, average, np.linalg.norm(layers, axis=1))
         return self._layer_cache[1]
 
     # ── tide ──────────────────────────────────────────────────────────────
@@ -552,29 +605,60 @@ class CurrentProfile:
         """Effective surface-layer speed now (knots), including injections."""
         return float(np.linalg.norm(self._layers()[0])) / KNOT
 
-    def mean_many(self, depths, seabed: float, heights=None, z0: float | None = None) -> np.ndarray:
-        """Mean (turbulence-free) current at depths below the surface, NED m/s, shape (N, 3).
+    def layer_weights(self, depths, seabed: float) -> np.ndarray:
+        """(N, 3) shares of the surface, mid and bottom layer vectors at depths below the surface."""
+        z = np.asarray(depths, float)
+        seabed = max(float(seabed), 1e-3)
+        if self.pycnocline_m:
+            deep = 0.5 + 0.5 * np.tanh(2.0 * (z - self.pycnocline_m) / max(self.pycnocline_thickness_m, 0.1))
+            low = deep * np.clip((z - self.pycnocline_m) / max(seabed - self.pycnocline_m, 1e-3), 0.0, 1.0)
+            return np.stack([1.0 - deep, deep - low, low], axis=-1)
+        level = np.clip(z * 2.0 / seabed, 0.0, 2.0)
+        low = np.maximum(level - 1.0, 0.0)
+        top = np.maximum(1.0 - level, 0.0)
+        return np.stack([top, 1.0 - low - top, low], axis=-1)
+
+    def weight_key(self) -> tuple:
+        """What ``layer_weights`` depends on besides its arguments."""
+        return self.pycnocline_m, self.pycnocline_thickness_m
+
+    def roughness(self, z0: float | None = None) -> float:
+        """Bed roughness length (m): the caller's, else the profile's own, else rippled sand."""
+        return float(z0 if z0 is not None else self.z0 if self.z0 is not None else DEFAULT_Z0)
+
+    def ambient_many(self, depths, seabed: float, heights=None, z0: float | None = None):
+        """(mean velocity (N, 3), streamwise eddy rms (N,), height above the bed (N,)) without structures.
 
         Three-layer interpolation over the nominal depth, then a log-law bed layer: the bottom
         layer value applies at ``bed_reference_height`` (1-3 m) above the bed and the speed falls
         as ln(h/z0) below it. ``heights`` are heights above the local seabed (default: nominal).
+        The eddies follow the speed above the bed layer, because their energy does not vanish with ln(h/z0).
         """
         layers = self._layers()
-        z = np.asarray(depths, float)
-        h = seabed - z if heights is None else np.asarray(heights, float)
-        if h.shape != z.shape:
-            h = np.broadcast_to(h, z.shape)
-        roughness = z0 if z0 is not None else self.z0 if self.z0 is not None else DEFAULT_Z0
-        # Retain the original interpolation order for existing scenario/replay trajectories.
-        enhanced = self.wave is not None or self.bypass_flow
-        if enhanced and self.use_compiled and _compiled_mean is not None and seabed > 0:
-            return _compiled_mean(z, h, layers, seabed, roughness, bed_reference_height(seabed))
-        knots = (0.0, seabed / 2, seabed)
-        v = np.empty((len(z), 3))
-        for k in range(3):
-            v[:, k] = np.interp(z, knots, layers[:, k])
-        v *= bed_factor(h, roughness, bed_reference_height(seabed))[:, None]
-        return v
+        seabed = max(float(seabed), 1e-3)
+        self._seabed_hint = seabed
+        z = np.ascontiguousarray(depths, float)
+        h = seabed - z
+        if heights is not None:
+            h[:] = heights
+        roughness = self.roughness(z0)
+        if self.use_compiled and _compiled_ambient is not None:
+            mean, strength = _compiled_ambient(
+                z, h, layers, seabed, roughness, bed_reference_height(seabed), float(self.pycnocline_m or 0.0),
+                max(float(self.pycnocline_thickness_m), 0.1), float(self.turbulence), EDDY_MID, EDDY_BED_M)
+            return mean, strength, h
+        share = self.layer_weights(z, seabed)
+        # Differences from the mid layer, so a uniform profile stays exactly uniform.
+        outer = layers[1] + share[:, :1] * (layers[0] - layers[1]) + share[:, 2:] * (layers[2] - layers[1])
+        mean = outer * bed_factor(h, roughness, bed_reference_height(seabed))[:, None]
+        above = np.maximum(h, 0.0)
+        strength = max(self.turbulence, 0.0) * np.linalg.norm(outer, axis=1) * np.exp(EDDY_MID - above / seabed) \
+            * -np.expm1(-above / EDDY_BED_M)
+        return mean, strength, h
+
+    def mean_many(self, depths, seabed: float, heights=None, z0: float | None = None) -> np.ndarray:
+        """Mean (turbulence-free) current at depths below the surface, NED m/s, shape (N, 3)."""
+        return self.ambient_many(depths, seabed, heights, z0)[0]
 
     def mean_at(self, depth: float, seabed: float) -> np.ndarray:
         return self.mean_many([depth], seabed)[0]
@@ -584,16 +668,30 @@ class CurrentProfile:
         self._layers()
         return self._layer_cache[2].copy()
 
+    def reference_direction(self) -> np.ndarray:
+        """Unit vector of the configured surface current."""
+        a = math.radians(self.surface_dir)
+        return np.array([math.cos(a), math.sin(a), 0.0])
+
     # ── turbulence ────────────────────────────────────────────────────────
     def reseed(self, seed: int) -> None:
-        """Choose the turbulence realisation (scenario seed); resets the turbulence state."""
+        """Choose the turbulence and sea realisation (scenario seed); resets the turbulence state."""
         self.seed = int(seed)
         self._turb = None
+        self._bands = None
+        if hasattr(self.wave, "reseeded"):
+            self.wave = self.wave.reseeded(self.seed)
 
     def _field(self) -> TurbulenceField:
         if self._turb is None:
             self._turb = TurbulenceField(self.seed)
         return self._turb
+
+    def eddy_bands(self) -> tuple:
+        """(small eddies present everywhere, finer eddies of the wakes)."""
+        if self._bands is None:
+            self._bands = (EddyBand(self.seed, SMALL_WAVES_M), EddyBand(self.seed, WAKE_WAVES_M))
+        return self._bands
 
     def turbulence_scales(self, seabed: float | None = None) -> tuple[float, float]:
         """(integral length L in m, model length ell in m) for this water depth."""
@@ -601,40 +699,64 @@ class CurrentProfile:
         L = float(self.length_scale) if self.length_scale else turbulence_length(seabed)
         return L, L * TurbulenceField.SCALE
 
+    def layer_travel(self) -> np.ndarray:
+        """Distance (m) the surface, mid and bottom layers have moved since the start: sets the shedding phase."""
+        if self._travel is None:
+            self._travel = np.zeros(3)
+        return self._travel
+
     def step_gust(self, dt: float, rng: np.random.Generator | None = None) -> None:
         """Advance the flow state by ``dt`` (once per tick). ``rng`` is accepted for compatibility."""
-        before = self.depth_average()
+        before, speeds = self.depth_average(), self._layer_cache[3]
         self._clock += dt
         after = self.depth_average()
         advect = 0.5 * (before + after)
-        speed = float(np.linalg.norm(advect))
-        self._travel += speed * dt
+        self._travel = self.layer_travel() + 0.5 * dt * (speeds + self._layer_cache[3])
+        sigma = self.turbulence * float(np.linalg.norm(advect))
         _, ell = self.turbulence_scales()
-        self._field().advance(dt, advect, ell, self.turbulence * speed)
+        self._field().advance(dt, advect, ell, sigma)
+        for band in self.eddy_bands():
+            band.advance(dt, sigma)
 
-    def fluctuation_many(self, positions: np.ndarray, mean: np.ndarray, seabed: float) -> np.ndarray:
-        """Turbulent velocity at points given their local mean flow (zero if turbulence is 0)."""
-        if self.turbulence <= 0:
+    def eddies_many(self, positions: np.ndarray, mean: np.ndarray, strength: np.ndarray, heights: np.ndarray,
+                    seabed: float, wake=None) -> np.ndarray:
+        """Turbulent velocity at points: large and small ambient eddies plus the energy ``wake`` adds.
+
+        ``mean``, ``strength`` and ``heights`` come from ``ambient_many``. ``wake`` is (N, 2), the variance per axis
+        (m^2/s^2) added to the two eddy bands. All eddies together have the ratios ``COMPONENT_RATIOS`` along,
+        across and vertical to the mean flow. Vertical motion fades out within 2 m of the surface and of the bed.
+        """
+        if self.turbulence <= 0 and wake is None:
             return np.zeros_like(mean)
         _, ell = self.turbulence_scales(seabed)
-        a = math.radians(self.surface_dir)
-        north, east = math.cos(a), math.sin(a)
-        turb = self._field()
-        if self.use_compiled and _compiled_turbulence is not None:
-            return _compiled_turbulence(np.ascontiguousarray(positions, float), mean, turb.displacement,
-                                        1.0 / ell, turb.k, turb.phase, turb.amp, float(self.turbulence),
-                                        COMPONENT_RATIOS, north, east)
-        unit = turb.unit(positions, ell)
-        return turbulence_vectors(unit, mean, self.turbulence, positions[:, 2], (north, east))
+        large = self._field()
+        bands = self.eddy_bands()
+        direction = self.reference_direction()
+        if self.use_compiled and _compiled_eddies is not None:
+            return _compiled_eddies(
+                np.ascontiguousarray(positions, float), mean, strength, heights, NO_WAKE if wake is None else wake,
+                SMALL_SHARE, large.displacement, large.turns(ell), large.phase_turns, large.amp, LARGE_RATIOS,
+                np.stack([band.k for band in bands]), np.stack([band.phase for band in bands]),
+                np.stack([band.gain for band in bands]), direction[0], direction[1])
+        return self.eddies_reference(positions, mean, strength, heights, ell, direction, wake)
 
-    def shedding_travel(self, depths, seabed: float) -> np.ndarray:
-        """Integrated free-stream distance (m) per depth: sets vortex-shedding phase (f = St U / D)."""
-        self._layers()
-        avg = self._layer_cache[3]
-        if avg < 1e-3:
-            return np.full(len(np.atleast_1d(depths)), self._travel)
-        local = np.linalg.norm(self.mean_many(np.atleast_1d(depths), seabed), axis=1)
-        return self._travel * local / avg
+    def eddies_reference(self, positions, mean, strength, heights, ell, direction, wake) -> np.ndarray:
+        """NumPy reference of ``_flow_accel.eddies``."""
+        large = self._field()
+        small, fine = self.eddy_bands()
+        speed = np.hypot(mean[:, 0], mean[:, 1])
+        calm = speed < 1e-6
+        ex = np.where(calm, direction[0], mean[:, 0] / np.where(calm, 1.0, speed))
+        ey = np.where(calm, direction[1], mean[:, 1] / np.where(calm, 1.0, speed))
+        unit = large.unit(positions, ell) * LARGE_RATIOS * strength[:, None]
+        out = np.stack([ex * unit[:, 0] - ey * unit[:, 1], ey * unit[:, 0] + ex * unit[:, 1], unit[:, 2]], axis=1)
+        wake = np.zeros((len(positions), 2)) if wake is None else wake
+        energy = np.stack([SMALL_SHARE * strength ** 2 + wake[:, 0], wake[:, 1]], axis=1)
+        size = np.sqrt(np.where(energy > 1e-10, energy, 0.0))
+        drifting = positions - large.displacement
+        out += size[:, :1] * small.unit(drifting) + size[:, 1:] * fine.unit(drifting)
+        out[:, 2] *= np.clip(0.5 * np.minimum(positions[:, 2], heights), 0.0, 1.0)
+        return out
 
     # ── sampling ──────────────────────────────────────────────────────────
     def sample_many(self, positions: np.ndarray, seabed: float, t: float = 0.0, bed=None,
@@ -646,10 +768,9 @@ class CurrentProfile:
         nominal flat seabed and the profile's own roughness are used.
         """
         p = np.atleast_2d(np.asarray(positions, float))
-        self._seabed_hint = float(seabed)
         heights = None if bed is None else np.asarray(bed, float) - p[:, 2]
-        mean = self.mean_many(p[:, 2], seabed, heights, z0)
-        velocity = mean + self.fluctuation_many(p, mean, seabed)
+        mean, strength, heights = self.ambient_many(p[:, 2], seabed, heights, z0)
+        velocity = mean + self.eddies_many(p, mean, strength, heights, seabed)
         if self.wave is not None:
             velocity += self.wave.velocity(p, self._clock, seabed, self.use_compiled)
         return velocity
@@ -671,22 +792,19 @@ class CurrentProfile:
         if self.tide is not None:
             out["tide"] = self.tide.as_dict()
         if self.wave is not None:
-            out["wave"] = asdict(self.wave)
+            out["wave"] = self.wave.as_dict() if hasattr(self.wave, "as_dict") else asdict(self.wave)
         if self.bypass_flow:
             out["bypass_flow"] = True
+        if self.pycnocline_m:
+            out["pycnocline_m"] = self.pycnocline_m
+            out["pycnocline_thickness_m"] = self.pycnocline_thickness_m
         return out
 
 
 # ── structures ───────────────────────────────────────────────────────────────
-WAKE_DECAY_D = 3.0          # centreline deficit 1/(1 + x/(3D)): 0.75 at 1D, 0.38 at 5D, 0.13 at 20D (assumed)
-SHED_AMPLITUDE = 0.4        # peak transverse shedding velocity / U in the near wake (assumed)
-WAKE_RANGE_D = 40.0         # wake ignored beyond 40 D downstream
-# Scenario bypass flow (current.bypass_flow). Scenario assumptions, not measurements.
-HULL_SHOULDER = 0.2         # peak speed-up beside a hull's flat side, fraction of the free stream (assumed)
+# Net pens (current.bypass_flow). Scenario assumptions, not measurements.
 PEN_SHELTER = 0.3           # peak speed loss inside and behind a single-net pen (assumed; reports give 10-40%)
 PEN_SHOULDER = 0.18         # peak speed-up just outside the pen flanks (assumed)
-LEE_SHELTER = 0.7           # speed reduction right behind a box / wreck section (assumed)
-FRONT_BLOCKING = 0.5        # speed reduction at an upstream face (assumed)
 
 
 def pen_envelope(obstacles: list):
@@ -716,80 +834,52 @@ def pen_envelope(obstacles: list):
 
 
 class StructureFlow:
-    """Analytic flow disturbance by the world's obstacles (habitat props are ignored).
+    """Water flow around the world's obstacles and over its seabed (habitat props are ignored).
 
-    Cylinders of any orientation use the flow component normal to their axis: potential-flow
-    doublet (stagnation upstream, 2U at the shoulders), a Gaussian wake behind them and an
-    alternating transverse shedding velocity at f = St U / D. Boxes and wreck meshes give a lee
-    shelter that decays over three body sizes and a weaker blocking zone in front. Walls block
-    the normal component and slow the flow in a 2 m boundary layer. Flow is zero inside solids.
+    Slender members of any orientation follow ``flow_members``: measured mean wake, travelling vortex street and wake
+    eddies. Ship hulls, wrecks, blocks and an uneven seabed are solved by ``flow_solver``. A quay turns the current
+    along its face. A net pen slows the water by a constant share. No water crosses a surface; inside solids the
+    flow is zero. ``seabed`` is the nominal depth and ``terrain`` the world's ``SeabedTerrain``, if any.
     """
 
     use_compiled = True                  # numba loop when available; the NumPy path is the reference
 
-    def __init__(self, obstacles: list, bypass_flow=False):
+    def __init__(self, obstacles: list, bypass_flow=False, seabed: float = 30.0, terrain=None):
         from .site_dressing import NO_WAKE_KINDS
-        from .world import Box, Cylinder, FieldMesh, ShipHull, Wall
+        from .world import Cylinder, Wall
         # Habitat props and small snaggable seabed items (SnagFeature, kind "snag") are left out: the
         # latter sit inside the near-bed log layer, whose roughness length already stands for them. So are
         # the inspection-site fittings that sit in that layer or are too small to shed a wake (NO_WAKE_KINDS).
         skip = {"habitat", "snag"} | NO_WAKE_KINDS
-        cyl = [o for o in obstacles if isinstance(o, Cylinder) and o.kind not in skip]
-        self.n_cyl = len(cyl)
-        self.cyl_a = np.array([o.p0 for o in cyl], float).reshape(-1, 3)
-        b = np.array([o.p1 for o in cyl], float).reshape(-1, 3)
-        axis = b - self.cyl_a
-        self.cyl_len = np.linalg.norm(axis, axis=1)
-        self.cyl_axis = axis / np.maximum(self.cyl_len, 1e-9)[:, None]
-        self.cyl_r = np.array([o.radius for o in cyl], float)
-        self.cyl_phase = np.arange(self.n_cyl) * 2.399963          # decorrelate neighbouring wakes
-        self.bypass_flow = bypass_flow
+        cylinders = [o for o in obstacles if isinstance(o, Cylinder) and o.kind not in skip]
+        bodies, rods = flow_solver.large_bodies(obstacles, skip)
+        self.n_cyl = len(cylinders)
+        self.members = flow_members.MemberSet(
+            cylinders + [Cylinder("slender block", start, end, radius) for start, end, radius in rods])
+        self.solved = [flow_solver.BodyFlow(group, seabed) for group in flow_solver.group_bodies(bodies)]
+        if terrain is not None and terrain.relief >= flow_solver.SMALLEST_RELIEF_M:
+            self.solved.append(flow_solver.TerrainFlow(terrain, seabed))
+        # (obstacle, centre, half size, yaw in radians, solid inside) of the large bodies.
+        self.boxes = [(body.obstacle, body.centre, body.half, body.yaw, not body.plates) for body in bodies]
         self.pen = pen_envelope(obstacles) if bypass_flow else None
-        self.boxes = []
-        for o in obstacles:
-            if isinstance(o, Box) and o.kind not in skip:
-                self.boxes.append((o, np.asarray(o.center, float), np.asarray(o.half, float),
-                                   math.radians(o.yaw_deg), True))
-            elif isinstance(o, ShipHull):
-                # the hull's bounding box below the waterline: lee shelter and front blocking like a box;
-                # not solid, since the box is larger than the hull at bow, stern and bilges
-                hp = o.hp
-                top = max(hp["top"], 0.0)
-                centre = o.world_point((0.0, 0.0, (top + hp["draft"]) / 2))
-                half = np.array([hp["length"] / 2, hp["beam"] / 2, (hp["draft"] - top) / 2])
-                self.boxes.append((o, centre, half, math.radians(o.yaw_deg), False))
-            elif isinstance(o, FieldMesh):
-                centre_local = 0.5 * (o.lo + o.hi)
-                half = 0.5 * (o.hi - o.lo)
-                centre = o.world_point(centre_local)
-                self.boxes.append((o, centre, np.array([half[0], half[1], half[2]]),
-                                   math.radians(o.heading_deg), False))
         self.walls = [o for o in obstacles if isinstance(o, Wall)]
-        reach = [np.r_[self.cyl_r * 2 * WAKE_RANGE_D, 0.0].max()]
-        for _, centre, half, _, _ in self.boxes:
-            reach.append(float(np.linalg.norm(half)) * 8)
-        if self.pen is not None:
-            reach.append(3.0 * self.pen[1])
-        self.reach = float(max(reach))
-        self._pack_compiled()
+        self.quay = self._quay()
+        self._pack_walls()
 
-    def _pack_compiled(self):
-        """Arrays for the compiled box and wall loops. The tuple list stays for the NumPy path."""
-        count = len(self.boxes)
-        self.box_c = np.zeros((count, 3))
-        self.box_h = np.zeros((count, 3))
-        self.box_cos = np.zeros(count)
-        self.box_sin = np.zeros(count)
-        self.box_solid = np.zeros(count, np.int64)
-        self.box_gain = np.zeros(count)
-        for row, (obstacle, centre, half, yaw, solid) in enumerate(self.boxes):
-            if self.bypass_flow and obstacle.kind == "hull":
-                self.box_gain[row] = HULL_SHOULDER
-            self.box_c[row] = centre
-            self.box_h[row] = half
-            self.box_cos[row] = math.cos(yaw)
-            self.box_sin[row] = math.sin(yaw)
-            self.box_solid[row] = 1 if solid else 0
+    def _quay(self):
+        """((north, east, cos, sin) of the face, half length) of the scene's quay, or None.
+
+        Only a wall of kind "quay" has land behind it that turns the current. Tank walls and backdrops just stop
+        what runs into them (``_wall``).
+        """
+        if len(self.walls) != 1 or self.walls[0].kind != "quay":
+            return None
+        wall = self.walls[0]
+        angle = math.radians(wall.normal_deg)
+        return np.array([wall.point[0], wall.point[1], math.cos(angle), math.sin(angle)], float), 0.5 * wall.width
+
+    def _pack_walls(self):
+        """Arrays for the compiled wall loop. The obstacles stay for the NumPy path."""
         count = len(self.walls)
         self.wall_p = np.zeros((count, 3))
         self.wall_n = np.zeros((count, 3))
@@ -807,77 +897,120 @@ class StructureFlow:
 
     @property
     def empty(self) -> bool:
-        return not (self.n_cyl or self.boxes or self.walls or self.pen is not None)
+        return not (self.members.count or self.solved or self.walls or self.pen is not None)
 
-    def apply(self, X: np.ndarray, U: np.ndarray, travel: np.ndarray) -> np.ndarray:
-        """Disturbed velocities for points ``X`` given ambient velocities ``U``.
+    def sample(self, points: np.ndarray, current: CurrentProfile, seabed: float, heights=None,
+               z0: float | None = None) -> np.ndarray:
+        """Water velocity at points: the ambient profile with wakes, eddies and waves around the structures."""
+        points = np.ascontiguousarray(points, float)
+        mean, strength, heights = current.ambient_many(points[:, 2], seabed, heights, z0)
+        energy, surfaces = self._large_scale(points, mean, heights, current, seabed, current.roughness(z0))
+        members = self.members
+        if members.count:
+            shelter = members.shelter(current.depth_average())
+            phase = members.cell_phase(current, seabed)
+            wake, added, reflection = self._member_flow(points, mean, seabed, shelter, phase)
+            energy = added if energy is None else energy + added
+        total = mean + current.eddies_many(points, mean, strength, heights, seabed, energy)
+        undisturbed = np.linalg.norm(mean, axis=1) + 2.0 * strength
+        if current.wave is not None:
+            orbital = current.wave.velocity(points, current._clock, seabed, current.use_compiled)
+            undisturbed += np.linalg.norm(orbital, axis=1)
+            total += orbital
+        if members.count:
+            total = self._reflect(total + wake, undisturbed, reflection)
+        return self._boundaries(points, total, surfaces)
 
-        ``travel`` is the per-point integrated free-stream distance (m) that sets the shedding phase.
+    def apply(self, points: np.ndarray, velocity: np.ndarray, travel=0.0) -> np.ndarray:
+        """Disturbed velocities at points in a steady ambient flow ``velocity``, without eddies or waves.
+
+        ``travel`` is the distance (m) the water has run past the members, which sets the shedding phase.
         """
-        V = U.copy()
-        if self.n_cyl and self.use_compiled and _compiled_cylinders is not None:
-            V = _compiled_cylinders(np.ascontiguousarray(X, float), V, np.ascontiguousarray(travel, float),
-                                    self.cyl_a, self.cyl_axis, self.cyl_len, self.cyl_r, self.cyl_phase,
-                                    STROUHAL, SHED_AMPLITUDE, WAKE_DECAY_D, WAKE_RANGE_D)
-        elif self.n_cyl:
-            V = self._cylinders(X, V, travel)
-        if self.pen is not None:
-            V = self._pen(X, V)
-        if self.boxes and self.use_compiled and _compiled_boxes is not None:
-            V = _compiled_boxes(
-                np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(V, dtype=np.float64),
-                self.box_c, self.box_h, self.box_cos, self.box_sin, self.box_solid, self.box_gain,
-                LEE_SHELTER, FRONT_BLOCKING)
-        else:
-            for box in self.boxes:
-                V = self._box(X, V, *box)
-        if self.walls and self.use_compiled and _compiled_walls is not None:
-            V = _compiled_walls(
-                np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(V, dtype=np.float64),
-                self.wall_p, self.wall_n, self.wall_t, self.wall_w, self.wall_top)
-        else:
-            for wall in self.walls:
-                V = self._wall(X, V, wall)
-        return V
+        points = np.ascontiguousarray(points, float)
+        mean = np.array(velocity, float)
+        north, east, _ = mean.mean(axis=0)
+        speed, direction = math.hypot(north, east) / KNOT, math.degrees(math.atan2(east, north))
+        uniform = CurrentProfile(speed, direction, speed, direction, speed, direction, 0.0)
+        seabed = max([solved.seabed for solved in self.solved] + [30.0])
+        _, surfaces = self._large_scale(points, mean, np.full(len(points), np.inf), uniform, seabed, DEFAULT_Z0)
+        members = self.members
+        total = mean
+        if members.count:
+            phase = members.phase_after(np.max(travel) * members.cell_rate, 0)
+            shelter = members.shelter(uniform.depth_average())
+            wake, _, reflection = self._member_flow(points, mean, seabed, shelter, phase)
+            total = self._reflect(mean + wake, np.linalg.norm(mean, axis=1), reflection)
+        return self._boundaries(points, total, surfaces)
 
-    def _cylinders(self, X, U, travel):
-        a, ax, R = self.cyl_a, self.cyl_axis, self.cyl_r
-        rel = X[:, None, :] - a[None, :, :]
-        t = np.einsum("nmi,mi->nm", rel, ax)
-        t_in = np.clip(t, 0.0, self.cyl_len[None, :])
-        perp = rel - t_in[..., None] * ax[None, :, :]
-        along = (t - t_in)
-        perp = perp - along[..., None] * ax[None, :, :]
-        r = np.linalg.norm(perp, axis=2)
-        end_fade = np.exp(-(along / np.maximum(R, 0.3)[None, :]) ** 2)
-        Ua = np.einsum("ni,mi->nm", U, ax)
-        Up_vec = U[:, None, :] - Ua[..., None] * ax[None, :, :]
-        Up = np.linalg.norm(Up_vec, axis=2)
-        e1 = Up_vec / np.maximum(Up, 1e-9)[..., None]
-        e2 = np.cross(ax[None, :, :], e1)
-        x = np.einsum("nmi,nmi->nm", perp, e1)
-        y = np.einsum("nmi,nmi->nm", perp, e2)
-        Rm = R[None, :]
-        D = 2 * Rm
-        r2 = np.maximum(r * r, (Rm * Rm))
-        doublet_u = -Rm * Rm * (x * x - y * y) / (r2 * r2)
-        doublet_v = -Rm * Rm * 2 * x * y / (r2 * r2)
-        xp = np.maximum(x, 0.0)
-        onset = smoothstep(x / Rm)
-        width = Rm * np.sqrt(1.0 + xp / D)
-        amp = 1.0 / (1.0 + xp / (WAKE_DECAY_D * D))
-        reach = (x < WAKE_RANGE_D * D).astype(float)
-        deficit = amp * np.exp(-0.5 * (y / width) ** 2) * onset * reach
-        st_travel = travel[:, None] * np.ones_like(Rm)
-        phase = 2 * math.pi * (STROUHAL * st_travel / D - xp / (4.0 * D)) + self.cyl_phase[None, :]
-        shed = SHED_AMPLITUDE * amp * onset * reach * np.exp(-0.5 * (y / (1.5 * width)) ** 2) * np.sin(phase)
-        u1 = (1.0 + doublet_u) * (1.0 - deficit)
-        u2 = doublet_v * (1.0 - deficit) + shed
-        delta = ((u1 - 1.0) * Up)[..., None] * e1 + (u2 * Up)[..., None] * e2
-        active = (Up > 1e-4)[..., None]
-        V = U + (delta * end_fade[..., None] * active).sum(axis=1)
-        inside = ((r < R[None, :]) & (np.abs(along) < 1e-9)).any(axis=1)
-        V[inside] = 0.0
+    def _large_scale(self, points, mean, heights, current, seabed, roughness):
+        """Change ``mean`` for hulls, wrecks, blocks, the seabed and a quay.
+
+        Returns the energy of their wake eddies, (N, 2) or None, and the surfaces: (distance, normal, layer) each.
+        """
+        energy = np.zeros((len(points), 2)) if self.solved else None
+        surfaces = []
+        read = flow_solver.read_tables
+        if self.use_compiled and flow_solver.read_loop is not None:
+            read = flow_solver.read_loop
+        for solved in self.solved:
+            distance = np.full(len(points), flow_solver.FAR)
+            normal = np.zeros((len(points), 3))
+            # Without a current only the surface is looked up.
+            first, second, gains = solved.tables(current) or (solved.geometry, solved.geometry, np.zeros(2))
+            if len(first):
+                read(points, heights, mean, energy, solved.place, *solved.nodes, first, second, gains, solved.geometry,
+                     max(float(roughness), 1e-6), bed_reference_height(seabed), solved.small_share, distance, normal)
+            if len(solved.geometry):
+                surfaces.append((distance, normal, flow_solver.BODY_LAYER_M))
+            for wreck in solved.plates:
+                surfaces.append((*self._plates(points, wreck), flow_solver.BODY_LAYER_M))
+        if self.quay is not None:
+            turn = flow_solver.quay_flow
+            if self.use_compiled and flow_solver.quay_loop is not None:
+                turn = flow_solver.quay_loop
+            surfaces.append((*turn(points, mean, *self.quay), flow_solver.QUAY_LAYER_M))
+        return energy, surfaces
+
+    def _plates(self, points, wreck):
+        if self.use_compiled and flow_solver.plate_loop is not None:
+            return flow_solver.plate_loop(points, wreck.F, wreck.lo, float(wreck.h), wreck.origin, wreck.R,
+                                          wreck.thickness)
+        return flow_solver.plate_surface(points, wreck)
+
+    def _member_flow(self, points, mean, seabed, shelter, phase):
+        """(wake velocity, wake eddy energy, terms for ``_reflect``) of the slender members."""
+        if self.use_compiled and flow_members.member_loop is not None:
+            m = self.members
+            found = flow_members.member_loop(
+                np.ascontiguousarray(points, float), mean, float(seabed), m.start, m.axis, m.length, m.radius, m.joint,
+                m.sleeve, m.cells, m.first, m.small_share, shelter[0], shelter[1], phase, flow_members.SIGNAL,
+                flow_members.SIGNAL_SLOPE)
+        else:
+            found = flow_members.member_flow(points, mean, seabed, self.members, shelter[0], shelter[1], phase)
+        wake, matrix, mirrored, near_matrix, near_mirrored, energy, inside = found
+        return wake, energy, (matrix, mirrored, near_matrix, near_mirrored, inside)
+
+    def _reflect(self, incident, undisturbed, reflection):
+        if self.use_compiled and flow_members.reflect_loop is not None:
+            return flow_members.reflect_loop(incident, undisturbed, *reflection)
+        return flow_members.reflect_members(incident, undisturbed, *reflection)
+
+    def _boundaries(self, points: np.ndarray, velocity: np.ndarray, surfaces) -> np.ndarray:
+        """Net pen, surfaces of the large bodies and walls."""
+        V = velocity
+        if self.pen is not None:
+            V = self._pen(points, V)
+        meet = flow_solver.meet_surface
+        if self.use_compiled and flow_solver.surface_loop is not None:
+            meet = flow_solver.surface_loop
+        for distance, normal, layer in surfaces:
+            V = meet(V, distance, normal, layer)
+        if self.quay is not None or not self.walls:
+            return V
+        if self.use_compiled and _compiled_walls is not None:
+            return _compiled_walls(points, V, self.wall_p, self.wall_n, self.wall_t, self.wall_w, self.wall_top)
+        for wall in self.walls:
+            V = self._wall(points, V, wall)
         return V
 
     def _pen(self, X, U):
@@ -906,41 +1039,6 @@ class StructureFlow:
         factor = np.where(active, 1 + fade * (PEN_SHOULDER * shoulder - PEN_SHELTER * shelter), 1.0)
         V = U.copy()
         V[:, :2] *= factor[:, None]
-        return V
-
-    def _box(self, X, U, ob, centre, half, yaw, solid):
-        c, s = math.cos(yaw), math.sin(yaw)
-        rel = X - centre
-        lx = c * rel[:, 0] + s * rel[:, 1]
-        ly = -s * rel[:, 0] + c * rel[:, 1]
-        lz = rel[:, 2]
-        inside = (np.abs(lx) <= half[0]) & (np.abs(ly) <= half[1]) & (np.abs(lz) <= half[2])
-        speed = np.linalg.norm(U[:, :2], axis=1)
-        d = U[:, :2] / np.maximum(speed, 1e-9)[:, None]
-        dx = c * d[:, 0] + s * d[:, 1]
-        dy = -s * d[:, 0] + c * d[:, 1]
-        along = lx * dx + ly * dy
-        across = -lx * dy + ly * dx
-        depth_half = np.abs(half[0] * dx) + np.abs(half[1] * dy)
-        width_half = np.abs(half[0] * dy) + np.abs(half[1] * dx)
-        size = np.maximum(np.minimum(2 * width_half, 2 * half[2]), 0.5)
-        margin = 0.3 * width_half + 0.5
-        lateral = np.clip((width_half + margin - np.abs(across)) / margin, 0.0, 1.0)
-        vertical = np.clip((half[2] + 0.5 * half[2] + 0.5 - np.abs(lz)) / (0.5 * half[2] + 0.5), 0.0, 1.0)
-        behind = np.maximum(along - depth_half, 0.0)
-        front = np.maximum(-along - depth_half, 0.0)
-        lee = LEE_SHELTER * np.exp(-behind / (3.0 * size)) * (along > 0)
-        block = FRONT_BLOCKING * np.exp(-front / size) * (along <= 0)
-        factor = 1.0 - (lee + block) * lateral * vertical * (speed > 1e-6)
-        if self.bypass_flow and ob.kind == "hull":
-            shoulder = np.exp(-((np.abs(across) - width_half - margin) / margin) ** 2)
-            taper = 1 - smoothstep(np.abs(along) / np.maximum(0.1, depth_half))
-            factor += HULL_SHOULDER * shoulder * vertical * taper * (speed > 1e-6)
-        V = U * factor[:, None]
-        if solid:
-            V[inside] = 0.0
-        else:
-            V[inside] = U[inside] * (1.0 - 0.8)
         return V
 
     @staticmethod

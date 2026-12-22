@@ -1,8 +1,8 @@
-"""Optional compiled loops for ``flow.py``: mean profile, turbulence, cylinder wakes, boxes, walls, pen, waves.
+"""Optional compiled loops for ``flow.py``: ambient profile, eddies, walls, pen, waves.
 
 Numba is optional (requirements-fast.txt). The reference NumPy implementations stay in flow.py
 and the tests compare both. Same equations, evaluated point by point without temporaries.
-Fast-math is off. Boxes and walls run in obstacle order, each seeing the velocity the previous one wrote.
+Fast-math is off. Walls run in obstacle order, each seeing the velocity the previous one wrote.
 """
 import math
 
@@ -14,186 +14,83 @@ except ImportError:
     njit = None
 
 
-def _cylinders(X, U, travel, a, ax, length, R, phase0, strouhal, shed_amplitude, wake_decay_d, wake_range_d):
-    n, m = X.shape[0], a.shape[0]
-    V = U.copy()
-    inside = np.zeros(n, np.bool_)
-    two_pi = 2.0 * math.pi
-    for p in range(n):
-        for c in range(m):
-            rx, ry, rz = X[p, 0] - a[c, 0], X[p, 1] - a[c, 1], X[p, 2] - a[c, 2]
-            axx, axy, axz = ax[c, 0], ax[c, 1], ax[c, 2]
-            t = rx * axx + ry * axy + rz * axz
-            t_in = min(max(t, 0.0), length[c])
-            along = t - t_in
-            px, py, pz = rx - t * axx, ry - t * axy, rz - t * axz
-            r = math.sqrt(px * px + py * py + pz * pz)
-            Rc = R[c]
-            if r < Rc and along == 0.0:
-                inside[p] = True
-            fade_scale = max(Rc, 0.3)
-            end_fade = math.exp(-(along / fade_scale) ** 2)
-            if end_fade < 1e-12:
-                continue
-            ua = U[p, 0] * axx + U[p, 1] * axy + U[p, 2] * axz
-            ux, uy, uz = U[p, 0] - ua * axx, U[p, 1] - ua * axy, U[p, 2] - ua * axz
-            up = math.sqrt(ux * ux + uy * uy + uz * uz)
-            if up <= 1e-4:
-                continue
-            e1x, e1y, e1z = ux / up, uy / up, uz / up
-            e2x = axy * e1z - axz * e1y
-            e2y = axz * e1x - axx * e1z
-            e2z = axx * e1y - axy * e1x
-            x = px * e1x + py * e1y + pz * e1z
-            y = px * e2x + py * e2y + pz * e2z
-            D = 2.0 * Rc
-            r2 = max(r * r, Rc * Rc)
-            du = -Rc * Rc * (x * x - y * y) / (r2 * r2)
-            dv = -Rc * Rc * 2.0 * x * y / (r2 * r2)
-            u1, u2 = (1.0 + du) - 1.0, dv
-            if 0 < x < wake_range_d * D:
-                s = min(x / Rc, 1.0)
-                onset = s * s * (3.0 - 2.0 * s)
-                width = Rc * math.sqrt(1.0 + x / D)
-                amp = 1.0 / (1.0 + x / (wake_decay_d * D))
-                deficit = amp * math.exp(-0.5 * (y / width) ** 2) * onset
-                phase = two_pi * (strouhal * travel[p] / D - x / (4.0 * D)) + phase0[c]
-                shed = shed_amplitude * amp * onset * math.exp(-0.5 * (y / (1.5 * width)) ** 2) * math.sin(phase)
-                u1 = (1.0 + du) * (1.0 - deficit) - 1.0
-                u2 = dv * (1.0 - deficit) + shed
-            k1, k2 = u1 * up * end_fade, u2 * up * end_fade
-            V[p, 0] += k1 * e1x + k2 * e2x
-            V[p, 1] += k1 * e1y + k2 * e2y
-            V[p, 2] += k1 * e1z + k2 * e2z
-    for p in range(n):
-        if inside[p]:
-            V[p, 0] = 0.0
-            V[p, 1] = 0.0
-            V[p, 2] = 0.0
-    return V
+# sin(tau q) = q * (C0 + C1 q^2 + ...), a Taylor series good to 3e-15 for |q| <= 1/4 turn.
+C0, C1, C2, C3, C4, C5, C6, C7, C8, C9 = (
+    (-1.0) ** i / math.factorial(2 * i + 1) * math.tau ** (2 * i + 1) for i in range(10))
 
 
-cylinders = njit(cache=True)(_cylinders) if njit is not None else None
+def _cos_turns(turns):
+    """cos(tau * turns) without a library call, so that the loops over the eddy modes run as vector code."""
+    q = 0.25 - abs(turns - np.floor(turns + 0.5))
+    s = q * q
+    high = (((C9 * s + C8) * s + C7) * s + C6) * s + C5
+    return q * (((((high * s + C4) * s + C3) * s + C2) * s + C1) * s + C0)
 
 
-def _turbulence(X, mean, displacement, inv_ell, k, phase, amp, intensity, ratios, fallback_x, fallback_y):
-    """Fused ``TurbulenceField.unit`` + ``turbulence_vectors`` (k: (3, modes, 3), phase: (3, modes))."""
-    n, modes = X.shape[0], k.shape[1]
+if njit is not None:
+    _cos_turns = njit(inline="always")(_cos_turns)
+
+
+def _eddies(points, mean, strength, heights, wake, small_share, displacement, large_k, large_phase, amplitude, ratios,
+            band_k, band_phase, band_gain, fallback_x, fallback_y):
+    """Fused ``CurrentProfile.eddies_reference``. ``wake`` has one row per point, or none without wakes.
+
+    ``large_k`` is (3 axes, 3 components, modes) and ``band_k`` (2 bands, 3 axes, modes), both in turns per metre.
+    """
+    n = points.shape[0]
+    modes = large_k.shape[2]
+    small = band_k.shape[2]
     out = np.zeros((n, 3))
-    unit = np.zeros(3)
+    wave = np.empty(max(modes, small))
+    waked = wake.shape[0] > 0
     for p in range(n):
-        mx, my, mz = mean[p, 0], mean[p, 1], mean[p, 2]
-        speed_h = math.sqrt(mx * mx + my * my)
-        sigma = intensity * math.sqrt(speed_h * speed_h + mz * mz)
-        if sigma == 0.0:
+        sigma = strength[p]
+        coarse = wake[p, 0] if waked else 0.0
+        fine = wake[p, 1] if waked else 0.0
+        if sigma <= 0.0 and coarse <= 0.0 and fine <= 0.0:
             continue
-        x = (X[p, 0] - displacement[0]) * inv_ell
-        y = (X[p, 1] - displacement[1]) * inv_ell
-        z = (X[p, 2] - displacement[2]) * inv_ell
-        for c in range(3):
-            total = 0.0
-            for j in range(modes):
-                total += math.cos(x * k[c, j, 0] + y * k[c, j, 1] + z * k[c, j, 2] + phase[c, j])
-            unit[c] = amp * total
-        if speed_h < 1e-6:
-            ex, ey = fallback_x, fallback_y
-        else:
-            ex, ey = mx / speed_h, my / speed_h
-        u = unit[0] * ratios[0] * sigma
-        v = unit[1] * ratios[1] * sigma
-        taper = min(max(X[p, 2] * 0.5, 0.0), 1.0)
-        out[p, 0] = ex * u - ey * v
-        out[p, 1] = ey * u + ex * v
-        out[p, 2] = unit[2] * ratios[2] * sigma * taper
-    return out
-
-
-def _boxes(points, velocity, centre, half, cosine, sine, solid, shoulder_gain, lee_shelter, front_blocking):
-    """Box lee shelter, front blocking and flank acceleration, in list order. ``velocity`` is not mutated."""
-    count = points.shape[0]
-    boxes = centre.shape[0]
-    out = velocity.copy()
-    for box in range(boxes):
-        yaw_c = cosine[box]
-        yaw_s = sine[box]
-        hx = half[box, 0]
-        hy = half[box, 1]
-        hz = half[box, 2]
-        cx = centre[box, 0]
-        cy = centre[box, 1]
-        cz = centre[box, 2]
-        is_solid = solid[box]
-        for point in range(count):
-            rel_x = points[point, 0] - cx
-            rel_y = points[point, 1] - cy
-            local_x = yaw_c * rel_x + yaw_s * rel_y
-            local_y = -yaw_s * rel_x + yaw_c * rel_y
-            local_z = points[point, 2] - cz
-            flow_x = out[point, 0]
-            flow_y = out[point, 1]
-            flow_z = out[point, 2]
-            speed = math.sqrt(flow_x * flow_x + flow_y * flow_y)
-            scale = speed if speed > 1e-9 else 1e-9
-            dir_x = yaw_c * (flow_x / scale) + yaw_s * (flow_y / scale)
-            dir_y = -yaw_s * (flow_x / scale) + yaw_c * (flow_y / scale)
-            along = local_x * dir_x + local_y * dir_y
-            across = -local_x * dir_y + local_y * dir_x
-            depth_half = abs(hx * dir_x) + abs(hy * dir_y)
-            width_half = abs(hx * dir_y) + abs(hy * dir_x)
-            size = 2.0 * width_half
-            height_span = 2.0 * hz
-            if height_span < size:
-                size = height_span
-            if size < 0.5:
-                size = 0.5
-            margin = 0.3 * width_half + 0.5
-            lateral = (width_half + margin - abs(across)) / margin
-            if lateral < 0.0:
-                lateral = 0.0
-            elif lateral > 1.0:
-                lateral = 1.0
-            vertical_span = 0.5 * hz + 0.5
-            vertical = (hz + vertical_span - abs(local_z)) / vertical_span
-            if vertical < 0.0:
-                vertical = 0.0
-            elif vertical > 1.0:
-                vertical = 1.0
-            behind = along - depth_half
-            if behind < 0.0:
-                behind = 0.0
-            ahead = -along - depth_half
-            if ahead < 0.0:
-                ahead = 0.0
-            lee = lee_shelter * math.exp(-behind / (3.0 * size))
-            if along <= 0.0:
-                lee = 0.0
-            block = front_blocking * math.exp(-ahead / size)
-            if along > 0.0:
-                block = 0.0
-            gate = 1.0 if speed > 1e-6 else 0.0
-            factor = 1.0 - (lee + block) * lateral * vertical * gate
-            gain = shoulder_gain[box]
-            if gain != 0.0:
-                offset = (abs(across) - width_half - margin) / margin
-                shoulder = math.exp(-offset * offset)
-                ratio = abs(along) / (depth_half if depth_half > 0.1 else 0.1)
-                if ratio > 1.0:
-                    ratio = 1.0
-                taper = 1.0 - ratio * ratio * (3.0 - 2.0 * ratio)
-                factor += gain * shoulder * vertical * taper * gate
-            out[point, 0] = flow_x * factor
-            out[point, 1] = flow_y * factor
-            out[point, 2] = flow_z * factor
-            inside = abs(local_x) <= hx and abs(local_y) <= hy and abs(local_z) <= hz
-            if inside:
-                if is_solid != 0:
-                    out[point, 0] = 0.0
-                    out[point, 1] = 0.0
-                    out[point, 2] = 0.0
+        x = points[p, 0] - displacement[0]
+        y = points[p, 1] - displacement[1]
+        z = points[p, 2] - displacement[2]
+        u = v = w = 0.0
+        if sigma > 0.0:
+            speed = math.sqrt(mean[p, 0] * mean[p, 0] + mean[p, 1] * mean[p, 1])
+            if speed < 1e-6:
+                ex, ey = fallback_x, fallback_y
+            else:
+                ex, ey = mean[p, 0] / speed, mean[p, 1] / speed
+            for c in range(3):
+                kx, ky, kz, phase = large_k[0, c], large_k[1, c], large_k[2, c], large_phase[c]
+                for j in range(modes):
+                    wave[j] = _cos_turns(x * kx[j] + y * ky[j] + z * kz[j] + phase[j])
+                total = 0.0
+                for j in range(modes):
+                    total += wave[j]
+                total *= amplitude * ratios[c] * sigma
+                if c == 0:
+                    u += ex * total
+                    v += ey * total
+                elif c == 1:
+                    u -= ey * total
+                    v += ex * total
                 else:
-                    out[point, 0] = flow_x * 0.2
-                    out[point, 1] = flow_y * 0.2
-                    out[point, 2] = flow_z * 0.2
+                    w += total
+        for band in range(2):
+            energy = coarse + small_share * sigma * sigma if band == 0 else fine
+            if energy <= 1e-10:
+                continue
+            kx, ky, kz, phase = band_k[band, 0], band_k[band, 1], band_k[band, 2], band_phase[band]
+            for j in range(small):
+                wave[j] = _cos_turns(x * kx[j] + y * ky[j] + z * kz[j] + phase[j])
+            size = math.sqrt(energy)
+            for j in range(small):
+                part = size * wave[j]
+                u += part * band_gain[band, 0, j]
+                v += part * band_gain[band, 1, j]
+                w += part * band_gain[band, 2, j]
+        out[p, 0] = u
+        out[p, 1] = v
+        out[p, 2] = w * min(max(0.5 * min(points[p, 2], heights[p]), 0.0), 1.0)
     return out
 
 
@@ -263,25 +160,40 @@ def _walls(points, velocity, origin, normal, tangent, width, top):
     return out
 
 
-turbulence = njit(cache=True)(_turbulence) if njit is not None else None
-
-
-def _mean_profile(depths, heights, layers, seabed, roughness, ref_height):
-    """Three-layer interpolation and log-law bed factor, without temporary arrays."""
-    out = np.empty((len(depths), 3))
+def _ambient(depths, heights, layers, seabed, roughness, ref_height, interface, thickness, intensity, eddy_mid,
+             eddy_bed):
+    """Mean velocity and streamwise eddy rms (m/s) per point (``CurrentProfile.ambient_reference``)."""
+    n = len(depths)
+    out = np.empty((n, 3))
+    strength = np.empty(n)
     z0 = max(roughness, 1e-6)
     denominator = math.log(max(ref_height, 2 * z0) / z0)
-    for i in range(len(depths)):
-        level = min(2., max(0., depths[i] * 2 / seabed))
-        lower = min(1, int(level))
-        weight = level - lower
-        factor = 1.
-        if heights[i] < ref_height:
-            factor = max(0., math.log(max(z0, heights[i]) / z0) / denominator)
+    for i in range(n):
+        z = depths[i]
+        if interface > 0.0:
+            deep = 0.5 + 0.5 * math.tanh(2.0 * (z - interface) / thickness)
+            low = deep * min(1.0, max(0.0, (z - interface) / max(seabed - interface, 1e-3)))
+            top = 1.0 - deep
+        else:
+            level = min(2.0, max(0.0, z * 2.0 / seabed))
+            low = max(0.0, level - 1.0)
+            top = max(0.0, 1.0 - level)
+        height = heights[i]
+        factor = 1.0
+        if height < ref_height:
+            factor = max(0.0, math.log(max(z0, height) / z0) / denominator)
+        square = 0.0
         for axis in range(3):
-            start = layers[lower, axis]
-            out[i, axis] = (start + weight * (layers[lower + 1, axis] - start)) * factor
-    return out
+            middle = layers[1, axis]
+            value = middle + top * (layers[0, axis] - middle) + low * (layers[2, axis] - middle)
+            square += value * value
+            out[i, axis] = value * factor
+        if height > 0.0 and intensity > 0.0:
+            strength[i] = intensity * math.sqrt(square) * math.exp(eddy_mid - height / seabed) \
+                * -math.expm1(-height / eddy_bed)
+        else:
+            strength[i] = 0.0
+    return out, strength
 
 
 def _ramp(u):
@@ -332,8 +244,45 @@ def _wave_velocity(points, omega, k, north, east, amplitude, time_s, depth):
     return out
 
 
-boxes = njit(cache=True)(_boxes) if njit is not None else None
+def _sea_velocity(points, parts, speeds, reach, time_s, depth):
+    """Compiled ``sea.sea_velocity_reference``: many wave components, orbital speeds read from a table."""
+    n, m = points.shape[0], parts.shape[0]
+    last = speeds.shape[0] - 1
+    along_north = np.empty(m)
+    along_east = np.empty(m)
+    start = np.empty(m)
+    for j in range(m):
+        along_north[j] = parts[j, 2] * parts[j, 3] / math.tau          # turns per metre
+        along_east[j] = parts[j, 2] * parts[j, 4] / math.tau
+        start[j] = (parts[j, 5] - parts[j, 1] * time_s) / math.tau
+    level = np.empty(m)
+    upward = np.empty(m)
+    out = np.zeros((n, 3))
+    for p in range(n):
+        z = min(max(points[p, 2], 0.0), depth)
+        if z > reach:
+            continue
+        place = math.sqrt(min(z / reach, 1.0)) * last
+        i = min(int(place), last - 1)
+        part = place - i
+        x, y = points[p, 0], points[p, 1]
+        above, below = speeds[i], speeds[i + 1]
+        for j in range(m):
+            turns = along_north[j] * x + along_east[j] * y + start[j]
+            level[j] = (above[0, j] * (1.0 - part) + below[0, j] * part) * _cos_turns(turns)
+            upward[j] = (above[1, j] * (1.0 - part) + below[1, j] * part) * _cos_turns(turns - 0.25)
+        u = v = w = 0.0
+        for j in range(m):
+            u += level[j] * parts[j, 3]
+            v += level[j] * parts[j, 4]
+            w -= upward[j]
+        out[p, 0], out[p, 1], out[p, 2] = u, v, w
+    return out
+
+
 walls = njit(cache=True)(_walls) if njit is not None else None
-mean_profile = njit(cache=True)(_mean_profile) if njit is not None else None
+ambient = njit(cache=True)(_ambient) if njit is not None else None
+eddies = njit(cache=True)(_eddies) if njit is not None else None
 pen_flow = njit(cache=True)(_pen_flow) if njit is not None else None
 wave_velocity = njit(cache=True)(_wave_velocity) if njit is not None else None
+sea_velocity = njit(cache=True)(_sea_velocity) if njit is not None else None
