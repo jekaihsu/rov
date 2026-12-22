@@ -36,7 +36,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .flow import wave_number
 from .navigation import wrap_pi
 from .silt import seabed_type_for
 from .thermal import water_temperature
@@ -160,21 +159,21 @@ class SensorFrame:
 
 
 def wave_pressure_head(world, position) -> float:
-    """Metres of water that a passing wave adds at a pressure gauge.
+    """Metres of water that the passing waves add at a pressure gauge.
 
-    The dynamic pressure of a progressive linear wave is rho c u: phase speed times the orbital velocity along
-    its travel. A gauge under a crest reads deeper, so a vehicle on depth hold rises and falls with the swell.
+    Under a crest the gauge reads deeper, by the height of the crest times cosh(k(d - z)) / cosh(kd): short waves are
+    lost within a few metres, a swell is felt at the bottom. A vehicle on depth hold therefore rises and falls with it.
     """
     current = world.current
     wave = current.wave
     if wave is None or not wave.height_m:
         return 0.0
     depth = world.seabed_depth
-    omega = math.tau / wave.period_s
-    north, east, _ = wave.velocity(position, current._clock, depth)[0]
-    bearing = math.radians(wave.direction_deg)
-    along = north * math.cos(bearing) + east * math.sin(bearing)
-    return float(along * omega / (wave_number(omega, depth) * G))
+    amplitude, omega, k, north, east, start = wave.components(depth).T
+    below = min(max(float(position[2]), 0.0), depth)
+    decay = np.exp(-k * below) * (1.0 + np.exp(-2.0 * k * (depth - below))) / (1.0 + np.exp(-2.0 * k * depth))
+    phase = k * (north * position[0] + east * position[1]) - omega * current._clock + start
+    return float((amplitude * decay) @ np.cos(phase))
 
 
 def stable_seed(seed, vehicle_id: str) -> list:

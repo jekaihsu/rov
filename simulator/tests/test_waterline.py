@@ -9,6 +9,7 @@ from qysim.engine import Simulator
 from qysim.flow import AiryWave, CurrentProfile, wave_number
 from qysim.motion_fits import WATERLINE_FITS
 from qysim.physics import G, RHO, Vehicle, q_from_euler, q_matrix
+from qysim.sea import IrregularSea
 from qysim.sensors import wave_pressure_head
 from qysim.unsteady import Unsteadiness
 from qysim.vehicles import VEHICLE_DEFINITIONS
@@ -188,6 +189,20 @@ class PressureGaugeTests(unittest.TestCase):
                     crest = -wave.surface_down(point, now, bed)[0]
                     expected = crest * math.cosh(k * (bed - down)) / math.cosh(k * bed)
                     self.assertAlmostEqual(wave_pressure_head(world, point), expected, places=9)
+
+    def test_head_in_an_irregular_sea_drives_the_orbital_motion(self):
+        """The pressure slope of a linear sea is what accelerates its water: du/dt = -g d(head)/dn."""
+        wave, bed, now, step = IrregularSea(.8, 5., 40., seed=3), 12., 7., 1e-3
+        current = CurrentProfile(wave=wave)
+        current._clock = now
+        world = SimpleNamespace(current=current, seabed_depth=bed)
+        for point in np.array([[3., -2., 0.], [-6., 9., 2.], [20., 4., 8.]]):
+            rate = (wave.velocity(point, now + step, bed) - wave.velocity(point, now - step, bed))[0] / (2 * step)
+            for axis in (0, 1):
+                move = step * np.eye(3)[axis]
+                slope = (wave_pressure_head(world, point + move) - wave_pressure_head(world, point - move)) / (2 * step)
+                self.assertAlmostEqual(rate[axis], -G * slope, delta=.002)
+            self.assertGreater(float(np.hypot(*rate[:2])), .02)
 
     def test_still_water_adds_nothing(self):
         world = SimpleNamespace(current=CurrentProfile(), seabed_depth=20.)
