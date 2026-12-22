@@ -50,7 +50,7 @@ PRESSED_M = 1e-3           # a sample this close to its surface carries load
 SUNK_M = 2e-3              # a node this deep inside a surface is held until it has been led out
 LIFTED_M = 6e-3            # a node this far off beside it does not
 TOUCH_M = 0.02             # a point this close counts as touching (tether_contact.touching)
-SPARE = 6                  # nodes above the limit before held ones are given up too
+SPARE = 6                  # nodes a contact may take above the limit; open water gives them back, held ones last
 # How fast a point found inside a surface is brought back out, m/s. A new corner node starts a few cm deep on the
 # chord it splits, and leading it out lengthens the way round the obstacle. At 0.05 m/s that rings the drum on the
 # stiff cable: +-5.2 N round a pole of 0.2 m radius, against +-0.7 N at this speed, with the cable no deeper.
@@ -219,7 +219,7 @@ def _plan(x, l0, role, end_m, growth, plateau, hull_m, hull_reach, contact_m, ca
             # flat on something: both neighbours lie there as well, and none of the three is bent
             needed = near > HELD_BEND_RAD or role[j - 1] != RESTING or role[j + 1] != RESTING
         if needed:
-            if not crowded:
+            if not crowded or (role[j] == RESTING and n <= cap + SPARE):
                 continue
             ratio += 1.0 + loss[j] / MERGE_LOSS_M
         if ratio < best:
@@ -384,7 +384,7 @@ def _decide(x, l0, seg, s, gaps, node_count, normal, surface, hooked, end_m, gro
     facing = np.zeros((n + 1, 3))
     held = 0
     if touching_nodes(l0, seg, s, gaps, node_count, normal, surface, contact_m, touching, sunk, facing):
-        corner = new_corner(l0, seg, s, gaps, node_count, contact_m) if n < cap else -1
+        corner = new_corner(l0, seg, s, gaps, node_count, contact_m) if n < cap + SPARE else -1
         held = roles(x, l0, touching, sunk, facing, hooked, role)
         if corner >= 0:
             return SPLIT, seg[corner], s[corner], held
