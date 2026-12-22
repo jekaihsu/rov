@@ -156,7 +156,9 @@ class FlightController:
         self.velocity_integral = (old_integral + integration_error * dt).clip(-max_acceleration, max_acceleration)
         # Normalized gains derived from effective mass and independent axis authority.
         drag = np.asarray(v.p.linear_drag[:3]) * self.velocity_target
-        drag += v.quad_drag * self.velocity_target * np.abs(self.velocity_target)
+        # The ideal-sensor path replays the pre-layer controller, which knew one drag coefficient per axis.
+        quadratic = v.quad_drag if measured is None else v.drag_coefficients(self.velocity_target)
+        drag += quadratic * self.velocity_target * np.abs(self.velocity_target)
         newtons = v.M * (VELOCITY_KP * error + VELOCITY_KI * self.velocity_integral) + drag
         if keep_depth:
             # Depth is controlled in world coordinates even in S mode.

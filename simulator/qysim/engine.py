@@ -122,7 +122,8 @@ def vehicle_world_source(sim) -> dict:
     if layout is None:
         positions = np.array([pos for _, pos, _ in v.thrusters], float)
         axes = np.array([axis for _, _, axis in v.thrusters], float)
-        layout = (positions, axes / np.linalg.norm(axes, axis=1)[:, None])
+        rating = getattr(v, "rating", np.ones(len(axes)))
+        layout = (positions, axes / np.linalg.norm(axes, axis=1)[:, None], rating)
         v._jet_layout = layout
     rotation = _body_to_world(s.q)
     outlets = s.pos + layout[0] @ rotation.T
@@ -130,7 +131,7 @@ def vehicle_world_source(sim) -> dict:
     # propeller's own thrust at its shaft speed, not the force left after installation losses.
     efflux = v.efflux_thrust() if hasattr(v, "efflux_thrust") else s.thrust
     jets = -np.where(efflux < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
-    magnitude = np.abs(efflux)
+    magnitude = np.abs(efflux) * layout[2]
     source = {"id": sim.vehicle_id, "light": sim.rc.right_switch, "pos": s.pos, "vel": v.world_velocity(),
               "thrust": float(magnitude.mean() / v.p.thruster_max),
               "jets": list(zip(outlets, jets, magnitude.tolist()))}
