@@ -5,7 +5,8 @@ https://doi.org/10.5194/egusphere-2023-354, CC BY 4.0). A first guess (the ambie
 marched downstream from the body) is corrected as little as possible until no water is created, lost or sent
 through a surface. The correction gives the slow-down in front, the speed-up beside, above and under the body and
 the vertical motion. It is linear in the current, so one solution per flow direction is scaled with the speed;
-directions are solved every ``DIRECTION_STEP`` degrees when first needed and combined in between.
+directions are solved every ``DIRECTION_STEP`` degrees when first needed and combined in between. While the current
+turns, the next directions are solved ahead in a helper thread, so that the simulation does not stop for them.
 
     MassSolver     the correction, on a grid of boxes with partly closed faces
     BodyFlow       hulls, wrecks and blocks that stand close together
@@ -21,6 +22,7 @@ import cmath
 import math
 import zlib
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -30,6 +32,11 @@ except ImportError:
     njit = None
 
 DIRECTION_STEP = 15.0            # degrees between solved flow directions
+# A current this close to a solved direction (share of the step) uses it alone, and one slower than this (m/s) passes
+# undisturbed. Both changes are below 1 % of the current, and they leave time to solve what a turning or starting
+# current needs next.
+SAME_DIRECTION = 0.02
+STARTING_SPEED = 0.005
 # Wake of a blunt body, fitted to the velocities measured 0.6-12.9 heights behind a block of 0.75 x 2.44 x 1 heights
 # (Hansen, Peterka & Cermak 1975, NASA CR-2540): rms difference 0.024 of the free stream on the centreline.
 FAR_WAKE = 0.45                  # deficit flux of the far wake over the frontal area, half the drag coefficient
@@ -61,17 +68,28 @@ QUAY_END_SPEED = 1.6             # most the water speeds up round the end of a q
 FAR = 1e3
 
 _CACHE = OrderedDict()
+_COMING = {}                     # futures of the solutions that the helper thread works on, by key
+_HELPER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="flow-solver")
 
 
 def remember(key: tuple, make):
     """The value for ``key``, made by ``make`` when missing. Shared by all rooms; the oldest entries are dropped."""
     value = _CACHE.pop(key, None)
     if value is None:
-        value = make()
+        coming = _COMING.pop(key, None)
+        value = make() if coming is None else coming.result()
     _CACHE[key] = value
     while len(_CACHE) > CACHE_SIZE:
         _CACHE.popitem(last=False)
     return value
+
+
+def prepare(key: tuple, make) -> None:
+    """Make the value for ``key`` in the helper thread. ``remember`` takes it, and waits if it is not ready yet."""
+    for ready in [name for name, coming in _COMING.items() if coming.done() and name != key]:
+        remember(ready, None)
+    if key not in _CACHE and key not in _COMING:
+        _COMING[key] = _HELPER.submit(make)
 
 
 def smoothstep(x):
@@ -220,6 +238,7 @@ class SolvedFlow:
         self._solver = None
         self._shapes = []
         self._now = (None, None, None)
+        self._prepared = None
 
     def to_local(self, points: np.ndarray) -> np.ndarray:
         rel = points - self.origin
@@ -254,14 +273,29 @@ class SolvedFlow:
         turn = (math.degrees(angle) - anchor) % 360.0 / self.step
         low = math.floor(turn + 1e-6)
         part = max(turn - low, 0.0)
+        turning = part > 1e-6
+        if turning or speed < STARTING_SPEED:
+            self._prepare(anchor, (low, low + 1, low + 2, low - 1) if turning else (low,), shape, profile)
+            if speed < STARTING_SPEED:
+                return None
+        if min(part, 1.0 - part) < SAME_DIRECTION:
+            low, part = low + round(part), 0.0
         width = math.radians(self.step)
         first, sign = self._table(anchor, low, shape, profile)
         gains = [sign * speed * math.sin((1.0 - part) * width) / math.sin(width), 0.0]
         second = first
-        if part > 1e-6:
+        if part:
             second, sign = self._table(anchor, low + 1, shape, profile)
             gains[1] = sign * speed * math.sin(part * width) / math.sin(width)
         return first, second, np.array(gains)
+
+    def _prepare(self, anchor, steps, shape, profile) -> None:
+        """Have the solutions for these direction steps made in the background, once."""
+        wanted = (anchor, steps[0], len(steps), id(shape), profile.weight_key())
+        if self._prepared != wanted:
+            self._prepared = wanted
+            for step in steps:
+                prepare(*self._solution(anchor, step, shape, profile)[:2])
 
     def _known_shape(self, shape):
         """The profile shape itself, or one close to it that is already in use (injected currents change it slowly)."""
@@ -271,8 +305,8 @@ class SolvedFlow:
         self._shapes.append(np.round(shape, 2))
         return self._shapes[-1]
 
-    def _table(self, anchor, steps, shape, profile):
-        """(solution for ``steps`` direction steps from ``anchor``, sign), from the cache when it has been solved."""
+    def _solution(self, anchor, steps, shape, profile):
+        """(cache key, function that solves it, sign) of the table for ``steps`` direction steps from ``anchor``."""
         turns = int(round(360.0 / self.step))
         steps %= turns
         sign = 1.0
@@ -281,10 +315,13 @@ class SolvedFlow:
             sign = -1.0
         angle = round((anchor + steps * self.step - math.degrees(self.yaw)) % 360.0, 1)
         c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-        weights = profile.layer_weights(self.centres[2], self.seabed)
-        table = remember((self.key, angle, shape.tobytes(), profile.weight_key()),
-                         lambda: self.solve(math.radians(angle), weights @ shape @ np.array([[c, s], [-s, c]])))
-        return table, sign
+        inflow = profile.layer_weights(self.centres[2], self.seabed) @ shape @ np.array([[c, s], [-s, c]])
+        key = (self.key, angle, shape.tobytes(), profile.weight_key())
+        return key, lambda: self.solve(math.radians(angle), inflow), sign
+
+    def _table(self, anchor, steps, shape, profile):
+        key, make, sign = self._solution(anchor, steps, shape, profile)
+        return remember(key, make), sign
 
     def solve(self, angle: float, inflow: np.ndarray) -> np.ndarray:
         """Table (nx, ny, nz + 2, 4) of the velocity change and the wake deficit for flow toward ``angle``.
