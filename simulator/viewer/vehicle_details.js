@@ -1,24 +1,6 @@
-// Visual corrections for the packed training hull and the eight-thruster frame.
+// Visual corrections for the eight-thruster frame.
 // Coordinates below are estimates in vehicle metres. No changes to the simulation datums.
 import * as THREE from 'three';
-
-export function restoreOpticalWindows(scene) {
-  scene.traverse(function clearCover(mesh) {
-    const cover = mesh.material;
-    // Recess the two spherical lenses behind their protective plates.
-    if (cover?.name === '09 | Multicoated lens') mesh.position.z -= .0015;
-    if (cover?.name !== '08 | Optical glass') return;
-    // The packed windows have glTF's opaque white metal defaults. Draw just the outer face
-    // over the existing reflectors and lenses, with no transmission pass or extra draw.
-    cover.side = THREE.FrontSide;
-    cover.transparent = true;
-    cover.depthWrite = false;
-    cover.color.setHex(0x7594a8);
-    cover.opacity = .17;
-    cover.metalness = 0;
-    cover.roughness = .07;
-  });
-}
 
 // Shrouds centred at |z| = 180 mm cut right through the old straight posts. Wrap around
 // the inboard side of each shroud. Keep both rail ends, bolt centres and the lower tool seats.
