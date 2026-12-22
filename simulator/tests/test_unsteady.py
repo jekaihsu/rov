@@ -12,6 +12,14 @@ from qysim.unsteady import Unsteadiness
 DT = .01
 
 
+def band(trace, low, high):
+    """rms of a trace between two frequencies in Hz."""
+    window = np.hanning(len(trace))
+    power = np.abs(np.fft.rfft((trace - trace.mean()) * window)) ** 2
+    frequency = np.fft.rfftfreq(len(trace), DT)
+    return math.sqrt(2. * power[(frequency >= low) & (frequency < high)].sum() / (len(trace) * (window ** 2).sum()))
+
+
 def source(model="x1", seed=4, vehicle_id="default"):
     return Unsteadiness(Vehicle(model_id=model), seed, vehicle_id, DT)
 
@@ -60,6 +68,21 @@ class HullLoadTests(unittest.TestCase):
                 expected = pressure * np.array([*fit.force, *(m * fit.length for m in fit.moment)])
                 np.testing.assert_allclose(fast / expected, 1., atol=.15)
                 np.testing.assert_allclose(fast / slow, 4., atol=.8)
+
+    def test_small_open_frame_carries_the_moments_measured_on_the_recorded_one(self):
+        """16 recorded straight runs at 0.64 m/s: inertia and damping of the motion less the moment of the motors.
+
+        Medians in N m for 0.25-1 and 1-2.5 Hz. The middle half of the runs spreads by a factor of about 1.5. No motor
+        pitches that frame, so there the split between the bands hangs on an assumed inertia and only the sum counts.
+        """
+        trace = loads(source("bluerov2_heavy"), .64, 400.)
+        for axis, recorded in ((3, (.059, .036)), (4, (.023, .035)), (5, (.057, .041))):
+            with self.subTest(axis=axis):
+                found = [band(trace[:, axis], *limits) for limits in ((.25, 1.), (1., 2.5))]
+                self.assertTrue(.7 < math.hypot(*found) / math.hypot(*recorded) < 1.4)
+                if axis != 4:
+                    for size, measured in zip(found, recorded):
+                        self.assertTrue(1. / 1.6 < size / measured < 1.6)
 
     def test_energy_sits_around_the_shedding_frequency(self):
         fit = UNSTEADY_FITS["bluerov2_heavy"]
@@ -128,11 +151,7 @@ class PilotViewTests(unittest.TestCase):
     @staticmethod
     def slow_band(trace):
         """rms between 0.25 and 1 Hz over the last 30 s."""
-        tail = trace[-3000:] - trace[-3000:].mean()
-        spectrum = np.fft.rfft(tail * np.hanning(len(tail)))
-        frequency = np.fft.rfftfreq(len(tail), DT)
-        band = (frequency >= .25) & (frequency < 1.)
-        return math.sqrt(2. * np.sum(np.abs(spectrum[band]) ** 2) / (len(tail) ** 2 * .375))
+        return band(trace[-3000:], .25, 1.)
 
     def test_x1_hovers_inside_the_claimed_lock_but_never_freezes(self):
         flown = self.flown("x1", {})
@@ -143,8 +162,9 @@ class PilotViewTests(unittest.TestCase):
         self.assertLess(np.abs(flown["depth_m"][-3000:] - 12.).max(), .01)
 
     def test_the_small_open_frame_wobbles_like_the_recorded_one(self):
-        flown = self.flown("bluerov2_heavy", {"right_ud": 1750})
-        # Recorded, straight ahead at half stick: roll 0.28-0.46, yaw 0.22-0.35 deg rms in this band.
+        flown = self.flown("bluerov2_heavy", {"right_ud": 1840})
+        # Recorded, straight ahead at 0.5-0.65 m/s: roll 0.28-0.46, yaw 0.22-0.35 deg rms in this band.
+        self.assertAlmostEqual(flown["surge_m_s"][-3000:].mean(), .62, delta=.05)
         self.assertTrue(.12 < self.slow_band(flown["roll_deg"]) < .6)
         self.assertTrue(.1 < self.slow_band(flown["yaw_deg"]) < .5)
 

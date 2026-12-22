@@ -59,7 +59,8 @@ WOBBLE = {
   'frontal_area': record(.17, 'estimated', '暫定。原廠外形 560×400 mm 的迎風面扣除圓角與開口，約 76 %'),
   'length': record(.35, 'estimated', '暫定。脫落單元高度，約機身高度'),
   'force': record((.01, .02, .02), 'estimated', '假設：外殼較封閉、較流線，取開架機身的三分之一。大小沒有 X1 依據，待靜水直行紀錄'),
-  'moment': record((.004, .005, .004), 'estimated', '假設：使懸停落在原廠宣稱的 ±0.1° 內、航行中介於宣稱值與公開海上紀錄之間；待 X1 姿態紀錄'),
+  'moment': record((.007, .004, .007), 'estimated', '假設：同上，取開架機身的三分之一。結果是懸停落在原廠宣稱的 ±0.1° 內、'
+                   '航行中介於宣稱值與公開海上紀錄之間；待 X1 姿態紀錄'),
   'stall': record(.0025, 'estimated', '假設，約小型推進器門檻的三分之一。若沿用 0.78 %，定深時負責抵消斜向推力的後方兩具會停轉，'
                   '機體在靜水中自行以約 0.07 m/s 倒退，沒有紀錄支持這種行為。待測最小可維持推力'),
  },
@@ -67,13 +68,14 @@ WOBBLE = {
   'frontal_area': record(.25, 'estimated', '暫定。公開外形 600×500 mm 的迎風面扣除開口'),
   'length': record(.30, 'estimated', '暫定。脫落單元高度，取浮體與框架開口的高度'),
   'force': record((.03, .06, .06), 'estimated', f'暫定。{_FRAME_FORCE}'),
-  'moment': record((.02, .03, .015), 'estimated', '暫定。與小型開架機身相同的無因次量級'),
+  'moment': record((.022, .012, .021), 'estimated', '暫定。與小型開架機身相同的無因次係數'),
  },
  'bluerov2_heavy': {
   'frontal_area': record(.09, 'published', '公開外形 457×575×254 mm 的迎風面扣除開口'),
-  'length': record(.15, 'estimated', f'由{_POOL}直行 0.6 m/s 時的晃動頻寬反推'),
+  'length': record(.25, 'estimated', f'機身高度 254 mm。由{_POOL}反推的力矩，0.25–1 Hz 與 1–2.5 Hz 之比 1.4–1.6 與此相符'),
   'force': record((.03, .06, .06), 'estimated', f'暫定。{_FRAME_FORCE}'),
-  'moment': record((.025, .03, .012), 'estimated', f'由{_POOL}直行時橫搖、俯仰、偏航的角加速度反推（同框架、六推進器）'),
+  'moment': record((.022, .012, .021), 'estimated', f'由{_POOL}直行 0.64 m/s 的 16 段反推：慣量乘角加速度、加阻尼與回正、'
+                   '減馬達力矩（馬達訊號經公開推力表換算）。四分位範圍約為中位數的 0.4–1.7 倍（橫搖）與 0.7–1.3 倍（偏航）'),
  },
 }
 # A vehicle's own record replaces the shared one.
@@ -121,14 +123,25 @@ WATERLINE_FITS = {model: WaterlineFit(**values(own)) for model, own in WATERLINE
 
 # ── control loops ────────────────────────────────────────────────────────────
 # Used by every vehicle that flies on its sensors. None is an X1 firmware value.
+# The lead on the measured turn rate is not listed: it equals the motor lag of the vehicle. For comparison, the same
+# autopilot leads roll and pitch by 27 ms (D / P) and yaw by nothing.
 _AUTOPILOT = '開源水下自駕儀預設值（ArduPilot master，2026-12 查閱）'
 CONTROL_LOOPS = {
  'outer_ratio': record(3.0, 'estimated',
-                       '暫定。外環比內環慢的倍數；內環增益由推力上升時間與指令延遲算出，1/(2T)（magnitude optimum）'),
- 'reset_ratio': record(2.0, 'estimated',
-                       '暫定。積分比外環慢的倍數；X1 自身的回正力矩大，再快會使敏感度峰值超過 2'),
- 'turn_accel_deg': record(270.0, 'published',
-                          f'{_AUTOPILOT}：偏航角加速度上限 270 °/s²（AC_AttitudeControl.h）。非 X1 韌體值，暫定'),
+                       '暫定。外環比內環慢的倍數；內環增益 1/(2T)（magnitude optimum），T 是最後剩下的延遲。'
+                       '取 3 時各軸敏感度峰值不超過 1.9，取 2 時會到 2.1 以上。'
+                       f'對照：小型觀測型因此為航向每弧度 0.48、每 rad/s 0.12 滿推力；由{_POOL}的馬達訊號反推為 '
+                       '0.65–0.80 與 0.06–0.13 滿訊號，橫搖大角度時每弧度 1.3–1.9'),
+ 'reset_ratio': record(3.0, 'estimated', '暫定。積分比外環慢的倍數，與上一項一起由敏感度峰值決定'),
+ 'gyro_filter_s': record(.013, 'published',
+                         f'{_AUTOPILOT}：陀螺儀低通 20 Hz（8.0 ms）加橫搖、俯仰角速度濾波 30 Hz（5.3 ms）。'
+                         '非 X1 韌體值，暫定'),
+ 'turn_ease_s': record(.17, 'estimated',
+                       f'暫定。{_POOL}的 51 次停轉：放桿後多轉的角度除以放桿時角速度，25–40 °/s 時為 0.17 s，'
+                       '等於一階響應的時間常數'),
+ 'turn_accel_deg': record(200.0, 'estimated',
+                          '暫定，單位 °/s²。同上：該比值在 50–60 °/s 為 0.20 s、60–90 °/s 為 0.27 s，隨角速度增加，'
+                          '故另設加速度上限。開源水下自駕儀的預設是 1100，等於不限'),
  'climb_accel': record(1.0, 'published',
                        f'{_AUTOPILOT}：定深時的垂直加速度 1.0 m/s²（ArduSub/config.h）。非 X1 韌體值，暫定'),
  'thrust_floor': record(0.5, 'estimated',

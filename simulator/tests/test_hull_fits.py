@@ -84,12 +84,17 @@ class ReactionTorqueTests(unittest.TestCase):
             sim.step()
         start = sim.yaw
         sim.rc_physical.left_wave = 2000
-        swing = []
+        swing, countered = [], []
         for _ in range(600):
             sim.step()
             swing.append(math.degrees((sim.yaw - start + math.pi) % math.tau - math.pi))
-        self.assertTrue(1. < max(np.abs(swing)) < 10.)
+            countered.append(sim.vehicle.B[5] @ sim.vehicle.s.thrust)
+        self.assertLess(max(np.abs(swing)), 10.)
         self.assertLess(abs(np.mean(swing[-100:])), 2.)
+        # The horizontal motors hold the moment of the vertical one: 0.12 of its bollard thrust times its diameter.
+        reaction = .12 * sim.vehicle.bore[4] * sim.vehicle.p.thruster_max * abs(sim.vehicle.shaft[4]) ** 2
+        self.assertGreater(reaction, 1.)
+        self.assertAlmostEqual(abs(np.mean(countered[-200:])) / reaction, 1., delta=.35)
 
 
 class DragLineTests(unittest.TestCase):

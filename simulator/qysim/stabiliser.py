@@ -1,13 +1,18 @@
 """Attitude and depth loops of a vehicle that flies on its sensors.
 
-Two cascades: angle -> turn rate -> torque, and depth -> climb rate -> vertical force. A motor needs time to
-follow, and that delay sets how fast any loop around it can be. The rate loops use the magnitude optimum,
-gain = 1 / (2 T), with T the thrust rise time plus the sensing and command delay; the loops around them are
-three times slower. A tighter loop would only be possible with motors that answer at once.
+Two cascades: angle -> turn rate -> torque, and depth -> climb rate -> vertical force. The delay T between a
+demand and its effect sets how fast a loop can be. The rate loops use the magnitude optimum, gain = 1 / (2 T),
+and the loops around them are three times slower.
+
+  turning  A gyro is quick and quiet, so a lead on the measured rate (the D term of an ordinary autopilot) makes
+           up for the lag of the motors. T is the command delay and the filter that keeps the lead quiet.
+  depth    The climb rate comes from slower sensors and has no lead. T includes the thrust rise time.
+
 Each rate loop has an integral, so a steady cable pull, trim error or thrust-line moment leaves no steady angle.
 
-Sticks command rates with a limited acceleration. After a release the vehicle first brakes, then holds the
-heading, pitch or depth where it stopped. That order is our choice; the real control law of X1 is not public.
+Sticks command rates that build up and fade like those of a recorded vehicle, with a limited acceleration. After
+a release the vehicle first brakes, then holds the heading, pitch or depth where it stopped. That order is our
+choice; the real control law of X1 is not public.
 Sources and the comparison with recorded pilots: docs/reference/real-flight.md.
 """
 from __future__ import annotations
@@ -75,18 +80,33 @@ def share_motors(vehicle, steady, pilot):
 
 
 class RateLoop:
-    """PI with drag and acceleration fed forward, for one axis in N or N m."""
+    """PID with drag and acceleration fed forward, for one axis in N or N m.
 
-    __slots__ = ("inertia", "gain", "reset_rate", "linear", "quadratic", "limit", "reference", "carried")
+    The D term adds ``lead`` seconds of the measured rate's own slope, taken after a first-order filter of
+    ``smooth`` seconds. While the pilot flies, the reference gets the same lead, so the term does not oppose the turn.
+    """
 
-    def __init__(self, inertia, gain, reset_rate, linear, quadratic, limit):
+    __slots__ = ("inertia", "gain", "reset_rate", "linear", "quadratic", "limit", "lead", "smooth",
+                 "reference", "carried", "smoothed")
+
+    def __init__(self, inertia, gain, reset_rate, linear, quadratic, limit, lead=0.0, smooth=0.0):
         self.inertia, self.gain, self.reset_rate = float(inertia), gain, reset_rate
         self.linear, self.quadratic, self.limit = float(linear), float(quadratic), float(limit)
+        self.lead, self.smooth = float(lead), float(smooth)
         self.reset()
 
     def reset(self):
         self.reference = 0.0
         self.carried = 0.0
+        self.smoothed = None
+
+    def felt(self, dt, measured):
+        """The measured rate, filtered and led. The first sample has no slope."""
+        if not self.lead:
+            return measured
+        last = measured if self.smoothed is None else self.smoothed
+        self.smoothed = last + (measured - last) * dt / (self.smooth + dt)
+        return self.smoothed + self.lead * (self.smoothed - last) / dt
 
     def act(self, dt, target, measured, slew, feed_forward, starved, known=0.0):
         """Load for a target rate. ``slew`` limits how fast the reference may change, ``known`` is a static
@@ -98,9 +118,9 @@ class RateLoop:
         previous = self.reference
         self.reference = towards(previous, target, slew * dt)
         error = self.reference - measured
-        load = self.gain * self.inertia * error + self.carried + known
+        load = self.gain * self.inertia * (self.reference - self.felt(dt, measured)) + self.carried + known
         if feed_forward:
-            load += self.inertia * (self.reference - previous) / dt
+            load += self.inertia * (1.0 + self.gain * self.lead) * (self.reference - previous) / dt
             load += (self.linear + self.quadratic * abs(self.reference)) * self.reference
         if not (starved or abs(load) >= self.limit) or error * self.carried < 0.0:
             grown = self.carried + self.gain * self.inertia * self.reset_rate * error * dt
@@ -117,20 +137,24 @@ class Stabiliser:
         # righting stiffness: cancelling it too would leave the vehicle to wander inside the dead band of the motors.
         self.righting = (vehicle.p.mass * G + vehicle.p.net_buoyancy) * vehicle.p.gm
         loops = CONTROL_LOOPS
-        lag = thrust_rise_time(vehicle.p.motor_tau) + UNSTEADY_FITS[vehicle.model_id].delay_s
-        self.rate_gain = 1.0 / (2.0 * lag)
-        self.hold_gain = self.rate_gain / loops["outer_ratio"]["value"]
-        reset_rate = self.hold_gain / loops["reset_ratio"]["value"]
+        outer, reset = loops["outer_ratio"]["value"], loops["reset_ratio"]["value"]
+        delay = UNSTEADY_FITS[vehicle.model_id].delay_s
+        smooth, lead = loops["gyro_filter_s"]["value"], float(np.max(vehicle.motor_lag))
+        self.rate_gain = 1.0 / (2.0 * (delay + smooth))
+        self.hold_gain = self.rate_gain / outer
+        self.climb_gain = 1.0 / (2.0 * (delay + thrust_rise_time(vehicle.p.motor_tau)))
+        self.depth_gain = self.climb_gain / outer
         self.turn_slew = math.radians(loops["turn_accel_deg"]["value"])
+        self.turn_ease = loops["turn_ease_s"]["value"]
         self.climb_slew = loops["climb_accel"]["value"]
         self.turn_still = math.radians(loops["turn_still_deg"]["value"])
         self.climb_still = loops["climb_still"]["value"]
         # Tuned once on the bare vehicle; a payload or a trim kit does not retune the autopilot.
         inertia = (vehicle._bare_rigid + vehicle._bare_added).diagonal()
         linear = vehicle.p.linear_drag
-        self.turn = [RateLoop(inertia[k + 3], self.rate_gain, reset_rate, linear[k + 3], vehicle.quad_rdrag[k],
-                              vehicle.authority[k + 3]) for k in range(3)]
-        self.climb = RateLoop(inertia[2], self.rate_gain, reset_rate, linear[2], vehicle.quad_drag[2],
+        self.turn = [RateLoop(inertia[k + 3], self.rate_gain, self.hold_gain / reset, linear[k + 3],
+                              vehicle.quad_rdrag[k], vehicle.authority[k + 3], lead, smooth) for k in range(3)]
+        self.climb = RateLoop(inertia[2], self.climb_gain, self.depth_gain / reset, linear[2], vehicle.quad_drag[2],
                               vehicle.authority[2])
         self.reset()
 
@@ -187,6 +211,8 @@ class Stabiliser:
                 top = yaw_limits[0]
                 slew = yaw_limits[1] if active[2] else slew
             target = min(max(target, -top), top)
+            if self.flown[k]:
+                slew = min(slew, abs(target - loop.reference) / self.turn_ease)
             load = loop.act(dt, target, float(omega[k]), slew, self.flown[k], self.starved, lean[k])
             torque[k] = load / loop.limit
         return torque, hold
@@ -208,11 +234,11 @@ class Stabiliser:
         if self.climbing:
             hold = depth
             # The set-point has always stopped short of the seabed and at the surface.
-            target = min(max(-heave, -self.hold_gain * depth), self.hold_gain * max(floor - depth, 0.0))
+            target = min(max(-heave, -self.depth_gain * depth), self.depth_gain * max(floor - depth, 0.0))
         hold = min(max(hold, 0.0), floor)
         if not self.climbing:
             top = float(self.v.p.vmax[2])
-            target = min(max(braking_rate(hold - depth, self.hold_gain, self.climb_slew), -top), top)
+            target = min(max(braking_rate(hold - depth, self.depth_gain, self.climb_slew), -top), top)
         self.held_depth = hold
         # While holding, the reference carries the noise of the depth sensor. Its derivative is not fed forward.
         load = self.climb.act(dt, target, vertical_speed, self.climb_slew, self.climbing, self.starved)
