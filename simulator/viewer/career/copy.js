@@ -85,7 +85,7 @@ const STRINGS = localize('career.copy', {
     },
     ch2: {
       title: "第二章 · 養殖場",
-      summary: "青灣箱網：網衣巡檢、死魚回收，與破網逃魚緊急處理。需要二級駕駛員執照。"
+      summary: "青灣箱網：網衣巡檢、死魚回收，與破網逃魚緊急處理。先完成第一章交班複查。"
     }
   },
   contracts: {
@@ -713,17 +713,17 @@ const STRINGS = localize('career.copy', {
     grade2: {
       label: "二級駕駛員",
       short: "二級",
-      opens: "碼頭與船殼細部檢查、養殖場"
+      opens: "有薪實練的箱網替班"
     },
     grade1: {
       label: "一級駕駛員",
       short: "一級",
-      opens: "離岸風場 B 腿檢查與資深考核"
+      opens: "離岸風場作業資歷認可"
     },
     senior: {
       label: "資深駕駛員",
       short: "資深",
-      opens: "海纜斷端勘查、通道確認與接續後複查"
+      opens: "海纜作業資歷認可"
     },
     supervisor: {
       label: "主管",

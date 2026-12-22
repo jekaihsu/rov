@@ -31,6 +31,7 @@
   "examChip": "Licence exam · real mode required",
   "examText": "The exam forces the Real fidelity preset (no flight assist, no third person, with video delay) and restores your settings afterwards. Only real-mode hours count toward the licence; enabling assist during the exam voids this attempt.",
   "examGrants": "Pass grants: {label}",
+  "examTerms": "To earn the licence: {terms}. You can take and be paid for the job without it, then retake the exam later.",
   "accept": "Accept and deploy",
   "acceptExam": "Accept exam",
   "confirmExam": "Confirm: deploy in real mode",

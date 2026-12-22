@@ -171,7 +171,9 @@ test('optional short shifts rotate on recovery, preserve the main route and neve
   assert.equal(pick(), 'c1_pier_level2');
   save.contracts.c1_pier_level2 = {completed: 1};
   save.hours.assisted_s = 2000;
-  assert.notEqual(pick(), 'c1_signoff_exam');
-  save.hours.real_s = 1800;
   assert.equal(pick(), 'c1_signoff_exam');
+  save.contracts.c1_signoff_exam = {completed: 1};
+  assert.equal(pick(), 'c2_net_inspection', 'missing hours hold back the licence, not the story');
+  save.hours.real_s = 1800;
+  assert.equal(pick(), 'c1_signoff_exam', 'offered again once the licence can be granted');
 });

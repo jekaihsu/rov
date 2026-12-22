@@ -10,7 +10,7 @@ import { registerTranslations, setLanguage } from '../viewer/i18n/core.js';
 import { careerDataFrom } from '../viewer/career/data.js';
 import { createTracker, photoCheck } from '../viewer/career/deliverables.js';
 import { linesFor } from '../viewer/career/radio.js';
-import { contractById, contractStatus, contractView } from '../viewer/career/rules.js';
+import { contractById, contractStatus, contractView, examReasons } from '../viewer/career/rules.js';
 import { defaultSave } from '../viewer/career/save.js';
 import { settleDive } from '../viewer/career/settle.js';
 
@@ -139,7 +139,7 @@ test('offshore progression respects logged real hours, exams, the previous watch
       save.contracts.c2_escape_event = { completed: 1 };
     }
     if (job.exam) {
-      assert.ok(contractStatus(job, save, data, scenes).reasons.some(reason => reason.kind === 'hours'));
+      assert.ok(examReasons(job, save, data).some(reason => reason.kind === 'hours'));
       save.hours.real_s = (index === 0 ? 3 : 10) * 3600;
     }
     assert.equal(contractStatus(job, save, data, scenes).available, true);
@@ -150,7 +150,7 @@ test('offshore progression respects logged real hours, exams, the previous watch
     assert.equal(summary.pay.outcome, 'complete');
     assert.equal(save.contracts[id].completed, 1);
     if (job.exam) assert.equal(save.licence, job.exam.grants);
-    if (next && !next.exam) assert.ok(summary.unlocks.contracts.some(entry => entry.id === next.id));
+    if (next) assert.ok(summary.unlocks.contracts.some(entry => entry.id === next.id));
   }
   assert.equal(save.logbook.length, 6);
   assert.equal(save.licence, 'senior');

@@ -42,7 +42,7 @@
     },
     "ch2": {
       "title": "Chapter 2 · Fish farms",
-      "summary": "Qingwan pens: net inspection, mort recovery and a torn-net escape emergency. Requires a Class II pilot licence."
+      "summary": "Qingwan pens: net inspection, mort recovery and a torn-net escape emergency. Finish the Chapter 1 handover check first."
     },
     "ch3": {
       "title": "Chapter 3 · Slack water",
@@ -669,17 +669,17 @@
     "grade2": {
       "label": "Class II pilot",
       "short": "Class II",
-      "opens": "Detailed pier and hull work, fish farms"
+      "opens": "Paid fish-farm relief shifts"
     },
     "grade1": {
       "label": "Class I pilot",
       "short": "Class I",
-      "opens": "Offshore wind leg B inspection and senior exam"
+      "opens": "Recognised offshore wind experience"
     },
     "senior": {
       "label": "Senior pilot",
       "short": "Senior",
-      "opens": "Cable break survey, recovery lane inspection and post-splice check"
+      "opens": "Recognised subsea cable experience"
     },
     "supervisor": {
       "label": "Supervisor",

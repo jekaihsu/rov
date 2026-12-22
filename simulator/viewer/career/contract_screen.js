@@ -21,7 +21,7 @@ import { moneyText } from './board.js';
 import { caseNotesFor } from './case_notes.js';
 import { markings, nextOption, preferredMarking, vehicleFit } from './fitting.js';
 import {
-  clientLabel, contractStatus, contractView, gradeFor, hasLicence, itemLabel, jobLabel,
+  clientLabel, contractStatus, contractView, examReasons, gradeFor, hasLicence, itemLabel, jobLabel,
 } from './rules.js';
 import { COPY } from './copy.js';
 import { incidentText, previousIncident } from './incidents.js';
@@ -63,6 +63,7 @@ const STRINGS = localize('career.contract_screen', {
   examText: '考核全程強制使用「真實」擬真設定（無飛行輔助、無第三人稱、有影像延遲），結束後自動恢復你原本的設定。'
     + '只有真實模式的駕駛時數計入執照；考核中若改開輔助，本次不計。',
   examGrants: '通過後取得：{label}',
+  examTerms: '發照條件：{terms}。條件未滿也能接單、照常領薪，之後可再考。',
   accept: '接案下水',
   acceptExam: '接受考核',
   confirmExam: '確認：真實模式下水',
@@ -307,8 +308,14 @@ export function buildContractScreen(ctx) {
     const endorsement = data.endorsements.find(function byId(entry) {
       return entry.id === contract.exam.endorsement;
     })?.label || '';
-    sheet.section(STRINGS.examTitle, paragraph(STRINGS.examText),
-      paragraph(STRINGS.examGrants.replace('{label}', grants || endorsement)));
+    const terms = examReasons(contract, career.save, data).map(function text(reason) {
+      return reason.text;
+    });
+    const lines = [STRINGS.examText, STRINGS.examGrants.replace('{label}', grants || endorsement)];
+    if (terms.length) lines.push(STRINGS.examTerms.replace('{terms}', terms.join(' · ')));
+    sheet.section(STRINGS.examTitle, ...lines.map(function line(text) {
+      return paragraph(text);
+    }));
   }
   function render() {
     if (!contract) return;

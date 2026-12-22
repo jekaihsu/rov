@@ -46,7 +46,7 @@
     {
       "id": "ch2",
       "title": "第二章 · 養殖場",
-      "summary": "青灣箱網：網衣巡檢、死魚回收，與破網逃魚緊急處理。需要二級駕駛員執照。",
+      "summary": "青灣箱網：網衣巡檢、死魚回收，與破網逃魚緊急處理。先完成第一章交班複查。",
       "scenario": "aquaculture_pen"
     },
     {
@@ -1605,7 +1605,7 @@
         "bluerov2_heavy",
         "falcon"
       ],
-      "licence": "grade2",
+      "licence": "trainee",
       "pay": 16000,
       "reputation": 12,
       "partial": 0.5,
@@ -1763,6 +1763,9 @@
           ],
           "radius": 3.5
         }
+      ],
+      "requires": [
+        "c1_signoff_exam"
       ]
     },
     {
@@ -1780,7 +1783,7 @@
       "vehicles": [
         "falcon"
       ],
-      "licence": "grade2",
+      "licence": "trainee",
       "requires": [
         "c2_net_inspection"
       ],
@@ -1918,7 +1921,7 @@
         "bluerov2_heavy",
         "falcon"
       ],
-      "licence": "grade2",
+      "licence": "trainee",
       "requires": [
         "c2_net_inspection",
         "c2_mort_recovery"
@@ -2122,7 +2125,7 @@
         "bluerov2_heavy",
         "falcon"
       ],
-      "licence": "grade2",
+      "licence": "trainee",
       "requires": [
         "c2_escape_event"
       ],
@@ -2282,8 +2285,8 @@
         "x1",
         "falcon"
       ],
-      "licence": "grade2",
-      "pay": 2600,
+      "licence": "trainee",
+      "pay": 23000,
       "reputation": 3,
       "title": "平潮的三秒",
       "clientName": "風場維運班",
@@ -2401,8 +2404,8 @@
         "x1",
         "falcon"
       ],
-      "licence": "grade1",
-      "pay": 3200,
+      "licence": "trainee",
+      "pay": 24000,
       "reputation": 3,
       "title": "兩份班簿",
       "clientName": "風場維運班",
@@ -2547,8 +2550,8 @@
         "x1",
         "falcon"
       ],
-      "licence": "senior",
-      "pay": 4200,
+      "licence": "trainee",
+      "pay": 26000,
       "reputation": 3,
       "title": "兩頁底片",
       "clientName": "海纜修復班",
@@ -2706,8 +2709,8 @@
         "x1",
         "falcon"
       ],
-      "licence": "senior",
-      "pay": 3900,
+      "licence": "trainee",
+      "pay": 27000,
       "reputation": 3,
       "title": "框外",
       "clientName": "海纜修復班",
@@ -2855,8 +2858,8 @@
         "x1",
         "falcon"
       ],
-      "licence": "senior",
-      "pay": 3000,
+      "licence": "trainee",
+      "pay": 28000,
       "reputation": 3,
       "title": "吊班暫停",
       "clientName": "修纜船值班桌",
@@ -2977,8 +2980,8 @@
         "x1",
         "falcon"
       ],
-      "licence": "senior",
-      "pay": 5400,
+      "licence": "trainee",
+      "pay": 30000,
       "reputation": 3,
       "title": "第一通回電",
       "clientName": "海纜修復班",

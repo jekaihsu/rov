@@ -3,6 +3,9 @@
 import { CHANNELS } from '../input/actions.js';
 
 const MAX_STEP_S = 1;
+// Neutral sticks can be a hold or a careful look. Beyond this without a command, a photo or a running
+// timed observation, nobody is demonstrably flying and the logbook stops.
+const IDLE_LIMIT_S = 180;
 const PWM_DEADBAND = 10; // qysim/rc.py pwm_to_unit: 0.02 of 500 PWM counts.
 
 function localControl(state) {
@@ -21,19 +24,27 @@ function command(rc) {
 export function createPilotClock() {
   let last = null;
   let engaged = false;
+  let idle = 0;
 
-  function shutter(state) {
-    if (localControl(state) && !state.paused) engaged = true;
+  function act() {
+    engaged = true;
+    idle = 0;
   }
 
-  function advance(state) {
+  function shutter(state) {
+    if (localControl(state) && !state.paused) act();
+  }
+
+  /** observing: a timed hold or inspection of the work order is running on this frame. */
+  function advance(state, observing = false) {
     const t = Number(state.t) || 0;
     const reset = last === null || t < last - 0.5;
     const dt = reset || state.paused ? 0 : Math.min(MAX_STEP_S, Math.max(0, t - last));
     last = t;
     if (reset || !localControl(state)) engaged = false;
-    if (!state.paused && localControl(state) && command(state.rc)) engaged = true;
-    // Observing a stationary subject can legitimately require neutral sticks. No idle timeout or speed floor.
+    if (!state.paused && localControl(state) && command(state.rc)) act();
+    else if (engaged) idle = observing ? 0 : idle + dt;
+    if (idle > IDLE_LIMIT_S) engaged = false;
     return { dt, pilot: engaged ? dt : 0 };
   }
 

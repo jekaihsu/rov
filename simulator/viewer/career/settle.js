@@ -3,7 +3,7 @@
 // the summary the results screen shows, and the licence exam (a pass needs the whole dive at the real preset).
 // Pure over the save and the data; the caller stores the save.
 import {
-  applyReputation, clientLabel, contractStatus, contractView, gradeFor, gradeIndex,
+  applyReputation, clientLabel, contractStatus, contractView, examReasons, gradeFor, gradeIndex,
   hasLicence, itemView, licenceProgress,
 } from './rules.js';
 import { normalizeIncident, tetherIncident } from './incidents.js';
@@ -151,7 +151,10 @@ export function examResult(save, data, contract, pay, dive) {
   if (!dive.examValid || dive.assisted_s > 0) reason = STRINGS.examAssisted;
   else if (pay.outcome !== 'complete') reason = STRINGS.examIncomplete;
   else if (pay.medal === 'none') reason = STRINGS.examScore;
-  else reason = contractStatus(contract, save, data).reasons[0]?.text || '';
+  else {
+    const open = contractStatus(contract, save, data).reasons;
+    reason = [...open, ...examReasons(contract, save, data)][0]?.text || '';
+  }
   if (reason) return { taken: true, passed: false, reason, granted: '' };
   const granted = [];
   const grade = contract.exam.grants;
