@@ -124,8 +124,12 @@ class Chapter2NetSnagTests(unittest.TestCase):
 
     PEN_ITEMS = ("pen-net-", "pen-sinker", "pen-mooring")
     INNER_M = 18.8   # just off the net (radius 18 m), outside the lee billow
+    # The same line along the lee face (0.7 m off the billowed net): with the maker's side thrust and drag on the whole
+    # speed the vehicle runs 0.3 m wide of its waypoints on this arc, so they lie that much closer.
+    LEE_M = 18.5
     OUTER_M = 20.5   # stand-off for the way back
-    LAP_DEG = (165, 150, 135, 120, 105, 90, 75, 60, 50, 42, 35, 28, 20)
+    LAP_DEG = (165, 150, 135, 120)
+    LEE_DEG = (105, 90, 75, 60, 50, 42, 35, 28, 20)
     BACK_DEG = (30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195)
 
     @staticmethod
@@ -164,7 +168,8 @@ class Chapter2NetSnagTests(unittest.TestCase):
             return hook is not None and sim.t - held["since"] >= 0.6
 
         # South outer, then north along the lee (east) face and its billow, hugging the net.
-        self.assertTrue(self.fly_arc(sim, self.LAP_DEG, self.INNER_M, caught),
+        self.assertTrue(self.fly_arc(sim, self.LAP_DEG, self.INNER_M, caught)
+                        or self.fly_arc(sim, self.LEE_DEG, self.LEE_M, caught),
                         "seed %d: the tether winds round a pen item on the outer lap" % seed)
         hook = held["hook"]
         self.assertTrue(hook.name.startswith(self.PEN_ITEMS), hook.name)
