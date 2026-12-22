@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .flow import wave_number
-from ._flow_accel import sea_surface as _compiled_surface, sea_velocity as _compiled_sea
+from ._flow_accel import sea_surface as _compiled_surface, sea_velocity as _compiled_sea, waterplane
 
 COMPONENTS = 24
 PEAKEDNESS = 2.1                 # JONSWAP gamma
@@ -83,7 +83,11 @@ class IrregularSea:
         return self.significant_m / 4.0 * math.sqrt(2.0 / COMPONENTS)
 
     def reseeded(self, seed: int) -> "IrregularSea":
-        return IrregularSea(self.significant_m, self.peak_s, self.direction_deg, self.peakedness, int(seed))
+        """This sea in the realisation ``seed``. Read once here, so that its loops compile while the scene loads."""
+        sea = IrregularSea(self.significant_m, self.peak_s, self.direction_deg, self.peakedness, int(seed))
+        sea.surface_down([[0.0, 0.0]], 0.0)
+        waterplane(sea.components(), 0.0, 0.0, 0.0, 0.0, 1.0, 1.0)
+        return sea
 
     def components(self, depth: float = math.inf) -> np.ndarray:
         """(n, 6) amplitude m, angular frequency, wave number rad/m, direction north and east, phase."""

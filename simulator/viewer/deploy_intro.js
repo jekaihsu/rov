@@ -28,6 +28,8 @@ import { guardCrewCamera, loadCrewLibs, loadCrewShots, placeShot, shotById, upda
 import {crewGrip} from './crew/actions.js';
 import { Cable } from './cable.js';
 import { LaunchRig } from './launch_rig.js';
+import { createTetherOutlet } from './tether/outlet.js';
+import { solidMeshes, surfaceHeight } from './vehicle_surface.js';
 import { IntroEffects } from './intro_effects.js';
 import { assetTextureTier } from './render_quality.js';
 import { releaseLodQuality, watchLodQuality } from './model_lod.js';
@@ -57,6 +59,7 @@ const THETA_OUT = -0.45;        // apex about 1.3 m aft of the transom
 const BRIDLE = 0.42;            // master link height above the vehicle top while lifting (m)
 const LIFT_CLEAR = 0.3;         // vehicle underside above the bulwark cap while luffing (m)
 const FLOAT_DRAFT = 0.55;       // fraction of the half height below the surface when afloat
+const CLAMP_HEAD = 0.02;        // hull parts beside the tether clamp reach this far above the pull point (m)
 const LIGHT_BLINKS = [[7.15, 7.45], [7.65, 7.95]];
 const TWITCH_PULSES = [8.15, 8.35, 8.55];
 const DRUM_RADIUS = 0.27;
@@ -193,14 +196,17 @@ function solidBounds(root) {
   const box = new THREE.Box3();
   const part = new THREE.Box3();
   root.updateMatrixWorld(true);
-  root.traverse(function addMesh(o) {
-    if (!o.isMesh || o.isSprite || !o.geometry) return;
-    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (!mat || mat.transparent || mat.isShaderMaterial) return;
+  for (const o of solidMeshes(root)) {
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
     box.union(part.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
-  });
+  }
   return box;
+}
+
+/** An upright bend restrictor stands above the frame that the slings are hooked to: leave it out of the height. */
+function withoutRestrictor(box, tip, gland) {
+  const upright = tip.y > gland.y && Math.hypot(tip.x - gland.x, tip.z - gland.z) < 0.01;
+  if (upright) box.max.y = Math.min(box.max.y, gland.y + CLAMP_HEAD);
 }
 
 /** Catenary-like sag between ``a`` and ``b`` (``sag`` metres at mid-span), points appended to ``out``. */
@@ -333,6 +339,7 @@ export class DeployIntro {
     this.cable = new Cable(material(0xe9c534, { roughness: 0.5, metalness: 0 }),
       { segments: 160, radial: 6 });
     this._add(this.cable.mesh);
+    this.pinTether = createTetherOutlet();
   }
 
   /**
@@ -409,15 +416,27 @@ export class DeployIntro {
     if (this.tender) this.tender.root.position.x = this._deckShot ? TENDER_CLEAR_X : TENDER_X;
   }
 
-  /** Vehicle half extents and the lamp, thruster and gland points measured for the cinematic (vehicle frame). */
+  /** World point where the drawn tether leaves the vehicle, the same as in the dive after the launch. */
+  _cableEnd() {
+    return this.pinTether({ model: this._getModel?.() }, [], null, this.rov, this.glandPoint).clone();
+  }
+
+  /**
+   * Vehicle half extents and the lamp, thruster and gland points measured for the cinematic (vehicle frame);
+   * ``glandAxis`` is the direction in which the tether leaves the hull.
+   */
   vehicleGeometry() {
-    let deck = -this.half.y;
+    let deck = -this.keel;
+    const glandAxis = V(0, 0, -1);
     if (this.rov) {
       // Deck height under the vehicle, in its own frame (the hull rests on skids, not exactly on its bounds).
       const under = this.boat.worldToLocal(this.rov.position.clone());
       deck = this.rov.worldToLocal(this._boatPoint(under.x, this.boat.userData.deckY, under.z)).y;
+      const guided = this.rov.worldToLocal(this._cableEnd()).sub(this.glandPoint);
+      if (guided.length() > 0.01) glandAxis.copy(guided.normalize());
     }
-    return { half: this.half, lamps: this.lampPoints, thrusters: this.thrusterPoints, gland: this.glandPoint, deck };
+    return { half: this.half, lamps: this.lampPoints, thrusters: this.thrusterPoints, gland: this.glandPoint,
+      glandAxis, deck };
   }
 
   skip() {
@@ -429,6 +448,8 @@ export class DeployIntro {
   /** Half extents of the vehicle in its own frame (lifting points, deck rest height, draft, lamp positions). */
   _measureVehicle() {
     const half = V(0.3, 0.2, 0.4);
+    this.keel = half.y;
+    this.glandPoint = this.gland;
     if (this.rov) {
       const saved = this.rov.quaternion.clone();
       const savedPos = this.rov.position.clone();
@@ -436,7 +457,11 @@ export class DeployIntro {
       this.rov.position.set(0, 0, 0);
       this.rov.updateMatrixWorld(true);
       const box = solidBounds(this.rov);
-      if (!box.isEmpty()) box.getSize(half).multiplyScalar(0.5);
+      if (!box.isEmpty()) {
+        if (this.glandPoint) withoutRestrictor(box, this._cableEnd(), this.glandPoint);
+        box.getSize(half).multiplyScalar(0.5);
+        this.keel = THREE.MathUtils.clamp(-box.min.y, 0.1, 0.6);
+      }
       half.clamp(V(0.15, 0.1, 0.2), V(0.6, 0.4, 0.8));
       this.rov.quaternion.copy(saved);
       this.rov.position.copy(savedPos);
@@ -446,11 +471,12 @@ export class DeployIntro {
       V(half.x * 0.55, half.y, half.z * 0.5), V(-half.x * 0.55, half.y, half.z * 0.5),
       V(-half.x * 0.55, half.y, -half.z * 0.5), V(half.x * 0.55, half.y, -half.z * 0.5),
     ];
+    if (this.rov) for (const p of this.slingPoints) p.y = surfaceHeight(this.rov, p.x, p.z, p.y);
     this.lampPoints = [V(Math.min(0.12, half.x * 0.4), -0.02, half.z * 0.95),
       V(-Math.min(0.12, half.x * 0.4), -0.02, half.z * 0.95)];
     this.thrusterPoints = [V(half.x * 0.8, 0, half.z * 0.6), V(-half.x * 0.8, 0, half.z * 0.6),
       V(half.x * 0.8, 0, -half.z * 0.6), V(-half.x * 0.8, 0, -half.z * 0.6)];
-    this.glandPoint = this.gland ?? V(0, Math.min(0.06, half.y * 0.3), -half.z * 0.95);
+    this.glandPoint ??= V(0, Math.min(0.06, half.y * 0.3), -half.z * 0.95);
   }
 
   /** A-frame angle over the sequence: inboard for the pick-up, outboard to lower, stowed after release. */
@@ -472,8 +498,8 @@ export class DeployIntro {
   _vehiclePose(t) {
     const ud = this.boat.userData;
     const half = this.half;
-    const restY = ud.deckY + half.y + 0.01;
-    const liftY = Math.max(ud.transomY + half.y + LIFT_CLEAR, restY + 0.8);
+    const restY = ud.deckY + this.keel + 0.01;
+    const liftY = Math.max(ud.transomY + this.keel + LIFT_CLEAR, restY + 0.8);
     const floatY = -half.y * FLOAT_DRAFT;
     const swing = this._swing(t);
     const quat = this.qStart.clone();
@@ -695,7 +721,7 @@ export class DeployIntro {
     const ud = this.boat.userData;
     const pts = [];
     const exit = ud.exit.getWorldPosition(V(0, 0, 0));
-    const gland = this.rov ? this._local(this.glandPoint) : this.start.clone();
+    const gland = this.rov ? this._cableEnd() : this.start.clone();
     pts.push(exit);
     const firstHand = this.tender ? this.tender.b.MiddleHandL.getWorldPosition(V(0, 0, 0))
       : this._boatPoint(-0.6, ud.deckY + 1.0, ud.sternZ + 0.8);
