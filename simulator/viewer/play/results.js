@@ -7,6 +7,7 @@
 // already sends (reset, mission_mode, campaign_start); nothing here changes physics. Every outcome is also
 // announced as a `rov-run-result` event.
 import {labels as editorLabels} from '../training/editor_strings.js';
+import { previewKey } from '../menu/cards.js';
 import { createMenuNavigator, loadControllerDatabase, renderPrompts } from '../menu/navigator.js';
 import {
   DETAILS_LABEL,
@@ -152,7 +153,14 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
   const careerBox = element('div', 'results-career');
   const careerSection = sheet.section(STRINGS.career, careerBox);
   const footer = element('footer', 'pause-footer results-footer');
-  root.append(card, footer);
+  // A dive often ends facing open water. The site picture says where the work was done.
+  const site = element('img', 'results-site');
+  site.alt = '';
+  site.hidden = true;
+  site.addEventListener('error', function noPreview() {
+    site.hidden = true;
+  });
+  root.append(site, card, footer);
   document.body.append(root);
   let recording;
   let outcome = null;
@@ -309,7 +317,13 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     if (navigator) navigator.focusFirst(actions);
     else actions.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   }
+  function showSite() {
+    const key = getWorld()?.scenario?.key;
+    site.hidden = !key;
+    if (key) site.src = `menu/previews/${previewKey(key)}.jpg`;
+  }
   function show(next) {
+    showSite();
     for (const node of [medal, reason, scoreRow, best, progress, unlocks]) node.hidden = false;
     outcome = next;
     const card = training?.scorecard;
@@ -373,6 +387,7 @@ export function installResults({ send, getState, getWorld, getSession, onContrac
     document.dispatchEvent(new CustomEvent('rov-run-result', { detail: outcome }));
   }
   function finishDive() {
+    showSite();
     recording = log.persist().catch(() => null);
     title.textContent = getWorld()?.scenario?.name || '';
     fitTitle(heading, STRINGS.debrief);
