@@ -5,8 +5,13 @@ Without contact the cable passed through the vehicle, and the pull always acted 
 same rounded slab that ``hull_contact.HullContact`` covers with balls. ``_cable_accel._own_hull`` keeps the last
 metres of cable outside it in every substep and adds up the push on the vehicle, which acts where the cable lies
 rather than at the clamp.
+
+Water next to the hull moves with it. The drag of a cable lying there is part of the hull's own drag, so the current
+that the cable feels fades out towards the surface (``shelter``).
 """
 from __future__ import annotations
+
+import math
 
 import numpy as np
 
@@ -65,15 +70,49 @@ def _describe(x, l0, position, axes, velocity, spin, half_length, half_width, ra
     return True
 
 
+def _shelter(x, hull, reach, water):
+    """Let the ``water`` (N, 3) at nodes near the hull move along with it: fully at the surface, not at all beyond
+    ``reach`` metres."""
+    for i in range(int(hull[HULL_FIRST_NODE]), len(x)):
+        along = 0.0
+        beside = 0.0
+        square = 0.0
+        for axis in range(3):
+            arm = x[i, axis] - hull[HULL_CENTRE + axis]
+            along += arm * hull[HULL_FORWARD + axis]
+            beside += arm * hull[HULL_RIGHT + axis]
+            square += arm ** 2
+        above = square - along ** 2 - beside ** 2
+        away = math.sqrt(max(above, 0.0) + max(abs(along) - hull[HULL_HALF_LENGTH], 0.0) ** 2
+                         + max(abs(beside) - hull[HULL_HALF_WIDTH], 0.0) ** 2) - hull[HULL_RADIUS]
+        carried = 1.0 - min(max(away / reach, 0.0), 1.0)
+        for axis in range(3):
+            after, last = (axis + 1) % 3, (axis + 2) % 3
+            surface = hull[HULL_VELOCITY + axis] \
+                + hull[HULL_SPIN + after] * (x[i, last] - hull[HULL_CENTRE + last]) \
+                - hull[HULL_SPIN + last] * (x[i, after] - hull[HULL_CENTRE + after])
+            water[i, axis] += carried * (surface - water[i, axis])
+
+
 describe = _describe if njit is None else njit(cache=True)(_describe)
+carry_water = _shelter if njit is None else njit(cache=True)(_shelter)
 
 
 class OwnHull:
-    def __init__(self, slab: tuple[float, float, float], gland_body):
+    def __init__(self, slab: tuple[float, float, float], gland_body, shelter_m: float):
+        """``shelter_m``: distance from the hull (m) at which the cable feels the full current again."""
         self.half_length, self.half_width, self.radius = slab
+        self.shelter_m = shelter_m
         limit = np.array([self.half_length, self.half_width, 0.0])
         gland = np.asarray(gland_body, float)
+        self.edge_m = float(np.linalg.norm(np.abs(gland[:2]) + limit[:2])) + 0.5 * math.pi * self.radius
         self.gland_radius = min(float(np.linalg.norm(gland - np.clip(gland, -limit, limit))), self.radius)
+
+    def grading(self, segment_rad: float) -> tuple[float, float]:
+        """(length of the pieces that can bend over the hull's edge, metres of cable that can lie on the hull).
+
+        ``segment_rad``: turn that one piece may span on the rounded edge."""
+        return segment_rad * self.radius, self.edge_m
 
     def prepare(self, x, l0, position, axes, velocity, spin) -> np.ndarray:
         """Hull description for the solver at the start of a tick, or ``CLEAR`` when no cable is near it.
@@ -84,3 +123,9 @@ class OwnHull:
                     self.gland_radius, out):
             return out
         return CLEAR
+
+    def shelter(self, x, hull, water) -> np.ndarray:
+        """Water velocity at the nodes with the hull's own water taken into account (a copy)."""
+        water = np.array(water)
+        carry_water(x, hull, self.shelter_m, water)
+        return water

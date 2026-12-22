@@ -40,7 +40,8 @@ from .physics import G, RHO, cross3, q_matrix
 from .reel import MIN_LENGTH_M, REEL_INV_MASS, Reel, ReelParams
 from .tether_drag import CableDrag
 from .tether_hull import CLEAR, OwnHull
-from .tether_mesh import RECOVER_SPEED, SETTLE_SPEED, CableMesh, pick_samples, refine_bends, spread_samples
+from .tether_mesh import (NO_HULL, RECOVER_SPEED, SETTLE_SPEED, CableMesh, pick_samples, refine_bends,
+                          spread_samples)
 from .tether_snag import SnagParams, SnagTracker
 from .vehicles import X1_PARAMETERS, X1_TETHER_PARAMETERS
 from .vessel_contact import NO_PLANES, fairlead_drop, vessel_cable_contact
@@ -163,6 +164,8 @@ class TetherParams:
     ei: float = _x1("ei")
     deck_drag_n: float = _x1("deck_drag_n")
     end_segment_m: float = _x1("end_segment_m")
+    hull_segment_rad: float = _x1("hull_segment_rad")
+    hull_shelter_m: float = _x1("hull_shelter_m")
     mesh_growth: float = _x1("mesh_growth")
     mesh_segments: int = _x1("mesh_segments")
     mesh_max_segments: int = _x1("mesh_max_segments")
@@ -243,7 +246,7 @@ class Tether:
         self.p = params or TetherParams()
         self.gland_body = np.asarray(GLAND_BODY if gland_body is None else gland_body, float)
         self.hull = hull
-        self.own_hull = None if hull is None else OwnHull(hull, self.gland_body)
+        self.own_hull = None if hull is None else OwnHull(hull, self.gland_body, self.p.hull_shelter_m)
         self.hull_force = np.zeros(3)           # push of the cable lying on the vehicle, N (NED)
         self.world = world
         self.spool = np.array(spool_ned, float)
@@ -251,7 +254,8 @@ class Tether:
         self.force_on_spool = np.zeros(3)
         span = float(np.linalg.norm(rov_gland_ned - self.spool))
         total = min(self.p.max_length, length or max(5.0, span * 1.25))
-        self.mesh = CableMesh(self.p, total) if self.p.adaptive else None
+        grading = NO_HULL if hull is None else self.own_hull.grading(self.p.hull_segment_rad)
+        self.mesh = CableMesh(self.p, total, grading) if self.p.adaptive else None
         if self.mesh is not None:
             self.l0 = self.mesh.lengths(total)
             count = len(self.l0)
@@ -653,13 +657,15 @@ class Tether:
             self.spool = gland
         pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap = self.snags.pins(self.l0)
         pin_force = np.zeros(len(pin_seg))
+        body = CLEAR
+        if self.own_hull is not None and not self.broken:
+            body = self.own_hull.prepare(self.x, self.l0, np.asarray(rov_pos, float), axes, rov_vel, spin)
+            if len(body):
+                water = self.own_hull.shelter(self.x, body, water)
         gain = _PLAIN_DRAG
         if self.drag is not None:
             gain = self.drag.factors(self.x, self.v, water, self._seg_tension, ms, ma, lw, dt)
         held = self.mesh.held if self.mesh is not None and not self.broken else _NONE_HELD
-        body = CLEAR
-        if self.own_hull is not None and not self.broken:
-            body = self.own_hull.prepare(self.x, self.l0, np.asarray(rov_pos, float), axes, rov_vel, spin)
         reaction = np.zeros(6)
         tension = np.zeros(len(self.l0))
         args = (water, water_accel, ms, ma, lw, gland, gland_vel, h, reel, pin_seg, pin_s, pin_target, pin_k,

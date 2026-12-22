@@ -12,6 +12,7 @@ import numpy as np
 
 from qysim import tether_contact, tether_mesh
 from qysim._cable_accel import compiled_available
+from qysim.flow import KNOT, CurrentProfile
 from qysim.tether import Tether, TetherParams
 from qysim.tether_reference import CableCase, steady_current_cable
 from qysim.tether_snag import run_turn
@@ -22,29 +23,12 @@ IDENTITY = np.array([1.0, 0.0, 0.0, 0.0])
 SPOOL = np.array([0.0, 0.0, 15.0])
 
 
-class StillWater:
-    """A uniform current without turbulence (the part of CurrentProfile that the cable uses)."""
-    wave = None
-    z0 = None
-    _clock = 0.0
-
-    def __init__(self, east=0.0):
-        self.velocity = np.array([0.0, east, 0.0])
-
-    def sample_many(self, positions, seabed, t=0.0, bed=None, z0=None):
-        return np.tile(self.velocity, (len(positions), 1))
-
-    def mean_at(self, depth, seabed):
-        return self.velocity.copy()
-
-    def shedding_travel(self, depth, seabed):
-        return np.zeros(len(np.atleast_1d(depth)))
-
-
 def water(east=0.0, depth=60.0, *obstacles):
+    """A world with nothing but these obstacles and an even current to the east (m/s) without turbulence."""
     world = World(depth)
     world.obstacles = list(obstacles)
-    world.current = StillWater(east)
+    knots = east / KNOT
+    world.current = CurrentProfile(knots, 90.0, knots, 90.0, knots, 90.0, turbulence=0.0)
     return world
 
 
@@ -90,6 +74,19 @@ class GradedLengths(unittest.TestCase):
             self.assertTrue(np.all(np.diff(rest) <= 1e-9), length)
             self.assertAlmostEqual(rest[-1], 0.25, delta=0.05)
             self.assertLessEqual(rest.max(), plateau * 1.05)
+
+    def test_pieces_over_the_hull_are_short_and_alike(self):
+        hull = (0.12, 0.56)                 # length of the pieces, metres of cable that can lie on the vehicle
+        for length in (3.0, 20.0, 150.0, 350.0):
+            plateau = tether_mesh.plateau_length(length, 0.25, 0.2, 48, 0.5, hull)
+            from_gland = tether_mesh.graded_lengths(length, 0.25, 0.2, plateau, hull)[::-1]
+            self.assertAlmostEqual(from_gland.sum(), length, places=9)
+            self.assertLessEqual(len(from_gland), 49)
+            on_hull = from_gland[np.cumsum(from_gland) <= hull[1]]
+            self.assertGreaterEqual(len(on_hull), 4)
+            self.assertLess(np.ptp(on_hull), 0.002)
+            self.assertAlmostEqual(on_hull.mean(), hull[0], delta=0.02)
+            self.assertTrue(np.all(np.diff(from_gland) >= -1e-9), length)
 
     def test_a_cable_laid_round_a_mast_starts_outside_it(self):
         mast = Cylinder("mast", (30.0, 0.0, 0.0), (30.0, 0.0, 60.0), 0.6)
@@ -149,6 +146,27 @@ class Corner(unittest.TestCase):
         self.assertAlmostEqual(ratio, math.exp(line.p.mu_kinetic * wrap), delta=0.15 * ratio)
         depth = 0.5 - np.linalg.norm(on_pieces(line.x)[:, :2] - centre, axis=1).min()
         self.assertLess(depth, 0.01)
+
+    def test_a_cable_winding_onto_an_anode_stays_out_of_the_steel(self):
+        # A piece of 20-30 cm that leaves a round member had no contact between its ends: it passed 6 cm under the
+        # surface of an anode, and the snag then held far more than the friction round it allows.
+        for hold in (None, (170.0, 170.0)):
+            anode = Cylinder("anode", (0.0, 0.0, 0.0), (0.0, 0.0, 60.0), 0.13)
+            anode.snag_hold = hold
+            side = -(anode.radius + 0.03)
+            gland = np.array([4.0, side, 15.0])
+            line = cable(water(0.0, 60.0, anode), [[-10.0, side, 15.0], [0.0, side, 15.0], gland], 14.02,
+                         reel_mode="free")
+            deepest = -math.inf
+            for tick in range(800):
+                bearing = math.atan2(gland[1], gland[0])
+                velocity = 0.6 * min(1.0, tick * DT) * np.array([-math.sin(bearing), math.cos(bearing), 0.0])
+                line.step(DT, tick * DT, gland, IDENTITY, velocity)
+                gland = gland + velocity * DT
+                deepest = max(deepest, anode.radius - np.linalg.norm(on_pieces(line.x)[:, :2], axis=1).min())
+            self.assertEqual(bool(line.snags.hooks), hold is not None)
+            self.assertFalse(line.broken)
+            self.assertLess(deepest, 0.0)           # the centre line never enters the steel
 
     def test_a_pole_thinner_than_the_sample_spacing_holds_the_cable(self):
         line, loads, centre = pull_round_a_pole(15.0, 0.05, 20.0)

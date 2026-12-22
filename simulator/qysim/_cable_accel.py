@@ -618,29 +618,57 @@ def _integrate(x, v, h, broken, held=None, l0=None, chafe=None):
             x[j, axis] += v[j, axis] * h
 
 
-def _give(x, v, ms, ma, i, weight_a, weight_b, push_v, arm, reaction):
-    """Change the velocity of a point on segment ``i`` by ``push_v`` (per node weight) and book the momentum.
-
-    Added mass acts across the segment only."""
-    ux = x[i + 1, 0] - x[i, 0]
-    uy = x[i + 1, 1] - x[i, 1]
-    uz = x[i + 1, 2] - x[i, 2]
-    un = max(math.sqrt(ux * ux + uy * uy + uz * uz), 1e-9)
-    lengthwise = (push_v[0] * ux + push_v[1] * uy + push_v[2] * uz) / un
-    solid = weight_a * ms[i] + weight_b * ms[i + 1]
-    fluid = weight_a * ma[i] + weight_b * ma[i + 1]
-    ix = (solid + fluid) * push_v[0] - fluid * lengthwise * ux / un
-    iy = (solid + fluid) * push_v[1] - fluid * lengthwise * uy / un
-    iz = (solid + fluid) * push_v[2] - fluid * lengthwise * uz / un
+def _node_tangent(x, j, out):
+    """Unit tangent of node ``j`` as the axial solve sees it: the bisector of its two segments (``_shape``)."""
+    n = len(x) - 1
     for axis in range(3):
-        v[i, axis] += weight_a * push_v[axis]
-        v[i + 1, axis] += weight_b * push_v[axis]
-    reaction[0] -= ix
-    reaction[1] -= iy
-    reaction[2] -= iz
-    reaction[3] -= arm[1] * iz - arm[2] * iy
-    reaction[4] -= arm[2] * ix - arm[0] * iz
-    reaction[5] -= arm[0] * iy - arm[1] * ix
+        out[axis] = 0.0
+    for i in (max(0, j - 1), min(n - 1, j)):
+        length = math.sqrt((x[i + 1, 0] - x[i, 0]) ** 2 + (x[i + 1, 1] - x[i, 1]) ** 2 + (x[i + 1, 2] - x[i, 2]) ** 2)
+        for axis in range(3):
+            out[axis] += (x[i + 1, axis] - x[i, axis]) / max(length, 1e-9)
+    size = max(math.sqrt(out[0] ** 2 + out[1] ** 2 + out[2] ** 2), 1e-9)
+    for axis in range(3):
+        out[axis] /= size
+
+
+def _yield_to(ms, ma, i, share, tangent, push, out):
+    """Velocity ``out`` that a point of segment ``i`` gains for an impulse along ``push`` of 1 N s.
+
+    ``share``: how the two nodes carry the point; 0 for a clamped one. They move with the same direction-dependent
+    mass as in the axial solve, added mass across the node's tangent only. Any other mass here and the impulse of the
+    contact would not be the one that balances the pull of the cable."""
+    for axis in range(3):
+        out[axis] = 0.0
+    for end in range(2):
+        if share[end] == 0.0:
+            continue
+        j = i + end
+        across = 1.0 / (ms[j] + ma[j])
+        facing = (1.0 / ms[j] - across) \
+            * (push[0] * tangent[end, 0] + push[1] * tangent[end, 1] + push[2] * tangent[end, 2])
+        for axis in range(3):
+            out[axis] += share[end] ** 2 * (across * push[axis] + facing * tangent[end, axis])
+
+
+def _press(x, v, ms, ma, i, share, tangent, impulse, centre, reaction):
+    """Give a point of segment ``i`` an impulse (N s) and take the same from the vehicle, moment about ``centre``.
+
+    The share of a clamped node goes straight back into the vehicle through the clamp and is left out of both."""
+    for end in range(2):
+        if share[end] == 0.0:
+            continue
+        j = i + end
+        across = 1.0 / (ms[j] + ma[j])
+        facing = (1.0 / ms[j] - across) * share[end] \
+            * (impulse[0] * tangent[end, 0] + impulse[1] * tangent[end, 1] + impulse[2] * tangent[end, 2])
+        for axis in range(3):
+            v[j, axis] += across * share[end] * impulse[axis] + facing * tangent[end, axis]
+            reaction[axis] -= share[end] * impulse[axis]
+        for axis in range(3):
+            after, last = (axis + 1) % 3, (axis + 2) % 3
+            reaction[3 + axis] -= share[end] * ((x[j, after] - centre[after]) * impulse[last]
+                                                - (x[j, last] - centre[last]) * impulse[after])
 
 
 def _hull_crossing(x, first, centre, hull, toward):
@@ -675,12 +703,40 @@ def _hull_crossing(x, first, centre, hull, toward):
     return -1
 
 
+def _touching_at(x, i, centre, hull):
+    """How far along segment ``i`` (0 to 1) it touches the hull's rounding: where it comes closest to the flat core.
+
+    Starts from the middle and drops a perpendicular from the core three times. That is exact beside an edge, where
+    the direction of the push depends on the place, and stays near the middle over the flat, where it does not. A push
+    at any other place would lean and pull the cable lengthwise."""
+    at = 0.5
+    length = 0.0
+    for axis in range(3):
+        length += (x[i + 1, axis] - x[i, axis]) ** 2
+    for _ in range(3):
+        along = 0.0
+        beside = 0.0
+        for axis in range(3):
+            arm = (1.0 - at) * x[i, axis] + at * x[i + 1, axis] - centre[axis]
+            along += arm * hull[HULL_FORWARD + axis]
+            beside += arm * hull[HULL_RIGHT + axis]
+        along = min(max(along, -hull[HULL_HALF_LENGTH]), hull[HULL_HALF_LENGTH])
+        beside = min(max(beside, -hull[HULL_HALF_WIDTH]), hull[HULL_HALF_WIDTH])
+        at = 0.0
+        for axis in range(3):
+            core = centre[axis] + along * hull[HULL_FORWARD + axis] + beside * hull[HULL_RIGHT + axis]
+            at += (core - x[i, axis]) * (x[i + 1, axis] - x[i, axis])
+        at = min(max(at / max(length, 1e-12), 0.0), 1.0)
+    return at
+
+
 def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribeck_v, regular_v, reaction):
     """Keep the cable outside the vehicle it is attached to; add the push on the vehicle to ``reaction`` (N s, N m s).
 
     The hull is a flat rectangle with rounded thickness, moving as a rigid body. Points are the nodes near the gland
-    and the middle of their segments. Close to the gland the hull thins down to the gland itself, so the clamp is
-    never inside the shape. A piece that starts right through the vehicle is led out over its nearest edge first."""
+    and the closest point of each segment between them. Close to the gland the hull thins down to the gland itself, so
+    the clamp is never inside the shape. A piece that starts right through the vehicle is led out over its nearest
+    edge first."""
     n = len(x) - 1
     centre = np.empty(3)
     for axis in range(3):
@@ -689,7 +745,11 @@ def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribe
     arm = np.empty(3)
     normal = np.empty(3)
     slip = np.empty(3)
-    push_v = np.empty(3)
+    impulse = np.empty(3)
+    out_of = np.empty(3)                # velocity of the point for a unit impulse along the normal
+    back = np.empty(3)                  # and along the slip
+    share = np.empty(2)
+    tangent = np.empty((2, 3))
     first = int(hull[HULL_FIRST_NODE])
     crossing = hull_crossing(x, first, centre, hull, normal)
     if crossing >= 0:
@@ -699,17 +759,32 @@ def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribe
                 continue
             speed = 0.0
             for axis in range(3):
-                arm[axis] = x[i, axis] - centre[axis]
                 speed += (v[i, axis] - hull[HULL_VELOCITY + axis]) * normal[axis]
+            if speed >= HULL_PUSH_OUT_SPEED:
+                continue
+            share[end] = 1.0
+            share[1 - end] = 0.0
+            node_tangent(x, i, tangent[end])
+            yield_to(ms, ma, crossing, share, tangent, normal, out_of)
+            size = (HULL_PUSH_OUT_SPEED - speed) \
+                / (out_of[0] * normal[0] + out_of[1] * normal[1] + out_of[2] * normal[2])
             for axis in range(3):
-                push_v[axis] = max(HULL_PUSH_OUT_SPEED - speed, 0.0) * normal[axis]
-            give(x, v, ms, ma, crossing, 1.0 - end, 1.0 * end, push_v, arm, reaction)
+                impulse[axis] = size * normal[axis]
+            press(x, v, ms, ma, crossing, share, tangent, impulse, centre, reaction)
         return
     for point in range(2 * (n - first)):
         i = first + point // 2
-        s = 0.5 * (point % 2)
-        if i == 0 and s == 0.0:
+        node = point % 2 == 0
+        if i == 0 and node:
             continue
+        s = 0.0
+        if not node:
+            s = touching_at(x, i, centre, hull)
+            # Not next to a clamped end: the one free node would have to jump to move such a point at all.
+            if i + 1 == n:
+                s = min(s, 0.5)
+            if i == 0:
+                s = max(s, 0.5)
         near_gland = 0.0
         along = 0.0
         beside = 0.0
@@ -743,23 +818,47 @@ def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribe
         allowed = -gap / h if gap > 0.0 else min(-0.1 * gap / h, HULL_PUSH_OUT_SPEED)
         if vn >= allowed:
             continue
-        weight_a = 0.0 if i == 0 else 1.0 - s
-        weight_b = 0.0 if i + 1 == n else s
-        total = weight_a * weight_a + weight_b * weight_b
-        if total < 1e-12:
+        share[0] = 0.0 if i == 0 else 1.0 - s
+        share[1] = 0.0 if i + 1 == n else s
+        if share[0] + share[1] == 0.0:
             continue
-        push = allowed - vn
         speed = 0.0
         for axis in range(3):
             slip[axis] -= vn * normal[axis]
             speed += slip[axis] ** 2
         speed = math.sqrt(speed)
+        for axis in range(3):
+            slip[axis] /= max(speed, 1e-12)
+        for end in range(2):
+            if share[end] > 0.0:
+                node_tangent(x, i + end, tangent[end])
         mu = (mu_kinetic + (mu_static - mu_kinetic) * math.exp(-speed / stribeck_v)) \
             * math.tanh(math.pi * speed / regular_v)
-        cut = min(speed, mu * push) / max(speed, 1e-12)
+        if node:
+            left = 0.0
+            right = 0.0
+            for axis in range(3):
+                left += (x[i, axis] - x[i - 1, axis]) ** 2
+                right += (x[i + 1, axis] - x[i, axis]) ** 2
+            cosine = 0.0
+            for axis in range(3):
+                cosine += (x[i, axis] - x[i - 1, axis]) * (x[i + 1, axis] - x[i, axis])
+            mu *= corner_friction(cosine / max(math.sqrt(left * right), 1e-12), mu)
+        yield_to(ms, ma, i, share, tangent, normal, out_of)
+        yield_to(ms, ma, i, share, tangent, slip, back)
+        give_n = 0.0
+        give_s = 0.0
+        mixed = 0.0
         for axis in range(3):
-            push_v[axis] = (push * normal[axis] - cut * slip[axis]) / total
-        give(x, v, ms, ma, i, weight_a, weight_b, push_v, arm, reaction)
+            give_n += out_of[axis] * normal[axis]
+            give_s += back[axis] * slip[axis]
+            mixed += back[axis] * normal[axis]
+        # friction first, then exactly the push that leaves the wanted speed off the hull
+        drag = min(mu * (allowed - vn) / give_n, speed / give_s)
+        push = max((allowed - vn + drag * mixed) / give_n, 0.0)
+        for axis in range(3):
+            impulse[axis] = push * normal[axis] - drag * slip[axis]
+        press(x, v, ms, ma, i, share, tangent, impulse, centre, reaction)
 
 
 def _project(x, broken, pt_seg, pt_s, anchor, dist0, normal, radius, most=PROJECT_STEP_M):
@@ -963,7 +1062,10 @@ pin_forces = _pin_forces
 axial_solve = _axial_solve
 substep = _substep
 move_held = _move_held
-give = _give
+node_tangent = _node_tangent
+yield_to = _yield_to
+press = _press
+touching_at = _touching_at
 hull_crossing = _hull_crossing
 own_hull = _own_hull
 corner_friction = _corner_friction
@@ -978,7 +1080,10 @@ if njit is not None:
     axial_solve = njit(cache=True)(_axial_solve)
     substep = njit(cache=True)(_substep)
     move_held = njit(cache=True)(_move_held)
-    give = njit(cache=True)(_give)
+    node_tangent = njit(cache=True)(_node_tangent)
+    yield_to = njit(cache=True)(_yield_to)
+    press = njit(cache=True)(_press)
+    touching_at = njit(cache=True)(_touching_at)
     hull_crossing = njit(cache=True)(_hull_crossing)
     own_hull = njit(cache=True)(_own_hull)
     solve_planes = njit(cache=True)(_solve_planes)

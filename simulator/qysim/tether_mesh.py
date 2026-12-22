@@ -11,7 +11,9 @@ A cable cut into equal pieces is wrong in the two places a pilot feels (docs/ref
 So the mesh here is graded and moves:
 
     grading   pieces are ``end_m`` long at the vehicle and grow by ``growth`` per metre of cable up to one
-              plateau length, chosen so that the whole cable takes ``count`` pieces
+              plateau length, chosen so that the whole cable takes ``count`` pieces. Where the cable can lie on the
+              vehicle's own hull its pieces are shorter and all alike (``tether_hull.OwnHull.grading``): a node
+              between a short and a long piece on a rounded edge leans, and a leaning node makes the tension jump
     contact   where the cable bends over an obstacle, a node is put at the contact and held there. The cable
               slides through it: ``_cable_accel._move_held`` turns the node's speed along the cable into rest
               length passing from one side to the other (the Eulerian-on-Lagrangian node of Sueda et al. 2011,
@@ -29,10 +31,13 @@ import math
 import numpy as np
 
 from ._cable_accel import HELD_MIN_REST_M, njit
+from .tether_contact import HALVED_GUARD
 
 FREE, HELD, FIXED, RESTING = 0, 1, 2, 3        # node roles for _plan: on a corner, hooked, touching but straight
 KEEP, SPLIT, MERGE = 0, 1, 2                   # answers of _plan
 
+HULL_GROWTH = 0.5          # growth of the pieces beyond the reach of the vehicle's own hull, per metre of cable
+NO_HULL = (math.inf, 0.0)  # (length of the pieces on the hull, metres of cable that can lie on it) without a hull
 SPLIT_RATIO = 1.7          # a piece this many times its wanted length is halved
 MERGE_RATIO = 1.15         # two pieces together below this many times the wanted length become one
 HELD_BEND_RAD = 0.05       # a touching node with less bend than this just moves with the cable
@@ -60,43 +65,58 @@ QUIET_TICKS = 4            # ticks to the next look at a cable that touches noth
 REST_TICKS = 1             # the same for one that touches something, while its contact set stays the same
 
 
-def _count_for(plateau: float, length: float, end_m: float, growth: float) -> float:
-    """Pieces needed when they grow from ``end_m`` at the vehicle up to ``plateau`` metres."""
-    ramp = (plateau - end_m) / growth
-    if ramp >= length:
-        return math.log(1.0 + growth * length / end_m) / growth
-    return math.log(plateau / end_m) / growth + (length - ramp) / plateau
+def _wanted(from_gland, end_m, growth, plateau, hull_m, hull_reach):
+    """Length (m) a piece should have at this distance from the gland along the cable."""
+    return min(plateau, end_m + growth * from_gland, hull_m + HULL_GROWTH * max(from_gland - hull_reach, 0.0))
 
 
-def plateau_length(length: float, end_m: float, growth: float, count: int, shortest: float) -> float:
+def _grades(length: float, end_m: float, growth: float, plateau: float, hull: tuple[float, float]):
+    """(distances from the gland, wanted lengths there, pieces up to there) wherever the rule of ``_wanted`` changes.
+
+    Between two of them the wanted length runs in a straight line."""
+    hull_m, hull_reach = hull
+    at = [0.0, (plateau - end_m) / growth, length]
+    if hull_m < end_m:
+        at += [hull_reach, hull_reach + (plateau - hull_m) / HULL_GROWTH,
+               (end_m - hull_m + HULL_GROWTH * hull_reach) / (HULL_GROWTH - growth)]
+    at = sorted(min(max(place, 0.0), length) for place in at)
+    size = [_wanted(place, end_m, growth, plateau, hull_m, hull_reach) for place in at]
+    count = [0.0]
+    for a, b, first, last in zip(at, at[1:], size, size[1:]):
+        change = last / first - 1.0
+        count.append(count[-1] + (b - a) / first * (math.log1p(change) / change if abs(change) > 1e-9 else 1.0))
+    return at, size, count
+
+
+def plateau_length(length: float, end_m: float, growth: float, count: int, shortest: float, hull=NO_HULL) -> float:
     """Longest piece (m) of a graded cable of ``length`` metres that spends about ``count`` pieces."""
     low = max(end_m, shortest)
-    if _count_for(low, length, end_m, growth) <= count:
+    if _grades(length, end_m, growth, low, hull)[2][-1] <= count:
         return low
     high = max(length, low)
     for _ in range(40):
         middle = 0.5 * (low + high)
-        if _count_for(middle, length, end_m, growth) > count:
+        if _grades(length, end_m, growth, middle, hull)[2][-1] > count:
             low = middle
         else:
             high = middle
     return high
 
 
-def graded_lengths(length: float, end_m: float, growth: float, plateau: float) -> np.ndarray:
+def graded_lengths(length: float, end_m: float, growth: float, plateau: float, hull=NO_HULL) -> np.ndarray:
     """Rest lengths from the spool to the gland. They add up to ``length`` exactly."""
-    needed = _count_for(plateau, length, end_m, growth)
-    n = max(1, int(round(needed)))
-    q = np.linspace(0.0, needed, n + 1)                      # equal steps of the piece density
-    knee = min(math.log(plateau / end_m) / growth, needed)   # where the ramp reaches the plateau
-    ramp = end_m / growth * (np.exp(growth * np.minimum(q, knee)) - 1.0)
-    from_gland = ramp + np.maximum(q - knee, 0.0) * plateau
+    at, size, count = _grades(length, end_m, growth, plateau, hull)
+    n = max(1, int(round(count[-1])))
+    from_gland = np.empty(n + 1)
+    k = 0
+    for j, pieces in enumerate(np.linspace(0.0, count[-1], n + 1)):      # equal steps of the piece density
+        while k < len(at) - 2 and pieces > count[k + 1]:
+            k += 1
+        slope = (size[k + 1] - size[k]) / max(at[k + 1] - at[k], 1e-12)
+        ahead = pieces - count[k]
+        from_gland[j] = at[k] + size[k] * (math.expm1(slope * ahead) / slope if abs(slope) > 1e-9 else ahead)
     rest = np.diff(from_gland)[::-1]
     return rest * (length / rest.sum())
-
-
-def wanted_length(from_gland: float, end_m: float, growth: float, plateau: float) -> float:
-    return min(plateau, end_m + growth * from_gland)
 
 
 def _deepest_cut(path, a, b) -> float:
@@ -134,7 +154,7 @@ def refine_bends(points: np.ndarray, s: np.ndarray, rest: np.ndarray, cap: int) 
         allowed *= 1.5
 
 
-def _plan(x, l0, role, end_m, growth, plateau, contact_m, cap):
+def _plan(x, l0, role, end_m, growth, plateau, hull_m, hull_reach, contact_m, cap):
     """The next change the mesh needs: (KEEP | SPLIT | MERGE, piece or node index).
 
     One change per call. Node 1 is left to the reel, which feeds and takes up piece 0."""
@@ -156,11 +176,11 @@ def _plan(x, l0, role, end_m, growth, plateau, contact_m, cap):
         turn[j] = math.acos(min(max(dot / max(chord[j - 1] * chord[j], 1e-12), -1.0), 1.0))
         loss[j] = chord[j - 1] + chord[j] - math.sqrt(across)
     crowded = n > cap
-    # 0. a piece between two held nodes spans an arc: halve it before its cut into the obstacle shows
+    # 0. a piece between two nodes held on a surface spans an arc: halve it before its cut into the obstacle shows
     if n < cap:
         for i in range(1, n):
-            if role[i] == HELD and role[i + 1] == HELD and l0[i] > 1.3 * contact_m \
-                    and l0[i] * (turn[i] + turn[i + 1]) > 16.0 * CHORD_M:
+            if (role[i] == HELD or role[i] == FIXED) and (role[i + 1] == HELD or role[i + 1] == FIXED) \
+                    and l0[i] > HALVED_GUARD * contact_m and l0[i] * (turn[i] + turn[i + 1]) > 16.0 * CHORD_M:
                 return SPLIT, i
     # 1. pieces too short to carry an explicit substep, and free nodes that have reached a held one
     shortest = 0.4 * min(contact_m, end_m)
@@ -189,7 +209,7 @@ def _plan(x, l0, role, end_m, growth, plateau, contact_m, cap):
     for j in range(2, n):
         if role[j] == FIXED or (role[j] == HELD and n <= cap + SPARE):
             continue
-        size = min(plateau, end_m + growth * from_gland[j])
+        size = wanted(from_gland[j], end_m, growth, plateau, hull_m, hull_reach)
         near = max(turn[j - 1], turn[j], turn[j + 1])
         if near > SOFT_RAD:
             size = min(size, 2.0 * end_m)
@@ -213,7 +233,7 @@ def _plan(x, l0, role, end_m, growth, plateau, contact_m, cap):
     best = SPLIT_RATIO
     best_piece = -1
     for i in range(1, n):
-        size = min(plateau, end_m + growth * (from_gland[i + 1] + 0.5 * l0[i]))
+        size = wanted(from_gland[i + 1] + 0.5 * l0[i], end_m, growth, plateau, hull_m, hull_reach)
         if l0[i] / size > best:
             best = l0[i] / size
             best_piece = i
@@ -335,14 +355,15 @@ def _new_corner(l0, seg, s, gaps, node_count, contact_m):
     """Contact point inside a piece that needs a node of its own, or -1.
 
     A piece lying along a flat face presses at both ends as well and needs none. A piece that presses inside with an
-    end lifted off is being bent there. Beside a node in contact it takes a real cut: the cable winds further on."""
-    room = 0.95 * contact_m
+    end lifted off is being bent there. Beside a node in contact it takes a real cut: the cable winds further on.
+    The new node leaves ``contact_m`` of cable on both sides, or halves a piece that has no room for that."""
     chosen = -1
     deepest = PRESSED_M
     for k in range(node_count, len(seg)):
-        if gaps[k] >= deepest or min(s[k], 1.0 - s[k]) * l0[seg[k]] < room:
-            continue
         i = seg[k]                                  # contact point j - 1 is node j
+        room = min(0.95 * contact_m, 0.49 * l0[i])
+        if gaps[k] >= deepest or l0[i] < HALVED_GUARD * contact_m or min(s[k], 1.0 - s[k]) * l0[i] < room:
+            continue
         left = i > 0 and gaps[i - 1] < LIFTED_M
         right = i < node_count and gaps[i] < LIFTED_M
         if left and right or (left or right) and gaps[k] >= -SUNK_M:
@@ -352,7 +373,8 @@ def _new_corner(l0, seg, s, gaps, node_count, contact_m):
     return chosen
 
 
-def _decide(x, l0, seg, s, gaps, node_count, normal, surface, hooked, end_m, growth, plateau, contact_m, cap, role):
+def _decide(x, l0, seg, s, gaps, node_count, normal, surface, hooked, end_m, growth, plateau, hull_m, hull_reach,
+            contact_m, cap, role):
     """One look at the cable after a tick: node roles and the next mesh change.
 
     Returns (KEEP | SPLIT | MERGE, piece or node index, fraction of the piece, number of held nodes)."""
@@ -369,7 +391,7 @@ def _decide(x, l0, seg, s, gaps, node_count, normal, surface, hooked, end_m, gro
     else:
         for j in range(n + 1):
             role[j] = FIXED if hooked[j] else FREE
-    action, index = plan(x, l0, role, end_m, growth, plateau, contact_m, cap)
+    action, index = plan(x, l0, role, end_m, growth, plateau, hull_m, hull_reach, contact_m, cap)
     return action, index, 0.5, held
 
 
@@ -413,6 +435,7 @@ def _spread_samples(l0, pick, values, out):
 
 # The same scalar source runs compiled and, without Numba, as plain Python.
 corner_out = _corner
+wanted = _wanted
 plan = _plan
 roles = _roles
 touching_nodes = _touching
@@ -423,6 +446,7 @@ pick_samples = _pick_samples
 spread_samples = _spread_samples
 if njit is not None:
     corner_out = njit(cache=True)(_corner)
+    wanted = njit(cache=True)(_wanted)
     plan = njit(cache=True)(_plan)
     roles = njit(cache=True)(_roles)
     touching_nodes = njit(cache=True)(_touching)
@@ -436,8 +460,10 @@ if njit is not None:
 class CableMesh:
     """Grading and node roles of one cable. The arrays themselves stay in ``Tether``."""
 
-    def __init__(self, params, length: float):
+    def __init__(self, params, length: float, hull=NO_HULL):
+        """``hull``: (length of the pieces on the vehicle's own hull, metres of cable that can lie on it)."""
         self.p = params
+        self.hull = hull
         self.length = -1.0
         self.plateau = 0.0
         self.held = NONE_HELD
@@ -449,18 +475,19 @@ class CableMesh:
         """Plateau length for a cable of ``length`` metres, worked out again after a 2 % change."""
         if abs(length - self.length) > 0.02 * max(self.length, 1.0):
             p = self.p
-            self.plateau = plateau_length(length, p.end_segment_m, p.mesh_growth, p.mesh_segments, p.min_segment_m)
+            self.plateau = plateau_length(length, p.end_segment_m, p.mesh_growth, p.mesh_segments, p.min_segment_m,
+                                          self.hull)
             self.length = length
         return self.plateau
 
     def lengths(self, length: float) -> np.ndarray:
         p = self.p
-        return graded_lengths(length, p.end_segment_m, p.mesh_growth, self.fit(length))
+        return graded_lengths(length, p.end_segment_m, p.mesh_growth, self.fit(length), self.hull)
 
     def spool_piece(self, length: float) -> float:
         """Length at which the reel hands over a finished piece."""
         p = self.p
-        return wanted_length(length, p.end_segment_m, p.mesh_growth, self.fit(length))
+        return _wanted(length, p.end_segment_m, p.mesh_growth, self.fit(length), *self.hull)
 
     def lean(self, x, contacts) -> None:
         if len(self.held):
@@ -499,7 +526,8 @@ class CableMesh:
         role = np.empty(n + 1, np.int64)
         action, index, fraction, held = decide(
             line.x, line.l0, contacts.seg, contacts.s, gaps, contacts.node_count, contacts.normal, contacts.surface,
-            hooked, p.end_segment_m, p.mesh_growth, self.plateau, p.contact_segment_m, p.mesh_max_segments, role)
+            hooked, p.end_segment_m, p.mesh_growth, self.plateau, *self.hull, p.contact_segment_m,
+            p.mesh_max_segments, role)
         self.held = np.flatnonzero(role == HELD) if held else NONE_HELD
         if action == SPLIT:
             line.split_segment(int(index), float(fraction))
