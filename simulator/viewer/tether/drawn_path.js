@@ -1,0 +1,242 @@
+// The line drawn through the solver's cable nodes.
+//
+// A cable bends for two reasons, and they look different. Current and weight act along its whole length and bow it
+// evenly: neighbouring nodes then share the same curvature, and the pieces between them are drawn as arcs. An edge or
+// a clamp bends it in one place: there the cable takes the shape of a stiff line under tension, y'''' = (T / EI) y'',
+// straight up to about sqrt(EI / T) from the node. A plain spline through the same nodes swings out beside every
+// loaded corner, and straight chords show a kink at every node. The two pieces at a node share what bend is left in
+// proportion to their stiffness, so the line has no kink. The ends can be given a direction: the sleeve on the hull,
+// the lead over the stern.
+//
+// Every node gets a ring of the tube, so the drawn cable never cuts a corner off, and the other rings go where the
+// cable bends. Presentation only; loads and contacts come from the host.
+import * as THREE from 'three';
+import {CABLE_EI} from './jacket.js';
+
+const LEAST_PULL_N = 0.05;                  // a slack cable still has some pull from its weight and drag
+const STEEPEST = 60;                        // beyond this many bend lengths a piece is simply straight in between
+const EVEN_SHARE = 0.25;                    // part of the spare rings that is spread by length
+
+const chordA = new THREE.Vector3();
+const chordB = new THREE.Vector3();
+
+/** Stiffness of a piece against turning at its end, for length / bend length `sigma` (3 / L when slack). */
+function turningStiffness(sigma, length) {
+  if (sigma < 0.05) return 3 / length;
+  const th = Math.tanh(sigma);
+  return sigma * sigma * th / (sigma - th) / length;
+}
+
+/** Deflection at t of a unit piece that leaves its start at slope 1 and is held straight at its end. */
+export function bendShape(t, sigma) {
+  if (sigma < 0.3) return t * (1 - t) * (1 - t);
+  const far = Math.exp(-sigma);
+  const p = 1 - far - sigma;
+  const q = 1 - far - sigma * far;
+  const scale = 1 / (p * p - q * q);
+  const near = p * scale;
+  const other = q * scale;
+  return -near - other * far + (1 - far) * (near - other) * t + near * Math.exp(-sigma * t)
+    + other * Math.exp(-sigma * (1 - t));
+}
+
+function grow(list, count) {
+  while (list.length < count) list.push(new THREE.Vector3());
+}
+
+// The curvature two neighbours have in common: the smaller one, and none if they bend at right angles or apart.
+function shared(a, b, out) {
+  const la = a.length();
+  const lb = b.length();
+  const same = a.dot(b);
+  if (same <= 0) return out.set(0, 0, 0);
+  const least = Math.min(la, lb) * Math.min(1, 2 * same / (la * lb));
+  out.copy(a).divideScalar(la).addScaledVector(b, 1 / lb);
+  return out.multiplyScalar(least / out.length());
+}
+
+export class DrawnPath {
+  constructor() {
+    this.count = 0;                         // nodes
+    this.points = [];
+    this.tangents = [];                     // per node
+    this.arcs = [];                         // per piece: curvature vector shared by its two nodes
+    this.lengths = [];
+    this.sigmas = [];
+    this.bends = [];                        // per half piece: angle turned near the node
+    this._curvature = [];
+  }
+
+  /**
+   * points: Vector3 per node, spool to vehicle. pull(i): tension in N at node i.
+   * start, end: optional unit directions along the cable (towards the vehicle) at its two ends.
+   */
+  set(points, {pull = null, start = null, end = null, ei = CABLE_EI} = {}) {
+    const n = points.length;
+    this.count = n;
+    this.points = points;
+    if (n < 2) return this;
+    grow(this.tangents, n);
+    grow(this.arcs, n);
+    grow(this._curvature, n);
+    for (let i = 0; i < n - 1; i++) {
+      const length = Math.max(points[i].distanceTo(points[i + 1]), 1e-6);
+      const tension = Math.max(LEAST_PULL_N, pull ? (pull(i) + pull(i + 1)) / 2 : 0);
+      this.lengths[i] = length;
+      this.sigmas[i] = Math.min(STEEPEST, length * Math.sqrt(tension / ei));
+    }
+    this._bow();
+    for (let i = 0; i < n; i++) this._tangent(i, start, end);
+    for (let i = 0; i < n - 1; i++) {
+      this.bends[2 * i] = this._arcEnd(i, 0, chordA).angleTo(this.tangents[i]);
+      this.bends[2 * i + 1] = this._arcEnd(i, 1, chordA).angleTo(this.tangents[i + 1]);
+    }
+    return this;
+  }
+
+  /**
+   * The cable of a host packet, whose tension is taken to run evenly from spool to vehicle.
+   * into: unit direction in which it enters the hull, or null. A severed cable ends free.
+   */
+  trace(points, tether, into = null) {
+    const spool = tether?.tension_spool || 0;
+    const vehicle = tether?.tension_rov || 0;
+    const last = Math.max(1, points.length - 1);
+    return this.set(points, {
+      pull: i => spool + (vehicle - spool) * i / last,
+      end: tether?.broken ? null : into,
+    });
+  }
+
+  // Even bowing of every piece.
+  _bow() {
+    const {count, lengths, arcs, _curvature: k} = this;
+    for (let i = 1; i < count - 1; i++) {
+      this._chord(i - 1, chordA);
+      this._chord(i, k[i]).sub(chordA).multiplyScalar(2 / (lengths[i - 1] + lengths[i]));
+    }
+    for (let i = 1; i < count - 2; i++) shared(k[i], k[i + 1], arcs[i]);
+    if (count < 4) {
+      for (let i = 0; i < count - 1; i++) arcs[i].set(0, 0, 0);
+      return;
+    }
+    arcs[0].copy(arcs[1]);
+    arcs[count - 2].copy(arcs[count - 3]);
+  }
+
+  // Direction of piece i at its start (0) or end (1), before any concentrated bend; not normalised.
+  _arcEnd(i, which, out) {
+    return this._chord(i, out).addScaledVector(this.arcs[i], (which - 0.5) * this.lengths[i]);
+  }
+
+  _tangent(i, start, end) {
+    const {lengths, sigmas, tangents, count} = this;
+    const out = tangents[i];
+    if (i === 0) return start ? out.copy(start).normalize() : this._arcEnd(0, 0, out).normalize();
+    if (i === count - 1) return end ? out.copy(end).normalize() : this._arcEnd(count - 2, 1, out).normalize();
+    this._arcEnd(i - 1, 1, chordA);
+    this._arcEnd(i, 0, chordB);
+    out.copy(chordA).multiplyScalar(turningStiffness(sigmas[i - 1], lengths[i - 1]));
+    out.addScaledVector(chordB, turningStiffness(sigmas[i], lengths[i]));
+    if (out.lengthSq() < 1e-12) out.copy(chordA);       // folded back on itself
+    return out.normalize();
+  }
+
+  _chord(i, out) {
+    out.subVectors(this.points[i + 1], this.points[i]);
+    return out.lengthSq() > 1e-12 ? out.normalize() : out.set(0, -1, 0);
+  }
+
+  /** The point a fraction t along piece i. */
+  at(i, t, out) {
+    const {points, tangents, lengths, sigmas, arcs} = this;
+    const length = lengths[i];
+    const first = length * bendShape(t, sigmas[i]);
+    const second = -length * bendShape(1 - t, sigmas[i]);
+    out.lerpVectors(points[i], points[i + 1], t);
+    out.addScaledVector(arcs[i], -length * length / 2 * t * (1 - t));
+    out.addScaledVector(tangents[i], first).addScaledVector(this._arcEnd(i, 0, chordA), -first);
+    return out.addScaledVector(tangents[i + 1], second).addScaledVector(this._arcEnd(i, 1, chordA), -second);
+  }
+
+  /**
+   * Places rings.length points along the cable. Returns how far along each is, as node index / (count - 1).
+   * Every node gets one when there are enough of them.
+   */
+  place(rings, along = []) {
+    const pieces = this.count - 1;
+    const spans = rings.length - 1;
+    if (spans < pieces) return this._even(rings, along);
+    const extra = this._share(spans - pieces);
+    let k = 0;
+    rings[k].copy(this.points[0]);
+    along[k++] = 0;
+    for (let i = 0; i < pieces; i++) {
+      const early = extra[2 * i];
+      const late = extra[2 * i + 1];
+      for (let j = 1; j <= early; j++) {
+        k = this._ring(rings, along, k, i, spread(j / (early + 1), this._tightness(2 * i)));
+      }
+      for (let j = late; j >= 1; j--) {
+        k = this._ring(rings, along, k, i, 1 - spread(j / (late + 1), this._tightness(2 * i + 1)));
+      }
+      rings[k].copy(this.points[i + 1]);
+      along[k++] = (i + 1) / pieces;
+    }
+    return along;
+  }
+
+  // How closely the rings of a half piece crowd round its node: not at all where it only bows.
+  _tightness(half) {
+    const i = half >> 1;
+    const bow = this.arcs[i].length() * this.lengths[i] / 2;
+    return this.sigmas[i] * this.bends[half] / Math.max(this.bends[half] + bow, 1e-9);
+  }
+
+  _ring(rings, along, k, i, t) {
+    this.at(i, t, rings[k]);
+    along[k] = (i + t) / (this.count - 1);
+    return k + 1;
+  }
+
+  _even(rings, along) {
+    const pieces = this.count - 1;
+    for (let k = 0; k < rings.length; k++) {
+      const u = k / (rings.length - 1) * pieces;
+      const i = Math.min(pieces - 1, Math.floor(u));
+      this.at(i, u - i, rings[k]);
+      along[k] = u / pieces;
+    }
+    return along;
+  }
+
+  // Spare rings per half piece: by the angle it turns through, and some by its length.
+  _share(spare) {
+    const halves = 2 * (this.count - 1);
+    const turns = [];
+    let turning = 0;
+    let length = 0;
+    for (let h = 0; h < halves; h++) {
+      turns[h] = this.bends[h] + this.arcs[h >> 1].length() * this.lengths[h >> 1] / 2;
+      turning += turns[h];
+      length += this.lengths[h >> 1];
+    }
+    const even = turning > 0.02 ? EVEN_SHARE : 1;
+    const out = new Array(halves);
+    let given = 0;
+    let owed = 0;
+    for (let h = 0; h < halves; h++) {
+      owed += spare * ((1 - even) * turns[h] / Math.max(turning, 1e-9) + even * this.lengths[h >> 1] / length);
+      out[h] = Math.max(0, Math.round(owed) - given);
+      given += out[h];
+    }
+    out[halves - 1] += spare - given;
+    return out;
+  }
+}
+
+// Divides the turning in half a piece evenly: close together near the node when the cable is tight.
+function spread(part, sigma) {
+  if (sigma < 0.05) return part / 2;
+  return -Math.log(1 - part * (1 - Math.exp(-sigma / 2))) / sigma;
+}

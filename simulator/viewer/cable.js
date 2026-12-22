@@ -1,13 +1,15 @@
 // A cable drawn as a tube whose geometry is allocated once and updated in place every frame
 // (rebuilding a TubeGeometry per frame churns memory and stutters on slower laptops).
 //
-//   const cable = new Cable(material, { radius: 0.0065, segments: 240, radial: 8, colors: true });
+//   const cable = new Cable(material, { segments: 240, radial: 8, colors: true });    // the tether's own radius
 //   scene.add(cable.mesh);
 //   each frame: cable.update(points /* Vector3[] */, (s, colour, position) => { … })   // position is read-only
+//   or, for the live tether: cable.follow(path /* tether/drawn_path.js */, (s, colour, position) => { … })
 //
 // fadeNearCamera dissolves the tube where it passes through the lens. The radius stays the real few
 // millimetres; a segment that crosses the near plane would otherwise fill the frame as a cone.
 import * as THREE from 'three';
+import {CABLE_RADIUS_M} from './tether/jacket.js';
 
 function fadeCableNearCamera(material) {
   const previous = material.onBeforeCompile;
@@ -51,7 +53,7 @@ export class Cable {
   }
 
   // Rebuild tube buffers when the quality tier changes mid-dive (segments / radial / colours).
-  setOptions({radius = 0.0065, segments = 240, radial = 8, colors = false} = {}) {
+  setOptions({radius = CABLE_RADIUS_M, segments = 240, radial = 8, colors = false} = {}) {
     if (this.radius === radius && this.S === segments && this.R === radial && !!this.col === !!colors
       && this.geometry) {
       return;
@@ -84,15 +86,30 @@ export class Cable {
     g.setIndex(idx);
     this.mesh.geometry = g;
     this._p = Array.from({length: segments + 1}, () => new THREE.Vector3());
+    this._along = new Array(segments + 1).fill(0);
     previous?.dispose();
   }
 
   update(points, colorAt = null) {
     if (!points || points.length < 2) { this.mesh.visible = false; return; }
+    this.curve.points = points;
+    for (let i = 0; i <= this.S; i++) {
+      this.curve.getPoint(i / this.S, this._p[i]);
+      this._along[i] = i / this.S;
+    }
+    this._skin(colorAt);
+  }
+
+  /** Draws the tube along a DrawnPath, which decides where the rings go. */
+  follow(path, colorAt = null) {
+    if (path.count < 2) { this.mesh.visible = false; return; }
+    path.place(this._p, this._along);
+    this._skin(colorAt);
+  }
+
+  _skin(colorAt) {
     this.mesh.visible = true;
     const { S, R, radius, _p: P, _t: T, _n: N, _b: B } = this;
-    this.curve.points = points;
-    for (let i = 0; i <= S; i++) this.curve.getPoint(i / S, P[i]);
     // parallel-transport frames so the tube does not twist
     let k = 0;
     for (let i = 0; i <= S; i++) {
@@ -106,7 +123,7 @@ export class Cable {
       if (N.lengthSq() < 1e-12) N.set(T.z, 0, -T.x);
       N.normalize();
       B.crossVectors(T, N);
-      if (colorAt && this.col) colorAt(i / S, this._c, P[i]);
+      if (colorAt && this.col) colorAt(this._along[i], this._c, P[i]);
       for (let j = 0; j <= R; j++, k++) {
         const a = (j / R) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
         const nx = N.x * c + B.x * s, ny = N.y * c + B.y * s, nz = N.z * c + B.z * s;
@@ -127,13 +144,34 @@ export class Cable {
   pinStart(point) {
     if (!this.mesh.visible || this._p[0].equals(point)) return;
     this._p[0].copy(point);
-    for (let j = 0; j <= this.R; j++) {
-      const k = 3 * j;
-      this.pos[k] = point.x + this.radius * this.nrm[k];
-      this.pos[k + 1] = point.y + this.radius * this.nrm[k + 1];
-      this.pos[k + 2] = point.z + this.radius * this.nrm[k + 2];
+    this._moveRing(0);
+    this.geometry.attributes.position.needsUpdate = true;
+  }
+
+  // The same for the vehicle's end: it moves every frame, so the last stretch of the tube goes along with it.
+  pinEnd(point, reach = 0.6) {
+    if (!this.mesh.visible || this._p[this.S].equals(point)) return;
+    const P = this._p;
+    const shift = this._t.subVectors(point, P[this.S]);
+    let back = 0;
+    for (let i = this.S; i > 0 && back < reach; i--) {
+      const next = P[i].distanceTo(P[i - 1]);
+      const f = 1 - back / reach;
+      P[i].addScaledVector(shift, f * f * (3 - 2 * f));
+      this._moveRing(i);
+      back += next;
     }
     this.geometry.attributes.position.needsUpdate = true;
+  }
+
+  _moveRing(i) {
+    const p = this._p[i];
+    for (let j = 0; j <= this.R; j++) {
+      const k = 3 * (i * (this.R + 1) + j);
+      this.pos[k] = p.x + this.radius * this.nrm[k];
+      this.pos[k + 1] = p.y + this.radius * this.nrm[k + 1];
+      this.pos[k + 2] = p.z + this.radius * this.nrm[k + 2];
+    }
   }
 
   _refreshBounds(points) {

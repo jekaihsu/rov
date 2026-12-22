@@ -3,6 +3,7 @@
 // mid-dive quality change takes effect on the next tube rebuild.
 
 import {detectHardware, renderQualityState, subscribeRenderQuality} from './render_quality.js';
+import {CABLE_RADIUS_M} from './tether/jacket.js';
 
 export function installCableTubeGate(cable, renderer) {
   const gate = createCableTubeGate({
@@ -16,12 +17,12 @@ export function installCableTubeGate(cable, renderer) {
 
 export function cableTubeOptions(mode = 'auto', {startsLow = false} = {}) {
   if (mode === 'high' || mode === 'ultra') {
-    return {radius: 0.0065, segments: 240, radial: 8, colors: true};
+    return {radius: CABLE_RADIUS_M, segments: 240, radial: 8, colors: true};
   }
   if (mode === 'performance' || mode === 'low' || startsLow) {
-    return {radius: 0.0065, segments: 96, radial: 5, colors: true};
+    return {radius: CABLE_RADIUS_M, segments: 96, radial: 5, colors: true};
   }
-  return {radius: 0.0065, segments: 160, radial: 6, colors: true};
+  return {radius: CABLE_RADIUS_M, segments: 160, radial: 6, colors: true};
 }
 
 // How often the thick tube may rebuild (Hz). The thin polyline can stay at the display rate.

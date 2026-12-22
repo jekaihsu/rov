@@ -330,7 +330,7 @@ export class DeployIntro {
 
     // tether: real-thickness yellow cable, rebuilt each frame
     this.cable = new Cable(material(0xe9c534, { roughness: 0.5, metalness: 0 }),
-      { radius: 0.0065, segments: 160, radial: 6 });
+      { segments: 160, radial: 6 });
     this._add(this.cable.mesh);
   }
 

@@ -3,6 +3,17 @@
 // replay clips store complete snapshots and do not declare that capability.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// The solver adds and removes cable nodes in flight. tether/wet_run.js registers a blend that pairs nodes by their
+// place on the cable; without it equal lists are paired by index and a changed list is held. This module stays
+// free of imports.
+let blendCable = function pairByIndex(from, to, k) {
+  return from?.map((v, i) => vector(v, from.length === to?.length ? to[i] : v, k));
+};
+
+export function setCableBlend(blend) {
+  blendCable = blend;
+}
+
 export function slerp(a, b, k) {
   let dot = a.reduce((s, v, i) => s + v * b[i], 0);
   if (dot < 0) {
@@ -69,10 +80,10 @@ function pose(a, b, k, extra = 0, previous = null) {
     result.q = slerp(previous.q, a.q, 1 + fraction);
   }
   if (a.tether) {
-    const nodes = a.tether.nodes;
-    const next = b?.tether?.nodes;
-    result.tether = {...a.tether, nodes: nodes?.map((v, i) =>
-      vector(v, nodes.length === next?.length ? next[i] : v, k))};
+    // A cut turns the last node into another point of the cable, so nothing is blended across it.
+    const next = !a.tether.broken === !b?.tether?.broken ? b?.tether : null;
+    result.tether = {...a.tether, nodes: blendCable(a.tether.nodes, next?.nodes, k)};
+    if (a.tether.tail_nodes) result.tether.tail_nodes = blendCable(a.tether.tail_nodes, next?.tail_nodes, k);
   }
   return result;
 }

@@ -5,8 +5,7 @@ import { createCameraRig } from './camera_rig.js';
 import {getFidelity} from './fidelity.js';
 import { updateTetherOperations } from './tether/operations.js';
 import { tensionColor, warnLoad, gaugePercent, CABLE_TUBE_SHADE, CABLE_TUBE_ROUGHNESS } from './tether/tension.js';
-import { cableTensionColor } from './tether/snag_focus.js';
-import { updateWetTube } from './tether/deck_lead.js';
+import { createWetRun } from './tether/wet_run.js';
 import { installProcedure } from './procedure/index.js';
 import { rotorRate } from './procedure/deck_flow.js';
 import { createSonar } from './sonar/panel.js';
@@ -334,7 +333,7 @@ let tetherTarget = [], tetherDisp = [], tetherInfo = null;
 const cable = new Cable(tubeMat, {fadeNearCamera: true});
 cable.mesh.name = 'tether-tube';
 scene.add(cable.mesh);
-const cableTube = installCableTubeGate(cable, renderer);
+const wetRun = createWetRun(tetherLine, cable, installCableTubeGate(cable, renderer));
 const contactMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff4757 }), 256);
 contactMesh.count = 0; contactMesh.frustumCulled = false; scene.add(contactMesh);
 const wrapG = new THREE.Group(); scene.add(wrapG);
@@ -348,15 +347,6 @@ function updateTether(t) {
   const nodes = t.nodes || [];
   const n = Math.min(nodes.length, MAXN);
   const pts = []; for (let i = 0; i < n; i++) pts.push(P(nodes[i]));
-  // polyline (always visible); colour via tether/snag_focus (assisted snag hotspot optional)
-  const lp = tetherLine.geometry.attributes.position.array, lc = tetherLine.geometry.attributes.color.array;
-  for (let i = 0; i < n; i++) {
-    lp[i * 3] = pts[i].x; lp[i * 3 + 1] = pts[i].y; lp[i * 3 + 2] = pts[i].z;
-    cableTensionColor(t, i / Math.max(1, n - 1), pts, _c);
-    lc[i * 3] = _c.r; lc[i * 3 + 1] = _c.g; lc[i * 3 + 2] = _c.b;
-  }
-  tetherLine.geometry.setDrawRange(0, n);
-  tetherLine.geometry.attributes.position.needsUpdate = true; tetherLine.geometry.attributes.color.needsUpdate = true;
   tetherLine.visible = !t.broken;
   if (fracture) fracture.group.visible = false;
   if (tetherInfo?.broken !== t.broken) cable.hide();
@@ -1093,16 +1083,11 @@ function renderTether(dt) {
   if (!t || n < 2) { cable.hide(); return; }
   for (let i = 0; i < n; i++) tetherDisp[i].copy(tetherTarget[i]);
   const outlet = target.init ? pinTether(activeModel, tetherDisp, t, rovG, GLAND_LOCAL) : null;
-  const lp = tetherLine.geometry.attributes.position.array;
-  for (let i = 0; i < n; i++) { lp[i * 3] = tetherDisp[i].x; lp[i * 3 + 1] = tetherDisp[i].y; lp[i * 3 + 2] = tetherDisp[i].z; }
-  tetherLine.geometry.attributes.position.needsUpdate = true;
   if (t.broken) {
     fracture ??= createFracture(scene, cable);
     fracture.update(tetherDisp, t, outlet);
   }
-  // Thick tube rebuild is the expensive part; the thin polyline above stays every frame for snag readability.
-  if (!cableTube.shouldRebuild(performance.now()) && cable.mesh.visible) return cable.pinStart(tetherDisp[0]);
-  updateWetTube(cable, tetherDisp, t, renderState.state?.vessel, camera);
+  wetRun.draw(tetherDisp, t, {into: pinTether.into, vessel: renderState.state?.vessel, camera});
 }
 
 /* ═════════════════════════ deploy intro + pilot PiP ═════════════════════════ */
