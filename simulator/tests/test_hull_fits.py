@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from qysim.engine import Simulator
+from qysim.engine import Simulator, hull_flow_points
 from qysim.evidence import LEVELS
-from qysim.motion_fits import UNSTEADY_FITS
+from qysim.motion_fits import UNSTEADY_FITS, WATERLINE_FITS
 from qysim.physics import Vehicle, q_from_euler
 from qysim.vehicles import FALCON_HYDRO_SOURCES, HYDRO_FITS, VEHICLE_DEFINITIONS
 
@@ -174,6 +174,26 @@ class ObliqueDragTests(unittest.TestCase):
         force, moment = vehicle._uneven_flow_wrench(np.array([1.1, .3, 0.]) - stream,
                                                     np.array(vehicle.p.linear_drag), np.eye(3))
         np.testing.assert_allclose(np.r_[force, moment], 0., atol=1e-12)
+
+    def test_uneven_flow_turns_the_hull_like_resistance_spread_over_its_outline(self):
+        """A side stream that grows along the hull, against 400 strips of the published length."""
+        gradient, stream = .5, .6
+        for model in VEHICLE_DEFINITIONS:
+            with self.subTest(model=model):
+                vehicle = deep(model)
+                points = hull_flow_points(vehicle.definition)
+                hull = WATERLINE_FITS[model]
+                np.testing.assert_allclose(np.ptp(points, axis=0), (hull.length, hull.beam, hull.bottom - hull.top))
+                lin = np.array(vehicle.p.linear_drag)
+                vehicle.current_ned = np.array([0., stream, 0.])
+                along = points[:, 0]
+                flows = np.column_stack((np.zeros(6), stream + gradient * along, np.zeros(6)))
+                vehicle.current_points = (points, flows)
+                _, moment = vehicle._uneven_flow_wrench(np.array([0., -stream, 0.]), lin, np.eye(3))
+                x = (np.arange(400) + .5) / 400 * hull.length - hull.length / 2
+                side = np.column_stack((np.zeros(400), stream + gradient * x, np.zeros(400)))
+                push = lin[1] * side[:, 1] + vehicle.quadratic_drag(side)[:, 1]
+                self.assertAlmostEqual(moment[2] / float(np.mean(x * push)), 1., delta=.01)
 
 
 class MunkTests(unittest.TestCase):
