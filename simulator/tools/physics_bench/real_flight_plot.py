@@ -3,10 +3,12 @@
 From simulator/, with Matplotlib installed (tools/sysid/requirements.txt):
 
     python -m tools.physics_bench.real_flight_plot trials <before> <after> <out>
-    python -m tools.physics_bench.real_flight_plot pool <recorded.npz> <before.npz> <after.npz> <out> --start 40
+    python -m tools.physics_bench.real_flight_plot pool <run.npz> <attitude.csv> <before.npz> <after.npz> <out>
 
-``trials`` reads two output folders of real_flight.py. ``pool`` reads one recorded run (tools/pool_logs/dataset.py) and
-the same sticks replayed on two versions of the simulator (tools/pool_logs/replay.py).
+``trials`` reads two output folders of real_flight.py. ``pool`` reads one recorded run (tools/pool_logs/dataset.py), the
+attitude log of the same run from the raw data, and its sticks replayed on two versions of the simulator
+(tools/pool_logs/replay.py). The recorded angles are the autopilot's own: the motion capture jumps by up to half a
+degree when it loses a marker.
 """
 import argparse
 import csv
@@ -17,7 +19,7 @@ import numpy as np
 BEFORE, AFTER, REAL = "#9a9a9a", "#257de0", "#f47230"
 INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 FONTS = ["Noto Sans TC", "Noto Sans CJK TC", "WenQuanYi Zen Hei", "DejaVu Sans"]
-MODELS = {"x1": "X1（暫定參數）", "bluerov2_heavy": "重載觀測型", "falcon": "116 kg 觀測型"}
+MODELS = {"x1": "X1（暫定參數）", "bluerov2_heavy": "重載觀測型", "falcon": "輕作業型"}
 STRINGS = {
     "before": "修改前", "after": "修改後", "real": "真機紀錄", "time": "時間 (s)", "surface": "水面",
     "surge": "滿桿前進，5 s 放桿：前進速度 (m/s)", "sway": "滿桿右移，5 s 放桿：側移速度 (m/s)",
@@ -33,7 +35,7 @@ def read(path):
     with path.open(encoding="utf-8") as stream:
         rows = csv.reader(stream)
         names = next(rows)
-        return dict(zip(names, np.array([[float(cell) for cell in row] for row in rows]).T))
+        return dict(zip(names, np.array([[float(cell or "nan") for cell in row] for row in rows]).T))
 
 
 def since(series, time, moment):
@@ -49,7 +51,7 @@ def heading(data):
 PANELS = {
     "surge": ("surge", lambda d: d["surge_m_s"], (0, 10), None),
     "sway": ("sway", lambda d: d["sway_m_s"], (0, 10), None),
-    "yaw": ("yaw", heading, (2.8, 6), (-6, 32)),
+    "yaw": ("yaw", heading, (2.8, 6), (-6, 38)),
     "diagonal": ("diagonal", lambda d: np.hypot(d["surge_m_s"], d["sway_m_s"]), (0, 10), None),
     "depth": ("depth_release", lambda d: since(d["depth_m"], d["time_s"], 4.0), (3.8, 9), (-.15, .9)),
     "dive": ("dive_waves", lambda d: d["depth_m"], (14, 26), None),
@@ -104,26 +106,31 @@ def legend(figure, plt, title, entries):
                   labelcolor=INK, alignment="left")
 
 
-def wobble(run, start, seconds):
-    """Roll, pitch and heading in degrees over a window, without their mean and slow trend."""
-    span_ = slice(int(start * 50), int((start + seconds) * 50))
-    time = run["time"][span_] - run["time"][span_][0]
-    angles = np.degrees(np.unwrap(run["euler"][span_], axis=0))
+def wobble(time, angles, seconds):
+    """The first ``seconds`` of roll, pitch and heading in degrees, without their mean and slow trend."""
+    inside = (time >= 0) & (time < seconds)
+    time, angles = time[inside], np.degrees(np.unwrap(angles[inside], axis=0))
     flat = np.isfinite(angles).all(axis=1)
     trend = np.polynomial.polynomial.polyfit(time[flat], angles[flat], 2)
     return time, angles - np.polynomial.polynomial.polyval(time, trend).T
 
 
-def pool(recorded, before, after, out, start, seconds, plt):
+def pool(recorded, attitude, before, after, out, start, seconds, plt):
     figure, axes = plt.subplots(3, 3, figsize=(9, 5.4), sharex=True, sharey="col", layout="constrained")
-    sources = ((recorded, "real", REAL), (before, "before", BEFORE), (after, "after", AFTER))
-    for row, (path, label, color) in zip(axes, sources):
-        time, angles = wobble(dict(np.load(path)), start, seconds)
-        for axis, series, name in zip(row, angles.T, ("roll_deg", "pitch_deg", "yaw_deg")):
+    run, log = np.load(recorded), read(attitude)
+    begin = run["time"][0] + start
+    angles = np.stack([log[name] for name in ("roll", "pitch", "yaw")], axis=1)
+    sources = [("real", REAL, log["time"] - run["autopilot_lag"] - begin, angles)]
+    for path, label, color in ((before, "before", BEFORE), (after, "after", AFTER)):
+        flown = np.load(path)
+        sources.append((label, color, flown["time"] - begin, flown["euler"]))
+    for row, (label, color, time, angles) in zip(axes, sources):
+        time, angles = wobble(time, angles, seconds)
+        for axis, series in zip(row, angles.T):
             axis.plot(time, series, color=color, lw=1.2)
-            if row is axes[0]:
-                axis.set_title(STRINGS[name], loc="left", fontsize=9.5, color=INK)
         row[0].set_ylabel(STRINGS[label])
+    for axis, name in zip(axes[0], ("roll_deg", "pitch_deg", "yaw_deg")):
+        axis.set_title(STRINGS[name], loc="left", fontsize=9.5, color=INK)
     for axis in axes[-1]:
         axis.set_xlabel(STRINGS["time"])
         axis.set_xlim(0, seconds)
@@ -139,7 +146,7 @@ def main():
     logged = commands.add_parser("pool")
     for name in ("before", "after", "out"):
         flown.add_argument(name, type=Path)
-    for name in ("recorded", "before", "after", "out"):
+    for name in ("recorded", "attitude", "before", "after", "out"):
         logged.add_argument(name, type=Path)
     flown.add_argument("--models", default="x1,bluerov2_heavy")
     logged.add_argument("--start", type=float, default=0.0)
@@ -148,7 +155,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     plt = pyplot()
     if args.command == "pool":
-        pool(args.recorded, args.before, args.after, args.out, args.start, args.seconds, plt)
+        pool(args.recorded, args.attitude, args.before, args.after, args.out, args.start, args.seconds, plt)
         return
     for model in args.models.split(","):
         trials(args.before, args.after, args.out, model, plt)
