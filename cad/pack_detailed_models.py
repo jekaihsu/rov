@@ -29,6 +29,7 @@ from detailed_bake import (
 )
 import detailed_deck as deck
 import detailed_site as site
+import detailed_x1 as x1
 from detailed_arm import Part, work_arm_parts
 from detailed_glb import GlbWriter, plain_webp_sources
 from detailed_rov import (
@@ -259,10 +260,10 @@ def bake_parts(parts, size: int, name: str, *, cage: float, ao_reach: float, pad
     return files, shapes
 
 
-def finish_glb(writer: GlbWriter, name: str, target: Path) -> None:
+def finish_glb(writer: GlbWriter, name: str, target: Path, colour_bits: int = 8) -> None:
     raw = WORK / f'{name}_raw.glb'
     writer.write(raw)
-    run_node('compress', raw, target)
+    run_node('compress', raw, target, colour_bits)
     plain_webp_sources(target)
     print(target.name, target.stat().st_size, 'bytes')
 
@@ -512,8 +513,19 @@ def finish_site(writer: GlbWriter, out: Path) -> None:
     print(out.name, out.stat().st_size, 'bytes')
 
 
+def training_rov(sources: Path) -> None:
+    """models/rov*.glb: the X1 hull of the training edition at three levels."""
+    detailed = x1.visible_bodies(sources)
+    for level in x1.LEVELS:
+        writer = GlbWriter('cad/pack_detailed_models.py')
+        print(level.file)
+        x1.write_level(writer, detailed, MODULES, WORK, level)
+        # Dark paint times shade needs more than 8 linear bits.
+        finish_glb(writer, level.file.removesuffix('.glb'), MODELS / level.file, 12)
+
+
 RECIPES = {'tools': tools, 'arm': work_arm, 'rov': observation_rov, 'deck': deck_gear, 'pen': pen_fittings,
-           'jacket': jacket_topside}
+           'jacket': jacket_topside, 'x1': training_rov}
 
 
 def main() -> int:

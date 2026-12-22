@@ -1,7 +1,7 @@
 // Vehicle visuals use Three coordinates (-starboard, -down, forward), metres.
 import * as THREE from 'three';
 import { loadGLTF } from './glb.js';
-import { fitCompactThrusters, restoreOpticalWindows } from './vehicle_details.js';
+import { fitCompactThrusters } from './vehicle_details.js';
 import { genericVehicleUrl } from './asset_config.js';
 import { loadWorkArm } from './work_arm.js';
 import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchLodQuality } from './model_lod.js';
@@ -14,9 +14,8 @@ const defaults = {
 };
 
 // Training X1 LODs (nearest first). Distances are metres from the camera.
-// LOD0 (486k triangles) only for close-ups: the third-person chase camera sits about 2.7 m away, where the vehicle
-// is a few hundred pixels tall and LOD1 (80k) already has more than one triangle per pixel
-// (docs/design/performance/ has the side-by-side shots at 1600x900).
+// LOD0 (210k triangles) only for close-ups: the third-person chase camera sits about 2.7 m away, where the vehicle
+// is a few hundred pixels tall and LOD1 (58k) already has about one triangle per pixel.
 const TRAINING_X1_LODS = [
   { url: 'models/rov.glb', distance: 0 },
   { url: 'models/rov_lod1.glb', distance: 2.2 },
@@ -294,7 +293,6 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   }
 
   function adopt(index, scene) {
-    if (levels === TRAINING_X1_LODS) restoreOpticalWindows(scene);
     if (levels === HEAVY_LOD) fitCompactThrusters(scene);
     scene.name = `LOD${index}`;
     scene.userData.lodBaseDistance = table[index].distance;
@@ -351,13 +349,11 @@ function loadTrainingX1Lod(minLod = 0, coverMetres) {
   return loadRotorLod(TRAINING_X1_LODS, minLod, 'Training', coverMetres);
 }
 
-// Centre the pre-I1 rov.glb had under the loose (per-mesh) Box3: its sheared node scales inflated the box to
-// 0.600 x 0.415 x 0.790 m around this point, while the true geometry is 0.560 x 0.400 x 0.790 m. The packed LODs
-// keep the true geometry, so reuse the old centre instead of measuring (and never rescale the mesh).
-const TRAINING_X1_LEGACY_CENTRE = [0, 0.1925, -0.01008];
+// The training X1 files have their origin on the keel; this is the centre of gravity above it (cad/detailed_x1.py).
+const TRAINING_X1_CENTRE = [0, 0.1925, 0];
 
-function legacyX1Centre(model, loadError) {
-  if (!loadError) return new THREE.Vector3(...TRAINING_X1_LEGACY_CENTRE);
+function trainingX1Centre(model, loadError) {
+  if (!loadError) return new THREE.Vector3(...TRAINING_X1_CENTRE);
   return new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
 }
 
@@ -385,8 +381,8 @@ export async function createVehicleModel(definition='x1', options={}) {
     console.warn(`Vehicle model ${id} unavailable; using fallback`, e);
     model = fallback(id);
   }
-  // Preserve the legacy X1 centring convention; fleet GLBs are authored about CG.
-  if (legacyX1) model.position.sub(legacyX1Centre(model, loadError));
+  // The training X1 is authored about its keel; fleet GLBs are authored about CG.
+  if (legacyX1) model.position.sub(trainingX1Centre(model, loadError));
   root.add(model); root.updateMatrixWorld(true);
   const rotors = collectRotors(model, def);
   if (legacyX1) matchLegacyRotors(rotors, def.thrusters);

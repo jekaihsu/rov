@@ -49,14 +49,16 @@ MATERIALS = (
 
 @dataclass
 class MeshSet:
-    """Triangle soup in metres with one body index per triangle."""
+    """Triangle soup in metres with one body index and, if set, three smooth corner normals per triangle."""
 
     triangles: np.ndarray
     owner: np.ndarray
     bodies: list
+    normals: np.ndarray | None = None
 
     def pick(self, keep: np.ndarray) -> 'MeshSet':
-        return MeshSet(self.triangles[keep], self.owner[keep], self.bodies)
+        normals = None if self.normals is None else self.normals[keep]
+        return MeshSet(self.triangles[keep], self.owner[keep], self.bodies, normals)
 
     def bodies_where(self, test) -> np.ndarray:
         flags = np.array([bool(test(body)) for body in self.bodies])
@@ -166,8 +168,8 @@ class Tracer:
         return total / rays
 
 
-def drop_hidden(mesh: MeshSet, rays: int = 24, seen: float = .0) -> MeshSet:
-    """Remove triangles that no outside viewpoint can see, then bodies that only show a sliver."""
+def drop_hidden(mesh: MeshSet, rays: int = 24, seen: float = .0, step: float = .0) -> MeshSet:
+    """Remove triangles that no outside viewpoint can see. With ``step`` a long one stays if just its tip shows."""
     tracer = Tracer(mesh.triangles)
     normals = face_normals(mesh.triangles)
     a, b, c = mesh.triangles[:, 0], mesh.triangles[:, 1], mesh.triangles[:, 2]
@@ -179,7 +181,26 @@ def drop_hidden(mesh: MeshSet, rays: int = 24, seen: float = .0) -> MeshSet:
             break
         point = a[rest] * (1 - u - v) + b[rest] * u + c[rest] * v
         visible[rest] = tracer.open_fraction(point, normals[rest], rays, seed=index) > seen
+    if step:
+        rest = np.nonzero(~visible & ~hopeless)[0]
+        visible[rest] = partly_open(mesh.triangles[rest], normals[rest], tracer, rays, step)
     return mesh.pick(visible)
+
+
+def partly_open(triangles: np.ndarray, normals: np.ndarray, tracer: Tracer, rays: int, step: float) -> np.ndarray:
+    """Whether any of a grid of points about ``step`` metres apart on a triangle reaches daylight."""
+    longest = np.linalg.norm(triangles - np.roll(triangles, -1, 1), axis=2).max(1)
+    parts = np.clip(np.ceil(longest / step), 1, 24).astype(int)
+    result = np.zeros(len(triangles), bool)
+    for count in np.unique(parts[parts > 1]):
+        group = np.nonzero(parts == count)[0]
+        i, j = np.nonzero(np.add.outer(np.arange(count), np.arange(count)) < count)
+        u, v = ((k + 1 / 3) / count for k in (i, j))
+        share = np.stack([1 - u - v, u, v], 1)
+        point = np.einsum('pk,tkc->tpc', share, triangles[group]).reshape(-1, 3)
+        light = tracer.open_fraction(point, np.repeat(normals[group], len(share), 0), rays, seed=int(count))
+        result[group] = light.reshape(len(group), -1).max(1) > 0
+    return result
 
 
 def outside_bodies(mesh: MeshSet, tracer: Tracer, normals, rays: int, samples: int = 300) -> np.ndarray:
@@ -204,16 +225,30 @@ def weld(triangles: np.ndarray, step: float = 2e-6):
     return triangles.reshape(-1, 3)[first], faces[good]
 
 
-def simplify(node_cwd: Path, triangles: np.ndarray, target: int, error: float, work: Path, prune: bool = True):
-    """meshoptimizer edge collapse. ``error`` is in metres. Returns a triangle soup."""
+def simplify(node_cwd: Path, triangles: np.ndarray, target: int, error: float, work: Path, prune: bool = True,
+             normals: np.ndarray | None = None, bend: float = 0.):
+    """meshoptimizer edge collapse. ``error`` is in metres. Returns a triangle soup.
+
+    With corner ``normals`` it also keeps the shading: normals that are off by ``bend`` count as the whole error.
+    """
     points, faces = weld(triangles)
     work.mkdir(parents=True, exist_ok=True)
     points.astype('<f4').tofile(work / 'points.bin')
     faces.astype('<u4').tofile(work / 'faces.bin')
     command = ['node', str(SIMPLIFIER), 'simplify', str(work), str(target), str(error), '1' if prune else '0']
+    if normals is not None:
+        vertex_normals(triangles, points, normals).astype('<f4').tofile(work / 'normals.bin')
+        command.append(str(error / bend))
     subprocess.run(command, check=True, env=node_environment(node_cwd))
     result = np.fromfile(work / 'faces.out', '<u4').reshape(-1, 3)
     return points[result]
+
+
+def vertex_normals(triangles: np.ndarray, points: np.ndarray, normals: np.ndarray) -> np.ndarray:
+    """Mean of the corner normals that meet in each welded point."""
+    _, vertex = cKDTree(points).query(triangles.reshape(-1, 3))
+    mean = np.stack([np.bincount(vertex, normals.reshape(-1, 3)[:, axis], len(points)) for axis in range(3)], 1)
+    return unit(mean)
 
 
 def node_environment(modules: Path) -> dict:

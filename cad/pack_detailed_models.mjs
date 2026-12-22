@@ -1,9 +1,9 @@
 /**
  * Node half of cad/pack_detailed_models.py: meshoptimizer simplification, WebP encoding and GLB assembly.
  *
- *   node cad/pack_detailed_models.mjs simplify <dir> <triangles> <error m> <prune 0|1>
+ *   node cad/pack_detailed_models.mjs simplify <dir> <triangles> <error m> <prune 0|1> [normal weight m]
  *   node cad/pack_detailed_models.mjs webp <in.png> <out.webp> <quality>
- *   node cad/pack_detailed_models.mjs compress <in.glb> <out.glb>
+ *   node cad/pack_detailed_models.mjs compress <in.glb> <out.glb> [bits per vertex colour channel]
  *   node cad/pack_detailed_models.mjs attach <boat.glb> <gear.glb> <out.glb>
  *
  * ROV_PACK_MODULES names a node_modules directory with the build-time packages (never committed).
@@ -19,7 +19,8 @@ function typed(path, Type) {
   return new Type(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 }
 
-async function simplify(folder, triangles, error, prune) {
+// With a weight, normals.bin counts too: a normal that is off by one is as bad as a surface off by that many metres.
+async function simplify(folder, triangles, error, prune, normalWeight = 0) {
   const {MeshoptSimplifier} = require('meshoptimizer');
   await MeshoptSimplifier.ready;
   MeshoptSimplifier.useExperimentalFeatures = true;
@@ -28,9 +29,14 @@ async function simplify(folder, triangles, error, prune) {
   const flags = ['ErrorAbsolute'];
   if (prune === '1') flags.push('Prune');
   const wanted = Number(triangles) * 3;
+  const weight = Number(normalWeight) / MeshoptSimplifier.getScale(points, 3);
+  const normals = weight > 0 ? typed(join(folder, 'normals.bin'), Float32Array) : null;
   // Repeated passes let the collapse continue where a single pass stops early.
   for (let pass = 0; pass < 4 && faces.length > wanted; pass += 1) {
-    const [next] = MeshoptSimplifier.simplify(faces, points, 3, wanted, Number(error), flags);
+    const [next] = normals
+      ? MeshoptSimplifier.simplifyWithAttributes(faces, points, 3, normals, 3, [weight, weight, weight], null, wanted,
+        Number(error), flags)
+      : MeshoptSimplifier.simplify(faces, points, 3, wanted, Number(error), flags);
     if (next.length === faces.length) break;
     faces = next;
   }
@@ -44,7 +50,7 @@ async function webp(input, output, quality) {
 
 // Same coding as the other vehicle files: quantized attributes with EXT_meshopt_compression. Node transforms
 // stay as written, because the viewer and the tests read pivots from them.
-async function compress(input, output) {
+async function compress(input, output, colourBits = 8) {
   const {NodeIO} = require('@gltf-transform/core');
   const {ALL_EXTENSIONS, EXTMeshoptCompression} = require('@gltf-transform/extensions');
   const {reorder, quantize} = require('@gltf-transform/functions');
@@ -55,7 +61,10 @@ async function compress(input, output) {
   const document = await io.read(input);
   await document.transform(
     reorder({encoder: MeshoptEncoder}),
-    quantize({pattern: /^(NORMAL|TEXCOORD_0|COLOR_0)$/, quantizeNormal: 10, quantizeTexcoord: 14}),
+    quantize({
+      pattern: /^(NORMAL|TEXCOORD_0|COLOR_0)$/,
+      quantizeNormal: 10, quantizeTexcoord: 14, quantizeColor: Number(colourBits),
+    }),
   );
   document.createExtension(EXTMeshoptCompression).setRequired(true)
     .setEncoderOptions({method: EXTMeshoptCompression.EncoderMethod.FILTER});
