@@ -222,6 +222,7 @@ battery %        (always 100 for tether-powered vehicles; see `power`)   recordi
 current_here [n,e,d] m/s at the ROV     current_kn
 flow_field {seq, t, origin [n,e,d], step [m,m,m], size [nx,ny,nz], cm_s [...], tide?}   (optional, see
            "Ocean current model"; top level only, not inside `vehicles`)
+flow_near  same format, finer; only with the capability `flow_near`
 vessel {pos [n,e,d], q [w,x,y,z], spool [n,e,d], spool_velocity [n,e,d],
         heading_deg, roll_deg, pitch_deg, line_force_n [n,e,d]}    optional support boat (see below)
 tether {nodes [[n,e,d]...], length, max_length, tension_rov, tension_spool, tension_max (N),
@@ -913,6 +914,16 @@ full local flow at the vehicle. The ambient flow combines the three-layer mean p
   (`viewer/flow_field.js`); drifting particles and kelp/seagrass sway use it, so they move with the
   same gusts, tide and wakes that push the vehicle. Clients that ignore it keep working; hosts
   that do not send it leave the viewer on its mean-profile fallback.
+* **Fine flow grid** (`state.flow_near`, only for connections with the capability `flow_near`): same format and
+  sampling period, 9 × 9 × 3 points around the water in front of the selected vehicle, 1 m apart and 2 m in
+  depth, fine enough for the eddies behind a pile. About 2.5 kB per grid, so use it together with `static_once`,
+  which omits it between refreshes. The viewer puts it inside the coarse grid, shifts both so that they agree
+  with `current_here` at the vehicle (waves and gusts then reach the picture without the delay of the grids)
+  and carries the marine snow with the result (`viewer/fx/drift.js`). Mission recordings leave it out.
+* **Drawn sea**: where `current.wave` exists the viewer draws exactly those waves at the displayed host time
+  (`viewer/fx/sea_waves.js`; surface up = Σ a cos(k(n·N + e·E) − ωt + φ)). An irregular sea therefore lists them as
+  `components`, one row `[a m, ω rad/s, k rad/m, n, e, φ rad]` per wave. A scenario that only has presentation
+  weather keeps its drawn sea state, which moves neither vehicle nor boat.
 
 ## Optional `state.tether_ops` (T21)
 
@@ -1082,6 +1093,7 @@ read-only `hello` (before or without joining):
 {"type":"hello","caps":["static_once"]}
 ```
 
+A second capability, `flow_near`, adds the fine flow grid ("Ocean current model") to this connection's states.
 Unknown capability names are ignored. When the request carried `caps`, the
 session / `instructor_session` reply echoes the accepted list as
 `"caps":["static_once"]`; `hello_ack` always does. Omitting `caps` or sending `[]`
@@ -1103,7 +1115,7 @@ Allowlisted top-level fields (omit only when unchanged):
 * Definitions / narrative: `vehicle`, `campaign`
 * World-sticky mirrors: `appearance`, `paint_marks`, `room`, `mission`,
   `expedition`, `operation_mode`, `turbidity`
-* Low-frequency systems: `power`, `thermal`, `flow_field`, `link`, `leak`,
+* Low-frequency systems: `power`, `thermal`, `flow_field`, `flow_near`, `link`, `leak`,
   `assist`, `health`, `nav`, `log`, `events`, `damage`, `photos`
 * Sticky control metadata: `recording`, `remote_control`, `input_latched`,
   `control_generation`, `owner_id`, `vehicle_id`, `model_id`, `paused`,

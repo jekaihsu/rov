@@ -17,16 +17,17 @@ EXACT_KEYS = frozenset({'t', 'timestamp', 'start', 'end', 'since', 'id', 'seq'})
 # Leaf types returned unchanged without further checks (the common case in a snapshot).
 PLAIN_TYPES = (int, str, bool, type(None))
 
-# Capability name echoed in join / hello / instructor_join.
+# Capability names echoed in join / hello / instructor_join.
 STATIC_ONCE = 'static_once'
-KNOWN_CAPS = frozenset({STATIC_ONCE})
+FLOW_NEAR = 'flow_near'                 # the client wants the fine flow grid in front of its vehicle
+KNOWN_CAPS = frozenset({STATIC_ONCE, FLOW_NEAR})
 
 # Top-level state fields that a static_once client may omit when unchanged.
 # Definitions + campaign, world-sticky seat/scene mirrors, and low-frequency systems.
 STATIC_ONCE_FIELDS = frozenset({
     'vehicle', 'campaign',
     'appearance', 'paint_marks', 'room', 'mission', 'expedition', 'operation_mode', 'turbidity',
-    'power', 'thermal', 'flow_field', 'link', 'leak', 'assist', 'health', 'nav', 'log',
+    'power', 'thermal', 'flow_field', 'flow_near', 'link', 'leak', 'assist', 'health', 'nav', 'log',
     'events', 'damage', 'photos', 'recording', 'remote_control', 'input_latched',
     'control_generation', 'owner_id', 'vehicle_id', 'model_id', 'paused', 'battery',
     'keep_depth', 'ctrl_mode', 'locked', 'depth_hold',
@@ -102,7 +103,7 @@ def _fingerprint(name, value):
     if name == 'vehicle' and isinstance(value, dict):
         # Vehicle definitions are immutable per model id.
         return ('vehicle', value.get('id'))
-    if name == 'flow_field' and isinstance(value, dict):
+    if name in ('flow_field', 'flow_near') and isinstance(value, dict):
         return ('flow', value.get('seq'), value.get('t'))
     if name == 'appearance' and isinstance(value, dict):
         return ('appearance', value.get('sticker'), tuple(sorted(value.items())))

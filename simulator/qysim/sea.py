@@ -65,10 +65,13 @@ class IrregularSea:
         if self.significant_m < 0 or self.peak_s <= 0 or self.peakedness < 1.0:
             raise ValueError("waves require nonnegative height, positive period and peakedness of at least 1")
 
-    def as_dict(self) -> dict:
+    def as_dict(self, depth: float | None = None) -> dict:
         """The fields of a regular wave (significant height, peak period), and what makes it a sea."""
-        return {"height_m": self.significant_m, "period_s": self.peak_s, "direction_deg": self.direction_deg,
-                "irregular": True, "peakedness": self.peakedness, "seed": self.seed}
+        out = {"height_m": self.significant_m, "period_s": self.peak_s, "direction_deg": self.direction_deg,
+               "irregular": True, "peakedness": self.peakedness, "seed": self.seed}
+        if depth is not None:
+            out["components"] = np.round(self.components(depth), 7).tolist()
+        return out
 
     @property
     def height_m(self) -> float:
