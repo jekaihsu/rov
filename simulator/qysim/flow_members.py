@@ -329,27 +329,25 @@ class MemberSet:
             return found
         angle = math.radians(step * SHELTER_STEP_DEG)
         flow = np.array([math.cos(angle), math.sin(angle), 0.0])
-        share = np.ones(self.count)
         normal = flow - (self.axis @ flow)[:, None] * self.axis
         speed = np.linalg.norm(normal, axis=1)
         first = normal / np.maximum(speed, 1e-9)[:, None]
         second = np.cross(self.axis, first)
         spots = self.start[:, None, :] + self.axis[:, None, :] * (self.length[:, None] * [0.25, 0.5, 0.75])[..., None]
-        order = np.argsort(spots[:, 1] @ flow, kind="stable")
-        for target in order:
-            rel = spots[target][:, None, :] - self.start[None, :, :]
-            t = np.einsum("nmi,mi->nm", rel, self.axis)
-            inside = (t > 0.0) & (t < self.length[None, :])
-            perp = rel - t[..., None] * self.axis[None, :, :]
-            diameter = 2.0 * self.radius[None, :]
-            x = np.einsum("nmi,mi->nm", perp, first) / diameter
-            y = np.einsum("nmi,mi->nm", perp, second) / diameter
-            # A member that touches this one (a brace at its leg) is a joint and does not count.
-            apart = (np.hypot(x, y) > 0.5) & inside
-            apart[:, target] = False
-            u, _ = mean_flow_around(x, y)
-            change = np.where(apart, (u - 1.0) * speed[None, :] ** 2 * share[None, :], 0.0)
-            share[target] = min(SHELTER_RANGE[1], max(SHELTER_RANGE[0], 1.0 + float(change.sum(axis=1).mean())))
+        rel = spots[:, :, None, :] - self.start                    # by target, spot on it and member
+        t = np.einsum("tnmi,mi->tnm", rel, self.axis)
+        perp = rel - t[..., None] * self.axis
+        diameter = 2.0 * self.radius
+        x = np.einsum("tnmi,mi->tnm", perp, first) / diameter
+        y = np.einsum("tnmi,mi->tnm", perp, second) / diameter
+        # A member that touches the target (a brace at its leg) is a joint and does not count.
+        apart = (np.hypot(x, y) > 0.5) & (t > 0.0) & (t < self.length)
+        u, _ = mean_flow_around(x, y)
+        change = np.where(apart, u - 1.0, 0.0).mean(axis=1) * speed ** 2
+        np.fill_diagonal(change, 0.0)
+        share = np.ones(self.count)
+        for target in np.argsort(spots[:, 1] @ flow, kind="stable"):
+            share[target] = np.clip(1.0 + np.sum(change[target] * share), *SHELTER_RANGE)
         self._shelter[step] = np.stack([share, self._merged(share * speed, first, second, spots[:, 1])])
         return self._shelter[step]
 
