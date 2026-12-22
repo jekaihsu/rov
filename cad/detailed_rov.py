@@ -23,20 +23,21 @@ BOLT = ('#dde1e4', .36, .55, False)
 CAMERA_BLACK = ('#454e55', .42, .3, False)
 ORANGE = ('#c9601a', .55, 0, False)
 FINISHES = {
-    'foam_low': ('#b9b4a6', .6, 0, True),
-    'foam_top': ('#cdc8ba', .55, 0, True),
+    'foam_low': ('#b9b4a6', .6, 0, False),
+    'foam_top': ('#cdc8ba', .55, 0, False),
     'foam_tape': ('#d9701a', .4, 0, False),
     'side_plate|bulkhead_.*': PLATE,
-    'skid|collar_.*|grommet|duct|tail_.*|lamp_clamp.*|dvl_head|hanger_.*|tether_low|tether_mid|tether_top': BLACK,
+    'skid|collar_.*|grommet|duct|tail_.*|lamp_clamp.*|dvl_head|hanger_.*|tether_half|tether_saddle': BLACK,
     'gland_boot|cable_(?!tether).*|cable_clip': ('#16191b', .6, 0, False),
+    'cable_tether': ('#e6c233', .55, 0, False),
     'propeller': ('#3f474d', .42, 0, False),
     'carrier': ('#59636a', .4, .4, False),
     'motor_body|front_cap|rear_plate|dome_clamp|rear_cap|cell_cap_.*|lamp_body|lamp_bezel|dvl_can': ANODISED,
     'mount_.*|foam_rail': ('#4a5359', .42, .5, False),
     'tube_main|tube_cell': ('#59636b', .34, .7, False),
-    'cross_tube|handle|guard_.*|foam_strip|lamp_yoke|dvl_bracket|tether_bar|gland|seal_plug|relief_valve': STEEL,
+    'cross_tube|handle|guard_.*|foam_strip|lamp_yoke|dvl_bracket|tether_press|gland|seal_plug|relief_valve': STEEL,
     'screw|nut|washer|csk': BOLT,
-    'handle_grip|bend_restrictor': ORANGE,
+    'grip_front|grip_rear|bend_restrictor': ORANGE,
     'anode': ('#8f9496', .7, .5, False),
     'cam_.*|barrel|cheek_.*|servo|lens_ring': CAMERA_BLACK,
     'lens': ('#0b1a24', .06, 0, False),
@@ -57,9 +58,13 @@ FRAMES = {
 ORDER = ('port_front', 'stbd_front', 'port_aft', 'stbd_aft', 'port_long', 'stbd_long')
 LAMP_PIVOT = np.array([.12, -.02, .348])
 CAMERA_PIVOT = np.array([0, .03, .305])
-# Physics reference points in game axes (qysim/vehicles.py, x1).
-ANCHORS = {'anchor_camera': (0, .03, .39), 'anchor_tether': (0, .06, -.38), 'anchor_lamp_0': (.12, -.02, .36),
-           'anchor_lamp_1': (-.12, -.02, .36)}
+# Tip of the bend restrictor on the lift handle. The drawn cable leaves the hull here (viewer/tether/outlet.js), clear
+# of the floats, while the pull acts on the clamp below it.
+OUTLET = (0, .268, .02)
+CABLE_RADIUS = .005
+# Physics reference points in game axes (qysim/vehicles.py, x1), and the outlet.
+ANCHORS = {'anchor_camera': (0, .03, .39), 'anchor_tether': (0, .2, .02), 'anchor_lamp_0': (.12, -.02, .36),
+           'anchor_lamp_1': (-.12, -.02, .36), 'tether_outlet': OUTLET}
 # Shared parts are baked away from the hull so that one place on the vehicle does not shade all copies.
 STAGE = {'thruster': np.array([2., 0, 0]), 'propeller': np.array([3., 0, 0])}
 
@@ -142,10 +147,19 @@ def light(mesh: MeshSet, modules, target, error, work) -> np.ndarray:
     return simplify(modules, solid.triangles, target, error, work / 'simplify')
 
 
+def own_cable(cad: MeshSet) -> MeshSet:
+    """The cable from the canister to the tip of its bend restrictor. The game draws the free part."""
+    cable = cad.bodies_where(is_part('cable_tether'))
+    free = cable & (cad.triangles[..., 1].max(1) > ANCHORS['anchor_tether'][1])
+    kept = cad.pick(~free)
+    end = lathe([(0, CABLE_RADIUS), (0, 0)], 12) @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]) + OUTLET
+    body = int(cad.owner[cable][0])
+    return MeshSet(np.concatenate([kept.triangles, end]), np.append(kept.owner, np.full(len(end), body)), cad.bodies)
+
+
 def split_vehicle(sources: Path) -> dict:
     """Detailed bodies by game node, in vehicle metres (thruster parts in their own frame)."""
-    cad = repaint(load_mesh_set(sources / 'obs.npz', TO_GAME), FINISHES)
-    cad = cad.pick(~cad.bodies_where(is_part('cable_tether')))
+    cad = own_cable(repaint(load_mesh_set(sources / 'obs.npz', TO_GAME), FINISHES))
     camera = cad.bodies_where(is_body(CAMERA))
     lamp = cad.bodies_where(is_body(LAMP))
     one = cad.bodies_where(is_body(THRUSTER))
@@ -195,11 +209,36 @@ def outer_skin(mesh: MeshSet, modules, target, work) -> np.ndarray:
     return simplify(modules, triangles[outside & (normal[:, 2] > .02)], target, .0004, work / 'simplify')
 
 
-def hull_shape(mesh: MeshSet, modules, target, error, work) -> np.ndarray:
-    """The floats keep their rounded edges and the front tubes their radius, where tools clamp on."""
+def restrictor(sides: int, ribs: int) -> np.ndarray:
+    """Bend restrictor on the tether clamp, turned from the dimensions of its CAD part."""
+    profile = [(0, 11), (5, 11), (5, 8.6)]
+    for index in range(ribs):
+        share = index / max(ribs - 1, 1)
+        middle = 13.5 + share * 60
+        crest, neck = 13.2 - share * 1.4, 8.8 - share * 1.2
+        profile += [(middle - 3.4, neck), (middle - 2.6, crest), (middle + 2.6, crest), (middle + 3.4, neck)]
+    profile += [(78, 7.6), (78, 5), (77, 5)]
+    upright = np.array([[.001, 0, 0], [0, 0, -.001], [0, .001, 0]])
+    return lathe(profile, sides) @ upright + np.array([0, OUTLET[1] - .077, OUTLET[2]])
+
+
+def grips(sides: int, bends: int) -> np.ndarray:
+    """Smooth sleeves on the lift handle, one of them round its front bend. The baked normals show their grooves."""
+    turn = np.linspace(0, np.pi / 3, bends + 1)
+    bend = np.stack([-121.9 - 40 * np.sin(turn), 344 + 40 * np.cos(turn), np.zeros(bends + 1)], 1)
+    front = tube([(-68, 384, 0), *bend], 14, sides)
+    rear = tube([(12, 384, 0), (116, 384, 0)], 14, sides)
+    sleeves = np.concatenate([front, rear])[..., [2, 0, 1]]
+    return sleeves @ TO_GAME[:3, :3].T + TO_GAME[:3, 3]
+
+
+def hull_shape(mesh: MeshSet, modules, target, error, work, sides=14, ribs=7, bends=5) -> np.ndarray:
+    """The floats keep their rounded edges and bars their radius, where tools and hands clamp on."""
     foam = mesh.bodies_where(is_part('foam_low|foam_top'))
     floats = light(mesh.pick(foam), modules, target // 6, error * .35, work)
-    tubes = mesh.bodies_where(is_part('cross_tube'))
-    bars = light(mesh.pick(tubes), modules, 320, min(error, .0005), work)
-    rest = light(mesh.pick(~foam & ~tubes), modules, target - len(floats) - len(bars), error, work)
-    return np.concatenate([floats, bars, rest])
+    tubes = mesh.bodies_where(is_part('cross_tube|handle'))
+    bars = light(mesh.pick(tubes), modules, 640, min(error, .0005), work)
+    turned = np.concatenate([restrictor(sides, ribs), grips(sides, bends)])
+    other = ~foam & ~tubes & ~mesh.bodies_where(is_part('bend_restrictor|grip_.*'))
+    rest = light(mesh.pick(other), modules, target - len(floats) - len(bars) - len(turned), error, work)
+    return np.concatenate([floats, bars, turned, rest])
