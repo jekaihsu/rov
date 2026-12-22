@@ -25,7 +25,8 @@ RANDOM_RMS = {2.0: 0.32, 4.2: 0.26, 8.0: 0.21}
 def pile_world(radius=3.0, speed=1.0, obstacles=None, turbulence=0.0, **profile):
     """A vertical pile at the origin in 28 m of water, uniform current toward north."""
     world = World(28.0)
-    world.current = CurrentProfile(speed / KNOT, 0.0, speed / KNOT, 0.0, speed / KNOT, 0.0, turbulence, seed=5, **profile)
+    knots = speed / KNOT
+    world.current = CurrentProfile(knots, 0.0, knots, 0.0, knots, 0.0, turbulence, seed=5, **profile)
     world.obstacles = obstacles or [Cylinder("pile", (0.0, 0.0, -3.0), (0.0, 0.0, 29.0), radius)]
     return world
 
@@ -143,10 +144,10 @@ class MemberWakeTests(unittest.TestCase):
     def test_member_in_a_wake_sheds_less(self):
         pair = [Cylinder("a", (0.0, 0.0, -3.0), (0.0, 0.0, 29.0), 0.5),
                 Cylinder("b", (5.0, 0.0, -3.0), (5.0, 0.0, 29.0), 0.5)]
-        in_line = members.MemberSet(pair).shelter(np.array([1.0, 0.0, 0.0]))
+        in_line = members.MemberSet(pair).shelter(np.array([1.0, 0.0, 0.0]))[0]
         self.assertAlmostEqual(in_line[0], 1.0, delta=0.05)
         self.assertAlmostEqual(in_line[1], CENTRELINE[5.0], delta=0.08)
-        abreast = members.MemberSet(pair).shelter(np.array([0.0, 1.0, 0.0]))
+        abreast = members.MemberSet(pair).shelter(np.array([0.0, 1.0, 0.0]))[0]
         np.testing.assert_allclose(abreast, 1.0, atol=0.05)
 
     def test_a_sleeve_does_not_add_a_second_wake(self):

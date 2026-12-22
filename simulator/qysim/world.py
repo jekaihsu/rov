@@ -544,12 +544,12 @@ class World:
 
     # ── water flow ────────────────────────────────────────────────────────
     def structure_flow(self) -> StructureFlow:
-        """Cached flow disturbance for the current obstacle list (habitat props excluded)."""
+        """Cached flow disturbance for the current obstacle list (habitat props excluded) and seabed."""
         bypass = getattr(self.current, "bypass_flow", False)
-        key = (id(self.obstacles), len(self.obstacles), bypass)
+        key = (id(self.obstacles), len(self.obstacles), bypass, self.seabed_depth, id(self.terrain))
         cached = getattr(self, "_structure_flow", None)
         if cached is None or cached[0] != key:
-            cached = (key, StructureFlow(self.obstacles, bypass))
+            cached = (key, StructureFlow(self.obstacles, bypass, self.seabed_depth, self.terrain))
             self._structure_flow = cached
         return cached[1]
 
@@ -611,7 +611,7 @@ class World:
             # bed layer are unaffected, so only query the terrain near the bottom.
             low = P[:, 2] > self.seabed_depth - self.terrain.relief - bed_reference_height(self.seabed_depth)
             if np.any(low):
-                bed = np.full(len(P), self.seabed_depth)
+                bed = np.full(len(P), float(self.seabed_depth))
                 bed[low] = self.terrain.sample_many(P[low])[0]
         flow = self.structure_flow()
         if flow.empty:

@@ -12,8 +12,8 @@ Pieces
     EddyBand         smaller divergence-free eddies between two wavelengths, for the inertial range and for wakes.
     Tide             optional M2/S2 tidal modulation of the layer profile, rectilinear or rotary.
     bed_factor       log-law velocity reduction near the local seabed (biome roughness z0).
-    StructureFlow    flow around the scene's structures: slender members (flow_members.py), lee shelter and
-                     blocking around boxes and wreck meshes, walls and net pens.
+    StructureFlow    flow around the scene's structures and over its seabed: slender members (flow_members.py),
+                     hulls, wrecks, blocks, terrain and quays (flow_solver.py), net pens.
 """
 
 from __future__ import annotations
@@ -26,9 +26,8 @@ from typing import ClassVar
 import numpy as np
 
 from .physics import G, KNOT
-from . import flow_members
+from . import flow_members, flow_solver
 from ._flow_accel import ambient as _compiled_ambient
-from ._flow_accel import boxes as _compiled_boxes
 from ._flow_accel import eddies as _compiled_eddies
 from ._flow_accel import pen_flow as _compiled_pen
 from ._flow_accel import wave_velocity as _compiled_wave
@@ -388,7 +387,8 @@ class TurbulenceField:
     def turns(self, ell: float) -> np.ndarray:
         """Wave vectors in turns per metre for the compiled loop, (3 axes, 3 components, modes)."""
         if self._turns is None or self._turns[0] != ell:
-            self._turns = (ell, np.moveaxis(self.k, 2, 0) / (math.tau * ell))
+            # Contiguous, or the compiler cannot turn the loop over the modes into vector code.
+            self._turns = (ell, np.ascontiguousarray(np.moveaxis(self.k, 2, 0) / (math.tau * ell)))
         return self._turns[1]
 
     def advance(self, dt: float, advect: np.ndarray, ell: float, sigma: float) -> None:
@@ -615,6 +615,10 @@ class CurrentProfile:
         """What ``layer_weights`` depends on besides its arguments."""
         return self.pycnocline_m, self.pycnocline_thickness_m
 
+    def roughness(self, z0: float | None = None) -> float:
+        """Bed roughness length (m): the caller's, else the profile's own, else rippled sand."""
+        return float(z0 if z0 is not None else self.z0 if self.z0 is not None else DEFAULT_Z0)
+
     def ambient_many(self, depths, seabed: float, heights=None, z0: float | None = None):
         """(mean velocity (N, 3), streamwise eddy rms (N,), height above the bed (N,)) without structures.
 
@@ -629,11 +633,11 @@ class CurrentProfile:
         z = np.ascontiguousarray(depths, float)
         h = seabed - z
         if heights is not None:
-            h = np.ascontiguousarray(np.broadcast_to(np.asarray(heights, float), z.shape))
-        roughness = z0 if z0 is not None else self.z0 if self.z0 is not None else DEFAULT_Z0
+            h[:] = heights
+        roughness = self.roughness(z0)
         if self.use_compiled and _compiled_ambient is not None:
             mean, strength = _compiled_ambient(
-                z, h, layers, seabed, float(roughness), bed_reference_height(seabed), float(self.pycnocline_m or 0.0),
+                z, h, layers, seabed, roughness, bed_reference_height(seabed), float(self.pycnocline_m or 0.0),
                 max(float(self.pycnocline_thickness_m), 0.1), float(self.turbulence), EDDY_MID, EDDY_BED_M)
             return mean, strength, h
         share = self.layer_weights(z, seabed)
@@ -789,12 +793,9 @@ class CurrentProfile:
 
 
 # ── structures ───────────────────────────────────────────────────────────────
-# Scenario bypass flow (current.bypass_flow). Scenario assumptions, not measurements.
-HULL_SHOULDER = 0.2         # peak speed-up beside a hull's flat side, fraction of the free stream (assumed)
+# Net pens (current.bypass_flow). Scenario assumptions, not measurements.
 PEN_SHELTER = 0.3           # peak speed loss inside and behind a single-net pen (assumed; reports give 10-40%)
 PEN_SHOULDER = 0.18         # peak speed-up just outside the pen flanks (assumed)
-LEE_SHELTER = 0.7           # speed reduction right behind a box / wreck section (assumed)
-FRONT_BLOCKING = 0.5        # speed reduction at an upstream face (assumed)
 
 
 def pen_envelope(obstacles: list):
@@ -824,67 +825,48 @@ def pen_envelope(obstacles: list):
 
 
 class StructureFlow:
-    """Water flow around the world's obstacles (habitat props are ignored).
+    """Water flow around the world's obstacles and over its seabed (habitat props are ignored).
 
-    Cylinders of any orientation follow ``flow_members``: measured mean wake, travelling vortex street and wake
-    eddies, with no water crossing their surface. Boxes and wreck meshes give a lee
-    shelter that decays over three body sizes and a weaker blocking zone in front. Walls block
-    the normal component and slow the flow in a 2 m boundary layer. Flow is zero inside solids.
+    Slender members of any orientation follow ``flow_members``: measured mean wake, travelling vortex street and wake
+    eddies. Ship hulls, wrecks, blocks and an uneven seabed are solved by ``flow_solver``. A single quay turns the
+    current along its face. A net pen slows the water by a constant share. No water crosses a surface; inside solids
+    the flow is zero. ``seabed`` is the nominal depth and ``terrain`` the world's ``SeabedTerrain``, if any.
     """
 
     use_compiled = True                  # numba loop when available; the NumPy path is the reference
 
-    def __init__(self, obstacles: list, bypass_flow=False):
+    def __init__(self, obstacles: list, bypass_flow=False, seabed: float = 30.0, terrain=None):
         from .site_dressing import NO_WAKE_KINDS
-        from .world import Box, Cylinder, FieldMesh, ShipHull, Wall
+        from .world import Cylinder, Wall
         # Habitat props and small snaggable seabed items (SnagFeature, kind "snag") are left out: the
         # latter sit inside the near-bed log layer, whose roughness length already stands for them. So are
         # the inspection-site fittings that sit in that layer or are too small to shed a wake (NO_WAKE_KINDS).
         skip = {"habitat", "snag"} | NO_WAKE_KINDS
         cylinders = [o for o in obstacles if isinstance(o, Cylinder) and o.kind not in skip]
+        bodies, rods = flow_solver.large_bodies(obstacles, skip)
         self.n_cyl = len(cylinders)
-        self.members = flow_members.MemberSet(cylinders)
-        self.bypass_flow = bypass_flow
+        self.members = flow_members.MemberSet(
+            cylinders + [Cylinder("slender block", start, end, radius) for start, end, radius in rods])
+        self.solved = [flow_solver.BodyFlow(group, seabed) for group in flow_solver.group_bodies(bodies)]
+        if terrain is not None and terrain.relief >= flow_solver.SMALLEST_RELIEF_M:
+            self.solved.append(flow_solver.TerrainFlow(terrain, seabed))
+        # (obstacle, centre, half size, yaw in radians, solid inside) of the large bodies.
+        self.boxes = [(body.obstacle, body.centre, body.half, body.yaw, not body.plates) for body in bodies]
         self.pen = pen_envelope(obstacles) if bypass_flow else None
-        self.boxes = []
-        for o in obstacles:
-            if isinstance(o, Box) and o.kind not in skip:
-                self.boxes.append((o, np.asarray(o.center, float), np.asarray(o.half, float),
-                                   math.radians(o.yaw_deg), True))
-            elif isinstance(o, ShipHull):
-                # the hull's bounding box below the waterline: lee shelter and front blocking like a box;
-                # not solid, since the box is larger than the hull at bow, stern and bilges
-                hp = o.hp
-                top = max(hp["top"], 0.0)
-                centre = o.world_point((0.0, 0.0, (top + hp["draft"]) / 2))
-                half = np.array([hp["length"] / 2, hp["beam"] / 2, (hp["draft"] - top) / 2])
-                self.boxes.append((o, centre, half, math.radians(o.yaw_deg), False))
-            elif isinstance(o, FieldMesh):
-                centre_local = 0.5 * (o.lo + o.hi)
-                half = 0.5 * (o.hi - o.lo)
-                centre = o.world_point(centre_local)
-                self.boxes.append((o, centre, np.array([half[0], half[1], half[2]]),
-                                   math.radians(o.heading_deg), False))
         self.walls = [o for o in obstacles if isinstance(o, Wall)]
-        self._pack_compiled()
+        self.quay = self._quay()
+        self._pack_walls()
 
-    def _pack_compiled(self):
-        """Arrays for the compiled box and wall loops. The tuple list stays for the NumPy path."""
-        count = len(self.boxes)
-        self.box_c = np.zeros((count, 3))
-        self.box_h = np.zeros((count, 3))
-        self.box_cos = np.zeros(count)
-        self.box_sin = np.zeros(count)
-        self.box_solid = np.zeros(count, np.int64)
-        self.box_gain = np.zeros(count)
-        for row, (obstacle, centre, half, yaw, solid) in enumerate(self.boxes):
-            if self.bypass_flow and obstacle.kind == "hull":
-                self.box_gain[row] = HULL_SHOULDER
-            self.box_c[row] = centre
-            self.box_h[row] = half
-            self.box_cos[row] = math.cos(yaw)
-            self.box_sin[row] = math.sin(yaw)
-            self.box_solid[row] = 1 if solid else 0
+    def _quay(self):
+        """((north, east, cos, sin) of the face, half length) of a single wall; basins have several and no way round."""
+        if len(self.walls) != 1:
+            return None
+        wall = self.walls[0]
+        angle = math.radians(wall.normal_deg)
+        return np.array([wall.point[0], wall.point[1], math.cos(angle), math.sin(angle)], float), 0.5 * wall.width
+
+    def _pack_walls(self):
+        """Arrays for the compiled wall loop. The obstacles stay for the NumPy path."""
         count = len(self.walls)
         self.wall_p = np.zeros((count, 3))
         self.wall_n = np.zeros((count, 3))
@@ -902,18 +884,20 @@ class StructureFlow:
 
     @property
     def empty(self) -> bool:
-        return not (self.n_cyl or self.boxes or self.walls or self.pen is not None)
+        return not (self.members.count or self.solved or self.walls or self.pen is not None)
 
     def sample(self, points: np.ndarray, current: CurrentProfile, seabed: float, heights=None,
                z0: float | None = None) -> np.ndarray:
         """Water velocity at points: the ambient profile with wakes, eddies and waves around the structures."""
+        points = np.ascontiguousarray(points, float)
         mean, strength, heights = current.ambient_many(points[:, 2], seabed, heights, z0)
+        energy, surfaces = self._large_scale(points, mean, heights, current, seabed, current.roughness(z0))
         members = self.members
-        energy = None
         if members.count:
-            share = members.shelter(current.depth_average())
+            shelter = members.shelter(current.depth_average())
             phase = members.cell_phase(current, seabed)
-            wake, energy, reflection = self._member_flow(points, mean, seabed, share, phase)
+            wake, added, reflection = self._member_flow(points, mean, seabed, shelter, phase)
+            energy = added if energy is None else energy + added
         total = mean + current.eddies_many(points, mean, strength, heights, seabed, energy)
         undisturbed = np.linalg.norm(mean, axis=1) + 2.0 * strength
         if current.wave is not None:
@@ -922,7 +906,7 @@ class StructureFlow:
             total += orbital
         if members.count:
             total = self._reflect(total + wake, undisturbed, reflection)
-        return self._bodies(points, total)
+        return self._boundaries(points, total, surfaces)
 
     def apply(self, points: np.ndarray, velocity: np.ndarray, travel=0.0) -> np.ndarray:
         """Disturbed velocities at points in a steady ambient flow ``velocity``, without eddies or waves.
@@ -930,27 +914,66 @@ class StructureFlow:
         ``travel`` is the distance (m) the water has run past the members, which sets the shedding phase.
         """
         points = np.ascontiguousarray(points, float)
-        velocity = np.ascontiguousarray(velocity, float)
+        mean = np.array(velocity, float)
+        north, east, _ = mean.mean(axis=0)
+        speed, direction = math.hypot(north, east) / KNOT, math.degrees(math.atan2(east, north))
+        uniform = CurrentProfile(speed, direction, speed, direction, speed, direction, 0.0)
+        seabed = max([solved.seabed for solved in self.solved] + [30.0])
+        _, surfaces = self._large_scale(points, mean, np.full(len(points), np.inf), uniform, seabed, DEFAULT_Z0)
         members = self.members
-        total = velocity
+        total = mean
         if members.count:
-            seabed = float(np.max(np.concatenate([members.start[:, 2], members.cell_depth])))
             phase = members.phase_after(np.max(travel) * members.cell_rate, 0)
-            share = members.shelter(velocity.mean(axis=0))
-            wake, _, reflection = self._member_flow(points, velocity, seabed, share, phase)
-            total = self._reflect(velocity + wake, np.linalg.norm(velocity, axis=1), reflection)
-        return self._bodies(points, total)
+            shelter = members.shelter(uniform.depth_average())
+            wake, _, reflection = self._member_flow(points, mean, seabed, shelter, phase)
+            total = self._reflect(mean + wake, np.linalg.norm(mean, axis=1), reflection)
+        return self._boundaries(points, total, surfaces)
 
-    def _member_flow(self, points, mean, seabed, share, phase):
+    def _large_scale(self, points, mean, heights, current, seabed, roughness):
+        """Change ``mean`` for hulls, wrecks, blocks, the seabed and a quay.
+
+        Returns the energy of their wake eddies, (N, 2) or None, and the surfaces: (distance, normal, layer) each.
+        """
+        energy = np.zeros((len(points), 2)) if self.solved else None
+        surfaces = []
+        read = flow_solver.read_tables
+        if self.use_compiled and flow_solver.read_loop is not None:
+            read = flow_solver.read_loop
+        for solved in self.solved:
+            distance = np.full(len(points), flow_solver.FAR)
+            normal = np.zeros((len(points), 3))
+            # Without a current only the surface is looked up.
+            first, second, gains = solved.tables(current) or (solved.geometry, solved.geometry, np.zeros(2))
+            if len(first):
+                read(points, heights, mean, energy, solved.place, *solved.nodes, first, second, gains, solved.geometry,
+                     max(float(roughness), 1e-6), bed_reference_height(seabed), solved.small_share, distance, normal)
+            if len(solved.geometry):
+                surfaces.append((distance, normal, flow_solver.BODY_LAYER_M))
+            for wreck in solved.plates:
+                surfaces.append((*self._plates(points, wreck), flow_solver.BODY_LAYER_M))
+        if self.quay is not None:
+            turn = flow_solver.quay_flow
+            if self.use_compiled and flow_solver.quay_loop is not None:
+                turn = flow_solver.quay_loop
+            surfaces.append((*turn(points, mean, *self.quay), flow_solver.QUAY_LAYER_M))
+        return energy, surfaces
+
+    def _plates(self, points, wreck):
+        if self.use_compiled and flow_solver.plate_loop is not None:
+            return flow_solver.plate_loop(points, wreck.F, wreck.lo, float(wreck.h), wreck.origin, wreck.R,
+                                          wreck.thickness)
+        return flow_solver.plate_surface(points, wreck)
+
+    def _member_flow(self, points, mean, seabed, shelter, phase):
         """(wake velocity, wake eddy energy, terms for ``_reflect``) of the slender members."""
         if self.use_compiled and flow_members.member_loop is not None:
             m = self.members
             found = flow_members.member_loop(
                 np.ascontiguousarray(points, float), mean, float(seabed), m.start, m.axis, m.length, m.radius, m.joint,
-                m.sleeve, m.cells, m.first, m.small_share, share, phase, flow_members.SIGNAL,
+                m.sleeve, m.cells, m.first, m.small_share, shelter[0], shelter[1], phase, flow_members.SIGNAL,
                 flow_members.SIGNAL_SLOPE)
         else:
-            found = flow_members.member_flow(points, mean, seabed, self.members, share, phase)
+            found = flow_members.member_flow(points, mean, seabed, self.members, shelter[0], shelter[1], phase)
         wake, matrix, mirrored, near_matrix, near_mirrored, energy, inside = found
         return wake, energy, (matrix, mirrored, near_matrix, near_mirrored, inside)
 
@@ -959,26 +982,22 @@ class StructureFlow:
             return flow_members.reflect_loop(incident, undisturbed, *reflection)
         return flow_members.reflect_members(incident, undisturbed, *reflection)
 
-    def _bodies(self, points: np.ndarray, velocity: np.ndarray) -> np.ndarray:
-        """Net pen, hulls, blocks, wrecks and walls."""
+    def _boundaries(self, points: np.ndarray, velocity: np.ndarray, surfaces) -> np.ndarray:
+        """Net pen, surfaces of the large bodies and walls."""
         V = velocity
         if self.pen is not None:
             V = self._pen(points, V)
-        if self.boxes and self.use_compiled and _compiled_boxes is not None:
-            V = _compiled_boxes(
-                np.ascontiguousarray(points, dtype=np.float64), np.ascontiguousarray(V, dtype=np.float64),
-                self.box_c, self.box_h, self.box_cos, self.box_sin, self.box_solid, self.box_gain,
-                LEE_SHELTER, FRONT_BLOCKING)
-        else:
-            for box in self.boxes:
-                V = self._box(points, V, *box)
-        if self.walls and self.use_compiled and _compiled_walls is not None:
-            V = _compiled_walls(
-                np.ascontiguousarray(points, dtype=np.float64), np.ascontiguousarray(V, dtype=np.float64),
-                self.wall_p, self.wall_n, self.wall_t, self.wall_w, self.wall_top)
-        else:
-            for wall in self.walls:
-                V = self._wall(points, V, wall)
+        meet = flow_solver.meet_surface
+        if self.use_compiled and flow_solver.surface_loop is not None:
+            meet = flow_solver.surface_loop
+        for distance, normal, layer in surfaces:
+            V = meet(V, distance, normal, layer)
+        if self.quay is not None or not self.walls:
+            return V
+        if self.use_compiled and _compiled_walls is not None:
+            return _compiled_walls(points, V, self.wall_p, self.wall_n, self.wall_t, self.wall_w, self.wall_top)
+        for wall in self.walls:
+            V = self._wall(points, V, wall)
         return V
 
     def _pen(self, X, U):
@@ -1007,41 +1026,6 @@ class StructureFlow:
         factor = np.where(active, 1 + fade * (PEN_SHOULDER * shoulder - PEN_SHELTER * shelter), 1.0)
         V = U.copy()
         V[:, :2] *= factor[:, None]
-        return V
-
-    def _box(self, X, U, ob, centre, half, yaw, solid):
-        c, s = math.cos(yaw), math.sin(yaw)
-        rel = X - centre
-        lx = c * rel[:, 0] + s * rel[:, 1]
-        ly = -s * rel[:, 0] + c * rel[:, 1]
-        lz = rel[:, 2]
-        inside = (np.abs(lx) <= half[0]) & (np.abs(ly) <= half[1]) & (np.abs(lz) <= half[2])
-        speed = np.linalg.norm(U[:, :2], axis=1)
-        d = U[:, :2] / np.maximum(speed, 1e-9)[:, None]
-        dx = c * d[:, 0] + s * d[:, 1]
-        dy = -s * d[:, 0] + c * d[:, 1]
-        along = lx * dx + ly * dy
-        across = -lx * dy + ly * dx
-        depth_half = np.abs(half[0] * dx) + np.abs(half[1] * dy)
-        width_half = np.abs(half[0] * dy) + np.abs(half[1] * dx)
-        size = np.maximum(np.minimum(2 * width_half, 2 * half[2]), 0.5)
-        margin = 0.3 * width_half + 0.5
-        lateral = np.clip((width_half + margin - np.abs(across)) / margin, 0.0, 1.0)
-        vertical = np.clip((half[2] + 0.5 * half[2] + 0.5 - np.abs(lz)) / (0.5 * half[2] + 0.5), 0.0, 1.0)
-        behind = np.maximum(along - depth_half, 0.0)
-        front = np.maximum(-along - depth_half, 0.0)
-        lee = LEE_SHELTER * np.exp(-behind / (3.0 * size)) * (along > 0)
-        block = FRONT_BLOCKING * np.exp(-front / size) * (along <= 0)
-        factor = 1.0 - (lee + block) * lateral * vertical * (speed > 1e-6)
-        if self.bypass_flow and ob.kind == "hull":
-            shoulder = np.exp(-((np.abs(across) - width_half - margin) / margin) ** 2)
-            taper = 1 - smoothstep(np.abs(along) / np.maximum(0.1, depth_half))
-            factor += HULL_SHOULDER * shoulder * vertical * taper * (speed > 1e-6)
-        V = U * factor[:, None]
-        if solid:
-            V[inside] = 0.0
-        else:
-            V[inside] = U[inside] * (1.0 - 0.8)
         return V
 
     @staticmethod

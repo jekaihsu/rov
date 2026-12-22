@@ -1,8 +1,8 @@
-"""Optional compiled loops for ``flow.py``: ambient profile, eddies, boxes, walls, pen, waves.
+"""Optional compiled loops for ``flow.py``: ambient profile, eddies, walls, pen, waves.
 
 Numba is optional (requirements-fast.txt). The reference NumPy implementations stay in flow.py
 and the tests compare both. Same equations, evaluated point by point without temporaries.
-Fast-math is off. Boxes and walls run in obstacle order, each seeing the velocity the previous one wrote.
+Fast-math is off. Walls run in obstacle order, each seeing the velocity the previous one wrote.
 """
 import math
 
@@ -91,95 +91,6 @@ def _eddies(points, mean, strength, heights, wake, small_share, displacement, la
         out[p, 0] = u
         out[p, 1] = v
         out[p, 2] = w * min(max(0.5 * min(points[p, 2], heights[p]), 0.0), 1.0)
-    return out
-
-
-def _boxes(points, velocity, centre, half, cosine, sine, solid, shoulder_gain, lee_shelter, front_blocking):
-    """Box lee shelter, front blocking and flank acceleration, in list order. ``velocity`` is not mutated."""
-    count = points.shape[0]
-    boxes = centre.shape[0]
-    out = velocity.copy()
-    for box in range(boxes):
-        yaw_c = cosine[box]
-        yaw_s = sine[box]
-        hx = half[box, 0]
-        hy = half[box, 1]
-        hz = half[box, 2]
-        cx = centre[box, 0]
-        cy = centre[box, 1]
-        cz = centre[box, 2]
-        is_solid = solid[box]
-        for point in range(count):
-            rel_x = points[point, 0] - cx
-            rel_y = points[point, 1] - cy
-            local_x = yaw_c * rel_x + yaw_s * rel_y
-            local_y = -yaw_s * rel_x + yaw_c * rel_y
-            local_z = points[point, 2] - cz
-            flow_x = out[point, 0]
-            flow_y = out[point, 1]
-            flow_z = out[point, 2]
-            speed = math.sqrt(flow_x * flow_x + flow_y * flow_y)
-            scale = speed if speed > 1e-9 else 1e-9
-            dir_x = yaw_c * (flow_x / scale) + yaw_s * (flow_y / scale)
-            dir_y = -yaw_s * (flow_x / scale) + yaw_c * (flow_y / scale)
-            along = local_x * dir_x + local_y * dir_y
-            across = -local_x * dir_y + local_y * dir_x
-            depth_half = abs(hx * dir_x) + abs(hy * dir_y)
-            width_half = abs(hx * dir_y) + abs(hy * dir_x)
-            size = 2.0 * width_half
-            height_span = 2.0 * hz
-            if height_span < size:
-                size = height_span
-            if size < 0.5:
-                size = 0.5
-            margin = 0.3 * width_half + 0.5
-            lateral = (width_half + margin - abs(across)) / margin
-            if lateral < 0.0:
-                lateral = 0.0
-            elif lateral > 1.0:
-                lateral = 1.0
-            vertical_span = 0.5 * hz + 0.5
-            vertical = (hz + vertical_span - abs(local_z)) / vertical_span
-            if vertical < 0.0:
-                vertical = 0.0
-            elif vertical > 1.0:
-                vertical = 1.0
-            behind = along - depth_half
-            if behind < 0.0:
-                behind = 0.0
-            ahead = -along - depth_half
-            if ahead < 0.0:
-                ahead = 0.0
-            lee = lee_shelter * math.exp(-behind / (3.0 * size))
-            if along <= 0.0:
-                lee = 0.0
-            block = front_blocking * math.exp(-ahead / size)
-            if along > 0.0:
-                block = 0.0
-            gate = 1.0 if speed > 1e-6 else 0.0
-            factor = 1.0 - (lee + block) * lateral * vertical * gate
-            gain = shoulder_gain[box]
-            if gain != 0.0:
-                offset = (abs(across) - width_half - margin) / margin
-                shoulder = math.exp(-offset * offset)
-                ratio = abs(along) / (depth_half if depth_half > 0.1 else 0.1)
-                if ratio > 1.0:
-                    ratio = 1.0
-                taper = 1.0 - ratio * ratio * (3.0 - 2.0 * ratio)
-                factor += gain * shoulder * vertical * taper * gate
-            out[point, 0] = flow_x * factor
-            out[point, 1] = flow_y * factor
-            out[point, 2] = flow_z * factor
-            inside = abs(local_x) <= hx and abs(local_y) <= hy and abs(local_z) <= hz
-            if inside:
-                if is_solid != 0:
-                    out[point, 0] = 0.0
-                    out[point, 1] = 0.0
-                    out[point, 2] = 0.0
-                else:
-                    out[point, 0] = flow_x * 0.2
-                    out[point, 1] = flow_y * 0.2
-                    out[point, 2] = flow_z * 0.2
     return out
 
 
@@ -333,7 +244,6 @@ def _wave_velocity(points, omega, k, north, east, amplitude, time_s, depth):
     return out
 
 
-boxes = njit(cache=True)(_boxes) if njit is not None else None
 walls = njit(cache=True)(_walls) if njit is not None else None
 ambient = njit(cache=True)(_ambient) if njit is not None else None
 eddies = njit(cache=True)(_eddies) if njit is not None else None

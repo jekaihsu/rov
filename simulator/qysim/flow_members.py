@@ -56,6 +56,7 @@ WAKE_SLOPE, WAKE_FOOT = 0.40, 4.0  # |y| / D < sqrt(2) (foot + slope x) encloses
 JOINT_REACH = 1.6                # radii of the thicker member over which a part joined to it starts to shed
 SHELTER_STEP_DEG = 2.0
 SHELTER_RANGE = (0.2, 1.5)
+MERGE_X = 2.5                    # diameters behind a member where its street is compared with its neighbours'
 SPEED_FREE, SPEED_LIMIT = 1.5, 2.0  # speeds are squeezed from 1.5 toward 2 times the undisturbed speed (assumed)
 
 GOLDEN = 0.6180339887498949
@@ -307,12 +308,14 @@ class MemberSet:
         return np.mod(cycles + self.cell_offset + seed * GOLDEN, SIGNAL_CYCLES)
 
     def shelter(self, direction) -> np.ndarray:
-        """Speed each member meets over the free stream: less in the wake or in front of another, more beside it.
+        """(2, members): speed each member meets over the free stream, and the strength of its vortex street.
 
-        Worked out every ``SHELTER_STEP_DEG`` of flow direction when first needed and interpolated between.
+        The speed is less in the wake or in front of another member and more beside it. Streets that overlap merge
+        instead of adding up, so each is weakened until together they are as strong as one. Worked out every
+        ``SHELTER_STEP_DEG`` of flow direction when first needed and interpolated between.
         """
         if self.count < 2:
-            return np.ones(self.count)
+            return np.ones((2, self.count))
         turn = math.degrees(math.atan2(direction[1], direction[0])) % 360.0 / SHELTER_STEP_DEG
         low = int(turn)
         weight = turn - low
@@ -347,16 +350,31 @@ class MemberSet:
             u, _ = mean_flow_around(x, y)
             change = np.where(apart, (u - 1.0) * speed[None, :] ** 2 * share[None, :], 0.0)
             share[target] = min(SHELTER_RANGE[1], max(SHELTER_RANGE[0], 1.0 + float(change.sum(axis=1).mean())))
-        self._shelter[step] = share
-        return share
+        self._shelter[step] = np.stack([share, self._merged(share * speed, first, second, spots[:, 1])])
+        return self._shelter[step]
+
+    def _merged(self, speed, first, second, middle) -> np.ndarray:
+        """Street strength of every member: 1 alone, 1 / sqrt(n) when n equal streets run into each other."""
+        diameter = 2.0 * self.radius
+        rel = (middle + (MERGE_X * diameter)[:, None] * first)[:, None, :] - self.start[None, :, :]
+        t = np.einsum("nmi,mi->nm", rel, self.axis)
+        x = np.einsum("nmi,mi->nm", rel, first) / diameter
+        y = np.einsum("nmi,mi->nm", rel, second) / diameter
+        width = SHED_WIDTH + SHED_GROWTH * np.maximum(x, 0.0)
+        reach = speed / (1.0 + np.maximum(x, 0.0) / SHED_FADE) * _bell(0.5 * (y / width) ** 2)
+        reach = np.where((x > SHED_START) & (t > 0.0) & (t < self.length), reach, 0.0)
+        own = np.maximum(speed / (1.0 + MERGE_X / SHED_FADE), 1e-9)
+        others = np.minimum((reach / own[:, None]) ** 2, 1.0)
+        np.fill_diagonal(others, 0.0)
+        return 1.0 / np.sqrt(1.0 + others.sum(axis=1))
 
 
-def member_flow(points, mean, seabed, members, share, phase):
+def member_flow(points, mean, seabed, members, share, sway, phase):
     """NumPy reference of ``member_loop``.
 
     Returns the wake velocity to add to the incident flow, the reflection matrix of all members (6 terms) with the
     reflected part of the wakes, the same two for the closest member, the energy of the large and small wake
-    eddies (m^2/s^2), and which points lie inside a member.
+    eddies (m^2/s^2), and which points lie inside a member. ``share`` and ``sway`` come from ``MemberSet.shelter``.
     """
     n = len(points)
     ax, radius = members.axis, members.radius[None, :]
@@ -390,7 +408,7 @@ def member_flow(points, mean, seabed, members, share, phase):
     diameter = 2.0 * radius
     x = np.einsum("nmi,nmi->nm", perp, first) / diameter
     y = np.einsum("nmi,nmi->nm", perp, second) / diameter
-    calm = bed_calm((seabed - points[:, 2])[:, None] / diameter)
+    calm = bed_calm((seabed - points[:, 2])[:, None] / diameter) * sway[None, :]
     cell = t_in / np.maximum(members.length, 1e-9)[None, :] * members.cells[None, :]
     index = np.minimum(cell.astype(np.int64), members.cells[None, :] - 1)
     offset = cell - index
@@ -422,7 +440,7 @@ def member_flow(points, mean, seabed, members, share, phase):
     mirrored = np.einsum("nmij,nmj->nmi", reflect, change)
     pick = np.argmax(gain, axis=1)
     rows = np.arange(n)
-    strength = np.where(inside[:, None], 0.0, energy * scale * scale)
+    strength = np.where(inside[:, None], 0.0, energy * (scale * sway[None, :]) ** 2)
     small = members.small_share[None, :]
     terms = ((0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2))
     packed = np.stack([reflect[..., i, j] for i, j in terms], axis=-1)
@@ -586,7 +604,7 @@ if njit is not None:
 
 
 def _member_loop(points, mean, seabed, start, axis, length, radius, joint, sleeve, cells, first_cell, small_share,
-                 share, phase, signal, slope):
+                 share, sway, phase, signal, slope):
     """Compiled ``member_flow``: members off whose wakes and surfaces a point lies cost no exponentials."""
     n, m = points.shape[0], start.shape[0]
     added = np.zeros((n, 3))
@@ -677,12 +695,12 @@ def _member_loop(points, mean, seabed, start, axis, length, radius, joint, sleev
                 value = slant = 0.0
                 if SHED_START < x < WAKE_GONE and abs(y) < 5.0 * (SHED_WIDTH + SHED_GROWTH * x):
                     value, slant = _street_signal(x, place, cells[c], first_cell[c], height_d, phase, signal, slope)
-                wu, wv, random = _wake_at(x, y, distance, value, slant)
+                wu, wv, random = _wake_at(x, y, distance, value * sway[c], slant * sway[c])
                 scale = speed * share[c] * fade * shed
                 added[p, 0] += scale * (wu * ex + wv * fx)
                 added[p, 1] += scale * (wu * ey + wv * fy)
                 added[p, 2] += scale * (wu * ez + wv * fz)
-                random *= scale * scale
+                random *= (scale * sway[c]) ** 2
                 energy[p, 0] += random * (1.0 - small_share[c])
                 energy[p, 1] += random * small_share[c]
                 iu, iv = CORE - wu, -wv
@@ -696,7 +714,7 @@ def _member_loop(points, mean, seabed, start, axis, length, radius, joint, sleev
                     if x > SHED_START:
                         value, slant = _street_signal(x, place, cells[c], first_cell[c], height_d, phase, signal,
                                                       slope)
-                    ku, kv, _ = _wake_at(x, y, distance * squeeze, value, slant)
+                    ku, kv, _ = _wake_at(x, y, distance * squeeze, value * sway[c], slant * sway[c])
                     iu += keep * (ku - CORE)
                     iv += keep * kv
                 dx = scale * (iu * ex + iv * fx)
