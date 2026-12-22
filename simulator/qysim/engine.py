@@ -49,11 +49,11 @@ LED_LABEL = {0: "OFF", 1: "1", 2: "2"}
 FLOW_GRID_SIZE = (5, 5, 2)
 FLOW_GRID_STEP = (6.0, 6.0, 6.0)
 FLOW_GRID_PERIOD_S = 0.5
-# Finer grid in front of the vehicle (state.flow_near, capability flow_near): 9 x 9 x 3 points, 1 m apart and 2 m in
-# depth, on whole metres so that successive grids share their points. Shows the eddies behind a pile.
-FLOW_NEAR_SIZE = (9, 9, 3)
-FLOW_NEAR_STEP = (1.0, 1.0, 2.0)
-FLOW_NEAR_AHEAD_M = 2.0
+# Finer grid around the vehicle's lens (state.flow_near, capability flow_near): 8 x 8 x 6 points, close enough for the
+# eddies behind a pile. It covers the water in which the viewer draws particles.
+FLOW_NEAR_SIZE = (8, 8, 6)
+FLOW_NEAR_STEP = (0.8, 0.8, 0.8)
+FLOW_NEAR_AHEAD_M = 0.4
 STRINGS = {"camera_off": "Camera power unavailable"}
 
 
@@ -1256,16 +1256,22 @@ class Simulator:
         return np.rint(self.world.current_at_many(points, self.t) * 100).astype(int).ravel().tolist()
 
     def flow_near_state(self) -> dict:
-        """Fine flow grid around the water in front of the vehicle, in the format of ``flow_field_state``."""
+        """Fine flow grid around the vehicle's lens, in the format of ``flow_field_state``.
+
+        ``drift`` is the velocity (north, east) at which the eddies travel. A client that shifts the pattern by it
+        shows the water of the moment instead of a grid that is up to a second old.
+        """
         grid = self._flow_near
         if grid is not None and 0.0 <= self.t - grid["t"] < FLOW_GRID_PERIOD_S - 1e-9:
             return grid
         s = self.vehicle.s
         size, step = np.array(FLOW_NEAR_SIZE), np.array(FLOW_NEAR_STEP)
-        origin = np.rint(s.pos + FLOW_NEAR_AHEAD_M * q_matrix(s.q)[:, 0]) - step * (size - 1) / 2
-        origin[2] = max(0.0, min(origin[2], math.floor(self.world.seabed_depth) - step[2] * (size[2] - 1)))
+        origin = s.pos + FLOW_NEAR_AHEAD_M * q_matrix(s.q)[:, 0] - step * (size - 1) / 2
+        origin[2] = max(0.0, min(origin[2], self.world.seabed_depth - step[2] * (size[2] - 1)))
+        origin = np.round(origin, 2)
         self._flow_near = {"seq": (grid["seq"] if grid else 0) + 1, "t": round(self.t, 2), "origin": origin.tolist(),
                            "step": step.tolist(), "size": size.tolist(),
+                           "drift": np.round(self.world.current.depth_average()[:2], 3).tolist(),
                            "cm_s": self._sample_grid(origin, step, size)}
         return self._flow_near
 

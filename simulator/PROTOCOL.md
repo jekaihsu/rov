@@ -907,11 +907,12 @@ full local flow at the vehicle. The ambient flow combines the three-layer mean p
   same gusts, tide and wakes that push the vehicle. Clients that ignore it keep working; hosts
   that do not send it leave the viewer on its mean-profile fallback.
 * **Fine flow grid** (`state.flow_near`, only for connections with the capability `flow_near`): same format and
-  sampling period, 9 × 9 × 3 points around the water in front of the selected vehicle, 1 m apart and 2 m in
-  depth, fine enough for the eddies behind a pile. About 2.5 kB per grid, so use it together with `static_once`,
-  which omits it between refreshes. The viewer puts it inside the coarse grid, shifts both so that they agree
-  with `current_here` at the vehicle (waves and gusts then reach the picture without the delay of the grids)
-  and carries the marine snow with the result (`viewer/fx/drift.js`). Mission recordings leave it out.
+  sampling period, 8 × 8 × 6 points 0.8 m apart around the lens of the selected vehicle, close enough for the
+  eddies behind a pile. `drift [n, e]` (m/s) is the velocity at which the eddies travel: read the grid at
+  `position − drift × (displayed host time − t)` to see the water of the moment. About 4 kB per grid, so use it
+  together with `static_once`, which omits it between refreshes. The viewer puts it inside the coarse grid and
+  carries the marine snow with the result (`viewer/fx/drift.js`). Mission recordings leave it out; without it the
+  viewer matches the coarse grid to `current_here` at the vehicle.
 * **Drawn sea**: where `current.wave` exists the viewer draws exactly those waves at the displayed host time
   (`viewer/fx/sea_waves.js`; surface up = Σ a cos(k(n·N + e·E) − ωt + φ)). An irregular sea therefore lists them as
   `components`, one row `[a m, ω rad/s, k rad/m, n, e, φ rad]` per wave. A scenario that only has presentation

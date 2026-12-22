@@ -8,6 +8,7 @@ import unittest
 import numpy as np
 
 from qysim import flow_members as members
+from qysim.engine import Simulator
 from qysim.flow import AiryWave, CurrentProfile, EddyBand, SMALL_WAVES_M, StructureFlow, WAKE_WAVES_M
 from qysim.physics import KNOT
 from qysim.world import Cylinder, World
@@ -140,6 +141,29 @@ class MemberWakeTests(unittest.TestCase):
         vertical = record(world, points, 3000.0, 2.0)[:, :, 2].std(axis=0)     # the street has no vertical part
         self.assertGreater(vertical[0] / vertical[1], 1.5)
         self.assertLess(vertical[0] / vertical[1], 4.5)                         # field: 3-4 for this component
+
+    def test_fine_grid_carried_on_shows_the_water_of_the_moment(self):
+        """state.flow_near is up to a second old when it is drawn; shifted by its drift it still fits the water."""
+        sim = Simulator("monopile_current", seed=7)
+        sim.vehicle.s.pos = np.array([3.0, -1.0, 12.0])        # two diameters behind the pile
+        rows = []
+        for _ in range(20):
+            for _ in range(20):
+                sim.world.current.step_gust(0.1)
+            sim.t = sim.world.current._clock
+            grid = sim.flow_near_state()
+            axes = [origin + grid["step"][k] * np.arange(grid["size"][k]) for k, origin in enumerate(grid["origin"])]
+            nodes = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+            taken = np.reshape(grid["cm_s"], (-1, 3)) / 100
+            np.testing.assert_allclose(taken, sim.world.current_at_many(nodes), atol=0.0051)
+            for _ in range(5):
+                sim.world.current.step_gust(0.1)
+            now = sim.world.current_at_many(nodes + 0.5 * np.array([*grid["drift"], 0.0]))
+            rows.append([np.mean((now - taken) ** 2), np.mean((sim.world.current_at_many(nodes) - taken) ** 2),
+                         np.mean(now ** 2)])
+        carried, left, water = np.sqrt(np.mean(rows, axis=0))
+        self.assertGreater(left, 0.15 * water)
+        self.assertLess(carried, 0.3 * left)
 
     def test_member_in_a_wake_sheds_less(self):
         pair = [Cylinder("a", (0.0, 0.0, -3.0), (0.0, 0.0, 29.0), 0.5),
