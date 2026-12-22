@@ -88,7 +88,7 @@ def fly(run, model):
     time = run["time"]
     nothing = np.zeros(count)
     return {**out, "time": time, "stick": run["stick"], "tension_time": time, "tension_horizontal": nothing,
-            "tension_vertical": nothing, "model": np.array(model)}
+            "tension_vertical": nothing, "tension_lag": np.array(0.0), "model": np.array(model)}
 
 
 def flatten(report):
