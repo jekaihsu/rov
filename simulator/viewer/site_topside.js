@@ -9,12 +9,14 @@
 // proud); fittings such as the boat landing start above +0.5 m.
 //
 // Each foundation has its own function (jacketTopside, monopileTopside) so a detailed model can replace one
-// without touching the other. Painted steel, gratings and deck plate are separate meshes with CC0 scanned
-// textures (topside_materials.js): the platforms are open steel framing under galvanised gratings, so their
+// without touching the other. The jacket's plain steel is replaced by the CAD kit (site_kit.js) once that has
+// loaded; the paint skin and rust streaks stay. Painted steel, gratings and deck plate are separate meshes with
+// CC0 scanned textures (topside_materials.js): the platforms are open steel framing under galvanised gratings, so their
 // undersides show beams and daylight through the grating instead of a solid dark slab.
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {FARM_COLOURS, TURBINE_TYPES, farmParts, siteTurbineMesh} from './wind_farm.js';
+import {canLoadKit, loadSiteKit} from './site_kit.js';
 import {metreUv, topsideMaterial} from './topside_materials.js';
 
 const {box, member, paint, railing, squareRailing} = farmParts;
@@ -27,6 +29,7 @@ export const SKIN_FLOOR = -0.6;
 // How far the skin and the sleeves above it stand proud of the scenario's cylinders (m).
 export const SKIN_PROUD = 0.024;
 const SLEEVE = 0.02;
+const KIT_LEG_FLOOR = 3;                         // the CAD kit's legs start here (cad/detailed_site.py)
 const WEATHER = Object.freeze({
   fouling: '#34301f',
   splash: '#3a3222',
@@ -236,6 +239,7 @@ export function jacketTopside(group, legs, random, detail = 'medium') {
   const deckY = type.tpTop - 3;
   const yellow = FARM_COLOURS.yellow;
   const parts = [];
+  const weathering = [];                                 // stays when the CAD kit replaces the plain steel
   const centre = legs.reduce((sum, leg) => sum.add(leg.top), new THREE.Vector3()).divideScalar(legs.length);
   centre.y = 0;
   // Order the legs round the centre so braces join neighbours.
@@ -243,10 +247,11 @@ export function jacketTopside(group, legs, random, detail = 'medium') {
     Math.atan2(b.top.z - centre.z, b.top.x - centre.x));
   for (const leg of legs) {
     const r = leg.radius + SLEEVE;
-    parts.push(splashZone(onLeg(leg, SKIN_FLOOR), leg.up, leg.radius + SKIN_PROUD, SKIN_FLOOR, 2.4, random));
-    parts.push(sleeve(onLeg(leg, 2.3), onLeg(leg, deckY), r, yellow));
+    weathering.push(splashZone(onLeg(leg, SKIN_FLOOR), leg.up, leg.radius + SKIN_PROUD, SKIN_FLOOR, 2.4, random));
+    parts.push(sleeve(onLeg(leg, KIT_LEG_FLOOR), onLeg(leg, deckY), r, yellow));
+    weathering.push(sleeve(onLeg(leg, 2.3), onLeg(leg, KIT_LEG_FLOOR + 0.02), r, yellow));
     const node = onLeg(leg, deckY - 1.6);
-    parts.push(...rustStreaks(node.x, node.z, r, deckY - 1.2, 3, random));
+    weathering.push(...rustStreaks(node.x, node.z, r, deckY - 1.2, 3, random));
   }
   for (let i = 0; i < legs.length; i++) {
     const a = legs[i];
@@ -277,7 +282,7 @@ export function jacketTopside(group, legs, random, detail = 'medium') {
   deck.push(paint(tpFloor, yellow));
   for (const g of [...deck, ...grating, ...plate]) g.translate(centre.x, 0, centre.z);
   parts.push(...deck);
-  parts.push(...rustStreaks(centre.x, centre.z, type.tpDiameter / 2 + 0.2, type.tpTop - 0.4, 4, random));
+  weathering.push(...rustStreaks(centre.x, centre.z, type.tpDiameter / 2 + 0.2, type.tpTop - 0.4, 4, random));
   // Boat landing on the first leg's outer face: fender tubes and a ladder up to a rest platform, a stair to
   // the deck.
   const leg = legs[0];
@@ -287,7 +292,7 @@ export function jacketTopside(group, legs, random, detail = 'medium') {
   for (const s of [-0.7, 0.7]) {
     const p = foot.clone().addScaledVector(side, s);
     parts.push(member([p.x, 0.6, p.z], [p.x, 7.2, p.z], 0.2, 8, yellow));
-    parts.push(splashZone(new THREE.Vector3(p.x, 0.6, p.z), UP, 0.205, 0.6, 1.8, random));
+    weathering.push(splashZone(new THREE.Vector3(p.x, 0.6, p.z), UP, 0.205, 0.6, 1.8, random));
   }
   parts.push(...ladder(foot.clone().addScaledVector(out, -0.35), out, 0.8, 7.0, yellow));
   // Rest platform at the ladder head, then a stair along the outside of one deck edge (the deck is square to
@@ -301,8 +306,54 @@ export function jacketTopside(group, legs, random, detail = 'medium') {
   const start = new THREE.Vector3(centre.x + sx * (half - 1.0), 7.1, centre.z + sz * (half + 0.7));
   const end = new THREE.Vector3(start.x - sx * 9.0, deckY + 0.95, start.z);
   parts.push(...stairFlight(start, end, 0.9, yellow));
-  const mesh = addSiteMeshes(group, 'site-jacket-topside', {paint: parts, grating, plate}, detail);
+  const mesh = addSiteMeshes(group, 'site-jacket-topside', {paint: [...parts, ...weathering], grating, plate}, detail);
+  if (fitsJacketKit(legs, centre) && canLoadKit()) drawJacketKit(mesh, weathering, centre, detail);
   return {mesh, centre, top: type.tpTop};
+}
+
+// The CAD kit is one jacket: legs 9.6 m apart 3 m above the sea, 0.6 m in radius, square to the axes.
+function fitsJacketKit(legs, centre) {
+  return legs.length === 4 && legs.every(function matches(leg) {
+    const across = Math.abs(Math.abs(leg.top.x - centre.x) - 4.8);
+    const along = Math.abs(Math.abs(leg.top.z - centre.z) - 4.8);
+    return across < .02 && along < .02 && Math.abs(leg.top.y - 3) < .02 && Math.abs(leg.radius - .6) < .01;
+  });
+}
+
+/** Swaps the plain painted steel for the CAD steel; same mesh, material and draw call. */
+function drawJacketKit(mesh, weathering, centre, detail) {
+  let live = true;
+  const plain = mesh.geometry;
+  plain.addEventListener('dispose', function forget() {   // the scene went away before the kit arrived
+    live = false;
+  });
+  return loadSiteKit('jacket', {detail}).then(function swap(parts) {
+    if (!live) return;
+    const steel = floatGeometry(parts.get('topside'));
+    steel.translate(centre.x, 0, centre.z);
+    mesh.geometry = mergeGeometries([steel, ...weathering.map(floatGeometry)].map(metreUv), false);
+    mesh.userData.kit = 'jacket';
+    plain.dispose();
+  }).catch(function keepPlain(error) {
+    console.error('Jacket topside', error);
+  });
+}
+
+// Packed attributes back to floats, unindexed, so the kit merges with the procedural parts.
+function floatGeometry(packed) {
+  const source = packed.index ? packed.toNonIndexed() : packed;
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) {
+    const from = source.attributes[name];
+    const values = new Float32Array(from.count * 3);
+    for (let i = 0; i < from.count; i++) {
+      values[i * 3] = from.getX(i);
+      values[i * 3 + 1] = from.getY(i);
+      values[i * 3 + 2] = from.getZ(i);
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(values, 3));
+  }
+  return out;
 }
 
 // Monopile -------------------------------------------------------------------------------------------------
