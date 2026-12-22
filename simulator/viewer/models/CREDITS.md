@@ -260,6 +260,8 @@ are original work for ROV Solution. The launch screens reuse the selected game v
 | --- | --- | --- |
 | 近岸魚類 | `../coastal_fish.js` | `cad/build_coastal_fish.py` |
 | 巡檢器材與安裝座 | `../career/inspection_meshes.js` | `cad/build_inspection_tools.py` |
+| 成像聲納、測厚儀、電位探頭（含橫樑） | `../career/detailed_tool_meshes.js`、`tools/*.webp` | `cad/pack_detailed_models.py tools` |
+| 備用作業機械臂與夾爪 | `tools/work_arm.glb` | `cad/pack_detailed_models.py arm`、`cad/detailed_arm.py` |
 | 船尾回收五金 | `../story/cinematic/recovery_details_data.js` | `cad/build_recovery_details.py` |
 | 修纜船 | `../story/cinematic/cable_ship.js`、`cable_ship_hull.js` | `cad/build_cable_ship.py` |
 | 單樁與交通艇 | 執行時產生的網格 | `cad/build_wind_service.py` |

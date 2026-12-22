@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { loadGLTF } from './glb.js';
 import { fitCompactThrusters, restoreOpticalWindows } from './vehicle_details.js';
 import { genericVehicleUrl } from './asset_config.js';
+import { loadWorkArm } from './work_arm.js';
 import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchLodQuality } from './model_lod.js';
 
 const point = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
@@ -117,6 +118,16 @@ function bindModelArm(root, model) {
     jaws.forEach((jaw,i)=>{if(jaw)jaw.position.x=(i===0?1:-1)*(.009+opening*.035);});
   };
   update();return {root:joints[0],joints,jaws,tip,update};
+}
+
+// The detailed arm when its file is there, else the primitives that need no download.
+async function standInArm(mount) {
+  try {
+    return await loadWorkArm(point(mount));
+  } catch (error) {
+    console.warn('Stand-in arm model unavailable; using primitives', error);
+    return manipulator(mount);
+  }
 }
 
 function fallback(id) {
@@ -379,7 +390,7 @@ export async function createVehicleModel(definition='x1', options={}) {
   root.add(model); root.updateMatrixWorld(true);
   const rotors = collectRotors(model, def);
   if (legacyX1) matchLegacyRotors(rotors, def.thrusters);
-  const arm=id==='falcon'?(bindModelArm(root,model) || manipulator(def.arm_mount_body)):null;
+  const arm=id==='falcon'?(bindModelArm(root,model) || await standInArm(def.arm_mount_body)):null;
   if(arm && arm.root.parent!==root) root.add(arm.root);
   const lampAnchors=(def.lamp_body || []).map((p) => ({position:point(p),direction:new THREE.Vector3(0,-.055,1).normalize()}));
   const cameraGimbal = model.getObjectByName('camera_gimbal') || null;
