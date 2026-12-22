@@ -61,7 +61,7 @@ def _thomas(lower, diag, upper, rhs, active, tension):
 def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, broken, h, ea, c_int,
             diameter, cd_normal, cd_tangent, wet_n_per_m, rho, cap, reel,
             pin_seg, pin_s, pin_target, pin_k, pin_c, pin_cap, pin_force, tension, ei=0.0,
-            root_velocity=None, spool_sum=None, loads=None, gain=None):
+            root_velocity=None, spool_sum=None, loads=None, gain=None, column=None):
     """Reference substep; same arguments and in-place updates as ``_cable_accel._advance``."""
     n = len(x) - 1
     x[0], v[0] = spool, 0.0 if root_velocity is None else root_velocity
@@ -103,6 +103,16 @@ def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, b
     force[:-2] -= left
     force[1:-1] += left - bend_right
     force[2:] += bend_right
+    pushed = np.zeros_like(u)
+    if column is not None and len(column):
+        # A slack piece pushes like a slightly bowed column (see _cable_accel._push_columns).
+        short = 1.0 - length / l0
+        push = column[:, 0] * (1.0 - np.sqrt(column[:, 1] / np.maximum(short, column[:, 1])))
+        push += column[:, 2] * np.einsum("ij,ij->i", v[:-1] - v[1:], u)
+        push[short <= 0.0] = 0.0
+        pushed = (push * np.minimum(length / (BEND_MIN_STRETCH * l0), 1.0))[:, None] * u
+        force[:-1] -= pushed
+        force[1:] += pushed
     for k in range(len(pin_seg)):
         i, s = int(pin_seg[k]), float(pin_s[k])
         p = (1.0 - s) * x[i] + s * x[i + 1]
@@ -197,13 +207,12 @@ def advance(x, v, water, water_accel, l0, ms, ma, lw, spool, gland, gland_vel, b
     reel[REEL_ROOM_IN] += step
     reel[REEL_SPEED] = speed
     reel[REEL_TENSION] = tension[0]
+    on_root = seg_force[0] - pushed[0] - (left[0] if n > 1 else 0.0)
     if spool_sum is not None:
-        if n > 1:
-            spool_sum -= left[0]
-        spool_sum += seg_force[0]
+        spool_sum += on_root
     if broken:
-        return seg_force[0] if root_velocity is not None and spool_sum is None else np.zeros(3)
-    return -tension[n - 1] * u[n - 1] + (bend_right[-1] if n > 1 else 0.0)
+        return on_root if root_velocity is not None and spool_sum is None else np.zeros(3)
+    return -tension[n - 1] * u[n - 1] + (bend_right[-1] if n > 1 else 0.0) + pushed[-1]
 
 
 def contact_points(x, pt_seg, pt_s):

@@ -192,6 +192,12 @@ X1_TETHER_PARAMETERS = {
  'ei': {'value': 0.03, 'level': 'estimated',
         'source': '暫定：公開纜線按直徑四次方換算到 9.5 mm 為 0.016–0.11 N·m²（Buckham 2003 的 13.6 mm 纜 0.124 換算得 0.030，'
                   'Zand 2009 的 14 mm 纜 0.54 換算得 0.11）；7.6 mm 纜的水池紀錄支持 0.01–0.07；待 X1 三點彎曲試驗'},
+ 'set_radius_m': {'value': 1.0, 'level': 'estimated',
+                  'source': '暫定：纜盤留下的彎曲半徑，決定鬆弛段開始抵抗壓縮的快慢。Zand 2009 表 B-2：0.5 m 跨距的 14 mm 纜'
+                            '彎到約 0.3 m 半徑後，卸載仍留 35 mm 撓度，約合 1 m 半徑；待 X1 纜平放量測'},
+ 'bend_damping_ratio': {'value': 0.15, 'level': 'estimated',
+                        'source': '暫定：由 Zand 2009 表 B-2 自行換算：14 mm 纜加載做功 375 mJ、卸載只還 100 mJ，等效阻尼比 0.12–0.18；'
+                                  '待 X1 三點彎曲試驗的卸載段'},
  'deck_drag_n': {'value': 1.0, 'level': 'estimated',
                  'source': '暫定：甲板平放段的滑動阻力；待 X1 導纜路線拉力量測'},
  'reel_drum_mass_kg': {'value': 5.0, 'level': 'estimated',
