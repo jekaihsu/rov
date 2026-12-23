@@ -122,9 +122,13 @@ test('traffic and marks stay on the wet side including on rotated procedural qua
 
 test('the pool is launched from its edge even when the opening film is enabled', () => {
   assert.equal(launchesFromBoat(undefined), false);
+  // The reel of the pen's inner site stands on the walkway (world.fixed_spool), so no boat is drawn there either.
+  const fixedReels = [...worlds].filter(([, site]) => site.fixed_spool).map(([key]) => key);
+  assert.deepEqual(fixedReels, ['aquaculture_pen_inside']);
   for (const [key, site] of worlds) {
     const world = {...site, spool: [0, 0, 0]};
-    assert.equal(launchesFromBoat(world), !key.includes('pool') && site.scenario.biome !== 'pool', key);
+    const fromBoat = !key.includes('pool') && site.scenario.biome !== 'pool' && !site.fixed_spool;
+    assert.equal(launchesFromBoat(world), fromBoat, key);
   }
   assert.equal(launchesFromBoat({scenario: {key: 'training', biome: 'pool'}, spool: [0, 0, 0]}), false);
 });
