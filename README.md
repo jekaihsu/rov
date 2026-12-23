@@ -59,6 +59,9 @@ python tools/build_showcase.py
 `ROV_BROWSER_TIMEOUT_SCALE`（慢機器放大逾時倍數），詳見 `tools/_browser.py`。
 桌面版請見[建置說明](simulator/desktop/README.md#rebuild)。
 
+3D 場景改動後，在儲存庫根目錄執行 `python simulator/tools/check_render.py`。它會同時跑基準版本與工作樹，
+逐站輸出像素差異圖及三輪效能比較。詳見[無頭檢查說明](simulator/tools/render_check/README.md)。
+
 ### 目錄
 
 - `simulator/qysim/`：權威物理後端。
