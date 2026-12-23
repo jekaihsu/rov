@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 
+from ._flow_accel import waterplane
 from .physics import G, RHO, q_from_euler
 
 # The GLB in cad/build_support_vessel.py is 11.6 m long, at most 3.9 m wide, with a 0.62 m draft.
@@ -24,13 +25,6 @@ MAX_EXCURSION = 2.0
 YAW_STIFFNESS = MOORING_STIFFNESS * 4.5 ** 2  # symmetric horizontal restraints, 4.5 m each side of centre
 
 
-def _footprint(phase_span):
-    """Mean cos(u s) and best-fit slope of sin(u s) over -1 <= s <= 1, u = phase_span (array)."""
-    u = np.where(np.abs(phase_span) < 1e-3, 1e-3, phase_span)
-    mean = np.sin(u) / u
-    return mean, 3 * (mean - np.cos(u)) / (u * u) * phase_span
-
-
 def _wave_plane(profile, depth, pos, heading):
     """Integrate Airy surface samples over the waterplane, returning down, roll and pitch targets.
 
@@ -39,17 +33,8 @@ def _wave_plane(profile, depth, pos, heading):
     wave = profile.wave
     if wave is None or wave.height_m == 0:
         return 0.0, 0.0, 0.0
-    amplitude, omega, k, north, east, start = wave.components(depth).T
-    phase = k * (pos[0] * north + pos[1] * east) - omega * profile._clock + start
-    c, s = math.cos(heading), math.sin(heading)
-    spans = k * np.array([(north * c + east * s) * (LENGTH / 2), (east * c - north * s) * (BEAM / 2)])
-    (along, across), (along_slope, across_slope) = _footprint(spans)
-    # Surface down = -amplitude cos(phase), whose time derivative matches the orbital velocity at depth zero.
-    # Small-angle waterplane down = heave + y*roll - x*pitch in forward/right coordinates.
-    level = amplitude * np.cos(phase)
-    slope = 2.0 * amplitude * np.sin(phase)
-    return (-float((level * along * across).sum()), float((slope * along * across_slope).sum()) / BEAM,
-            -float((slope * across * along_slope).sum()) / LENGTH)
+    return waterplane(wave.components(depth), float(pos[0]), float(pos[1]), profile._clock, heading,
+                      LENGTH / 2, BEAM / 2)
 
 
 class _Mode:

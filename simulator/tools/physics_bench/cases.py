@@ -206,17 +206,20 @@ def cable(length, current):
     line = Tether(w, np.zeros(3), v.s.pos + gland, length, gland_body=gland)
     line.settle(2, v.s.pos, v.s.q)
     rows = []
+    # The gauge reads the largest tension within a tick; ``pull`` is the force on the vehicle over the whole tick.
+    pull = []
     for i in range(1000):
         w.current.step_gust(DT)
         v.current_ned = w.current_at(v.s.pos)
         wrench = line.step(DT, i * DT, v.s.pos, v.s.q, v.world_velocity())
         v.step(DT, np.zeros_like(v.s.thrust), wrench)
         rows.append(((i + 1) * DT, line.tension_rov, np.hypot(v.s.pos[0] - 4, v.s.pos[1])))
+        pull.append(np.linalg.norm(wrench[:3]))
     if line.broken:
         raise ValueError("cable broke")
     data = np.asarray(rows)
     return trace(f"cable_{length}m_{current}ms", ("time_s", "gland_N", "drift_m"), rows,
-                 peak_N=max(data[:, 1]), mean_N=data[:, 1].mean(), drift_m=data[-1, 2])
+                 peak_N=max(data[:, 1]), mean_N=data[:, 1].mean(), pull_mean_N=np.mean(pull), drift_m=data[-1, 2])
 
 
 def impact(speed):
