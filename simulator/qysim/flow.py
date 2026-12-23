@@ -695,12 +695,12 @@ class CurrentProfile:
         return self._bands
 
     def band_tables(self) -> tuple:
-        """(wave vectors, phases, gains) of both eddy bands for the compiled loop, put together once per tick."""
+        """(wave vectors, phases, gains) of both eddy bands for the compiled loop. Only the phases change in time."""
         bands = self.eddy_bands()
-        if self._band_tables is None or self._band_tables[0] is not bands[0].phase:
-            stacked = (np.stack([getattr(band, name) for band in bands]) for name in ("k", "phase", "gain"))
-            self._band_tables = (bands[0].phase, *stacked)
-        return self._band_tables[1:]
+        if self._band_tables is None or self._band_tables[0] is not bands:
+            self._band_tables = (bands, np.stack([band.k for band in bands]), np.stack([band.gain for band in bands]))
+        _, wave_vectors, gains = self._band_tables
+        return wave_vectors, np.array([band.phase for band in bands]), gains
 
     def turbulence_scales(self, seabed: float | None = None) -> tuple[float, float]:
         """(integral length L in m, model length ell in m) for this water depth."""
@@ -841,11 +841,6 @@ def pen_envelope(obstacles: list):
     return centre, max(radius, 0.5), float(high[2])
 
 
-def lengths(vectors) -> np.ndarray:
-    """Length of each row."""
-    return np.sqrt(np.einsum("ni,ni->n", vectors, vectors))
-
-
 class StructureFlow:
     """Water flow around the world's obstacles and over its seabed (habitat props are ignored).
 
@@ -929,9 +924,9 @@ class StructureFlow:
             orbital = current.wave.velocity(points, current._clock, seabed, current.use_compiled)
             total += orbital
         if members.count:
-            undisturbed = lengths(mean) + 2.0 * strength
+            undisturbed = np.linalg.norm(mean, axis=1) + 2.0 * strength
             if orbital is not None:
-                undisturbed += lengths(orbital)
+                undisturbed += np.linalg.norm(orbital, axis=1)
             total = self._reflect(total + wake, undisturbed, reflection)
         return self._boundaries(points, total, surfaces)
 
@@ -962,7 +957,7 @@ class StructureFlow:
             phase = members.phase_after(np.max(travel) * members.cell_rate, 0)
             shelter = members.shelter(uniform.depth_average())
             wake, _, reflection = self._member_flow(points, mean, seabed, shelter, phase)
-            total = self._reflect(mean + wake, lengths(mean), reflection)
+            total = self._reflect(mean + wake, np.linalg.norm(mean, axis=1), reflection)
         return self._boundaries(points, total, surfaces)
 
     def _large_scale(self, points, mean, heights, current, seabed, roughness):
