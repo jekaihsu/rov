@@ -31,6 +31,7 @@ import detailed_deck as deck
 import detailed_site as site
 import detailed_x1 as x1
 from detailed_arm import Part, work_arm_parts
+from detailed_floats import set_relief
 from detailed_glb import GlbWriter, plain_webp_sources
 from detailed_rov import (
     ANCHORS, CABLE_REST, CAMERA_PIVOT, LAMP_PIVOT, ORDER, STAGE, hull_shape, is_part, light, outer_skin, quaternion,
@@ -327,10 +328,12 @@ def pack_rov_level(detailed, file, size, budgets, sides, turns, error, optic_err
     stage = {key: STAGE[key] for key in ('thruster', 'propeller')}
     round_parts = {2048: (16, 7, 5), 1024: (10, 7, 3), 512: (6, 0, 2)}[size]
     opaque_lamp = detailed['lamp'].pick(~detailed['lamp'].bodies_where(is_part('led')))
+    set_relief(detailed['hull'], size)
     motor_low = thruster_shape(detailed['thruster'], MODULES, WORK, motor, error, turns, sides)
     parts = [
         Part('hull', None, (0, 0, 0),
-             hull_shape(detailed['hull'], MODULES, hull, error, optic_error, WORK, *round_parts), detailed['hull']),
+             hull_shape(detailed['hull'], MODULES, size, hull, error, optic_error, WORK, *round_parts),
+             detailed['hull']),
         Part('lamp', None, LAMP_PIVOT, light(opaque_lamp, MODULES, lamp, optic_error, WORK), opaque_lamp),
         Part('camera', None, CAMERA_PIVOT, light(detailed['camera'], MODULES, camera, error, WORK), detailed['camera']),
         Part('thruster', None, stage['thruster'], motor_low + stage['thruster'],

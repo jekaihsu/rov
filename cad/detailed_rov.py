@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from detailed_bake import MeshSet, Tracer, drop_hidden, load_mesh_set, repaint, simplify
+from detailed_floats import LEVELS as FLOAT_LEVELS, floats, with_moulded_floats
 from detailed_shapes import lathe, prism, rounded, tube
 
 CENTRE_HEIGHT = 198
@@ -23,8 +24,6 @@ BOLT = ('#dde1e4', .36, .55, False)
 CAMERA_BLACK = ('#454e55', .42, .3, False)
 ORANGE = ('#c9601a', .55, 0, False)
 FINISHES = {
-    'foam_low': ('#b9b4a6', .6, 0, False),
-    'foam_top': ('#cdc8ba', .55, 0, False),
     'foam_tape': ('#d9701a', .4, 0, False),
     'side_plate|bulkhead_.*': PLATE,
     'skid|collar_.*|grommet|duct|tail_.*|lamp_clamp.*|dvl_head|hanger_.*|tether_half|tether_saddle': BLACK,
@@ -160,7 +159,8 @@ def own_cable(cad: MeshSet) -> MeshSet:
 
 def split_vehicle(sources: Path) -> dict:
     """Detailed bodies by game node, in vehicle metres (thruster parts in their own frame)."""
-    cad = own_cable(repaint(load_mesh_set(sources / 'obs.npz', TO_GAME), FINISHES))
+    cad = repaint(load_mesh_set(sources / 'obs.npz', TO_GAME), FINISHES)
+    cad = with_moulded_floats(own_cable(cad))
     camera = cad.bodies_where(is_body(CAMERA))
     lamp = cad.bodies_where(is_body(LAMP))
     one = cad.bodies_where(is_body(THRUSTER))
@@ -248,17 +248,17 @@ def tape(mesh: MeshSet, height: float) -> np.ndarray:
     return np.concatenate(parts)
 
 
-def hull_shape(mesh: MeshSet, modules, target, error, optic_error, work, sides=14, ribs=7, bends=5) -> np.ndarray:
-    """The floats keep their rounded edges, bars their radius, where tools and hands clamp on, and the ring round the
-    camera window its circle."""
-    foam = mesh.bodies_where(is_part('foam_low|foam_top'))
-    floats = light(mesh.pick(foam), modules, target // 6, error * .35, work)
+def hull_shape(mesh: MeshSet, modules, size, target, error, optic_error, work, sides, ribs, bends) -> np.ndarray:
+    """The floats are built with their rounded edges. Bars keep their radius, where tools and hands clamp on, and the
+    ring round the camera window its circle."""
+    foam = mesh.bodies_where(is_part('float_.*'))
+    blocks = floats(*FLOAT_LEVELS[size])
     tubes = mesh.bodies_where(is_part('cross_tube|handle'))
     bars = light(mesh.pick(tubes), modules, 640, min(error, .0005), work)
     ring = mesh.bodies_where(is_part('carrier|dome_clamp'))
     window = light(mesh.pick(ring), modules, target // 12, optic_error, work)
     turned = np.concatenate([restrictor(sides, ribs), grips(sides, bends), tape(mesh, max(.0012, error))])
     other = ~foam & ~tubes & ~ring & ~mesh.bodies_where(is_part('bend_restrictor|grip_.*|foam_tape'))
-    left = target - len(floats) - len(bars) - len(window) - len(turned)
+    left = target - len(blocks) - len(bars) - len(window) - len(turned)
     rest = light(mesh.pick(other), modules, left, error, work)
-    return np.concatenate([floats, bars, window, turned, rest])
+    return np.concatenate([blocks, bars, window, turned, rest])

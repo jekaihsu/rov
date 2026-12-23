@@ -89,7 +89,7 @@
   },
   "totals": {
     "max_bytes": 44870000,
-    "note": "main after Y7 ships 45,169,833 bytes under models/; Y4 alone was 41,773,331 under a 42,000,000 cap. V2 harbour props (PR #141) add 2,810,872 bytes as merged on main and 1,775,820 after lossless meshopt and WebP here: their bent and merged float geometry cannot be quantized and the 4:4:4 pile normal map stays JPEG. Branch total 43,549,151; the cap keeps the same ~0.23 MB headroom. Detailed CAD models add 1.08 MB (44,630,699 in all): deck gear in both workboat files (0.72), jacket topside (0.48), tools and work arm (0.48), pen fittings (0.11), less 0.61 saved on the observation ROV and 0.10 on the X1. Loaded per scene, so no scene fetches the whole sum; the cap keeps ~0.24 MB headroom."
+    "note": "main after Y7 ships 45,169,833 bytes under models/; Y4 alone was 41,773,331 under a 42,000,000 cap. V2 harbour props (PR #141) add 2,810,872 bytes as merged on main and 1,775,820 after lossless meshopt and WebP here: their bent and merged float geometry cannot be quantized and the 4:4:4 pile normal map stays JPEG. Branch total 43,549,151; the cap keeps the same ~0.23 MB headroom. Detailed CAD models add 1.18 MB (44,728,755 in all): deck gear in both workboat files (0.72), jacket topside (0.48), tools and work arm (0.48), pen fittings (0.11), less 0.52 saved on the observation ROV and 0.10 on the X1. Loaded per scene, so no scene fetches the whole sum; the cap keeps ~0.14 MB headroom."
   },
   "retained_unloaded": {
     "models/aquaculture/pen.glb": "Portable preview of the pen. The runtime draws the net from net.webp. docs/design/scene-looks/README.md",

@@ -25,6 +25,7 @@ from scipy.spatial import cKDTree
 HERE = Path(__file__).resolve().parent
 SIMPLIFIER = HERE / 'pack_detailed_models.mjs'
 RAY_CHUNK = 2_000_000
+RELIEF_CHUNK = 200_000
 UNWRAP_UNITS = 100
 # First matching keyword wins: roughness, metalness, painted. A finish text overrides the base material.
 FINISHES = (
@@ -417,8 +418,9 @@ def bake(high: MeshSet, vertices, axes, uv, faces, size: int, *, cage: float, ao
     detail = unit((smooth[index] * barycentric(landed, corner)[:, :, None]).sum(1))
     wrong = (detail * normal).sum(1) < .05
     detail[wrong] = normal[wrong]
+    shade = emboss(high.bodies, high.owner[index], landed, detail)
     looks = [surface(body) for body in high.bodies]
-    colour = np.array([look[0] for look in looks])[high.owner[index]]
+    colour = np.array([look[0] for look in looks])[high.owner[index]] * shade[:, None]
     rough = np.array([look[1] for look in looks])[high.owner[index]]
     metal = np.array([look[2] for look in looks])[high.owner[index]]
     painted = np.array([look[3] for look in looks])[high.owner[index]]
@@ -446,6 +448,24 @@ def bake(high: MeshSet, vertices, axes, uv, faces, size: int, *, cage: float, ao
     edge = edge_mask(facing, place, filled)
     base, surface_map = weather(base, surface_map, ao, edge, spot, filled, wear, grime)
     return dilate(base, surface_map, bump, ao, filled)
+
+
+def emboss(bodies, owner, points, detail, step: float = .0004) -> np.ndarray:
+    """Tilt the normals in place by the fine relief some bodies have, a function of place. Returns its shade."""
+    shade = np.ones(len(points))
+    for index in np.unique(owner):
+        relief = bodies[index].get('relief')
+        if relief is None:
+            continue
+        texels = np.nonzero(owner == index)[0]
+        for mine in np.array_split(texels, len(texels) // RELIEF_CHUNK + 1):
+            spot = points[mine]
+            slope = np.stack([relief(spot + move)[0] - relief(spot - move)[0]
+                              for move in np.eye(3) * step], 1) / (2 * step)
+            facing = detail[mine]
+            detail[mine] = unit(facing - slope + facing * (slope * facing).sum(1, keepdims=True))
+            shade[mine] = relief(spot)[1]
+    return shade
 
 
 def nearest_surface(triangles, flat, members, point, normal, cage):
