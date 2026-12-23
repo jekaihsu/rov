@@ -306,11 +306,12 @@ GLASS = {'name': 'Clear dome', 'alphaMode': 'BLEND',
          'pbrMetallicRoughness': {'baseColorFactor': [.8, .86, .9, .2], 'metallicFactor': 0, 'roughnessFactor': .04}}
 EMITTER = {'name': 'LED phosphor', 'emissiveFactor': [1, .93, .76],
            'pbrMetallicRoughness': {'baseColorFactor': [.95, .85, .5, 1], 'metallicFactor': 0, 'roughnessFactor': .5}}
-# File, atlas size, triangles for hull, lamp, camera, motor and propeller, wire sides and turns, error in metres.
+# File, atlas size, triangles for hull, lamp, camera, motor and propeller, wire sides and turns, then errors in metres:
+# of the shape in general, and of the lamps and the ring round the camera window, whose circles catch the eye.
 ROV_LEVELS = (
-    ('observation_rov.glb', 2048, (38000, 1500, 1200, 1700, 1000), 5, 28, .0007),
-    ('observation_rov_lod1.glb', 1024, (15500, 600, 500, 700, 420), 3, 16, .002),
-    ('observation_rov_lod2.glb', 512, (8200, 260, 200, 300, 160), 3, 9, .006),
+    ('observation_rov.glb', 2048, (38000, 2400, 1200, 1700, 1000), 5, 28, .0007, .0003),
+    ('observation_rov_lod1.glb', 1024, (16500, 1300, 500, 700, 420), 3, 16, .002, .0004),
+    ('observation_rov_lod2.glb', 512, (8200, 260, 200, 300, 160), 3, 9, .006, .003),
 )
 
 
@@ -321,16 +322,16 @@ def observation_rov(sources: Path) -> None:
         pack_rov_level(detailed, *level)
 
 
-def pack_rov_level(detailed, file, size, budgets, sides, turns, error) -> None:
+def pack_rov_level(detailed, file, size, budgets, sides, turns, error, optic_error) -> None:
     hull, lamp, camera, motor, propeller = budgets
     stage = {key: STAGE[key] for key in ('thruster', 'propeller')}
     round_parts = {2048: (16, 7, 5), 1024: (10, 7, 3), 512: (6, 0, 2)}[size]
     opaque_lamp = detailed['lamp'].pick(~detailed['lamp'].bodies_where(is_part('led')))
     motor_low = thruster_shape(detailed['thruster'], MODULES, WORK, motor, error, turns, sides)
     parts = [
-        Part('hull', None, (0, 0, 0), hull_shape(detailed['hull'], MODULES, hull, error, WORK, *round_parts),
-             detailed['hull']),
-        Part('lamp', None, LAMP_PIVOT, light(opaque_lamp, MODULES, lamp, error, WORK), opaque_lamp),
+        Part('hull', None, (0, 0, 0),
+             hull_shape(detailed['hull'], MODULES, hull, error, optic_error, WORK, *round_parts), detailed['hull']),
+        Part('lamp', None, LAMP_PIVOT, light(opaque_lamp, MODULES, lamp, optic_error, WORK), opaque_lamp),
         Part('camera', None, CAMERA_PIVOT, light(detailed['camera'], MODULES, camera, error, WORK), detailed['camera']),
         Part('thruster', None, stage['thruster'], motor_low + stage['thruster'],
              shifted(detailed['thruster'], np.eye(3), stage['thruster'])),
