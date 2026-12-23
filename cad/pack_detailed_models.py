@@ -397,9 +397,17 @@ def deck_gear(sources: Path) -> None:
     writer = GlbWriter('cad/pack_detailed_models.py')
     materials = {}
     places = deck.pivots()
-    for level, (targets, error) in enumerate(deck.LEVELS):
-        group = writer.node(f'LOD{level}')
+    shapes = {}                              # level of detail: names and meshes of its nodes
+    for lod, level in enumerate(deck.DRAWN):
+        group = writer.node(f'LOD{lod}')
+        if level in shapes:
+            for name, mesh in shapes[level]:
+                writer.node(f'{name}_LOD{lod}', group, mesh=mesh)
+            continue
+        shapes[level] = []
+        targets, error, smallest = deck.LEVELS[level]
         gear = deck.with_rebuilt(visible, level)
+        gear = gear.pick(deck.long_enough(gear, smallest))
         nodes = deck_nodes(writer, group, places) if level == 0 else {}
         count = 0
         for name, target in targets.items():
@@ -413,12 +421,13 @@ def deck_gear(sources: Path) -> None:
                 turn = deck.ram_turn(places, name[-1]) if level == 0 and name.startswith('AFrameRam') else None
                 mesh = shaded_mesh(writer, f'{name}_{key}_{level}', material_named(writer, materials, key), low[faces],
                                    normals[faces], tones(gear, owner[faces]), tracer, offset - pivot, turn)
-                writer.node(f'{name}_{key}' + (f'_LOD{level}' if level else ''), nodes.get(name, group), mesh=mesh)
-        if level < 2:
-            points, axes, faces, uv = deck.screen_quads()
-            screen = material_named(writer, materials, 'PilotScreen')
-            mesh = writer.mesh(f'screens_{level}', screen, points, axes, faces, uv)
-            writer.node('Console_screen' + (f'_LOD{level}' if level else ''), group, mesh=mesh)
+                writer.node(f'{name}_{key}' + (f'_LOD{lod}' if lod else ''), nodes.get(name, group), mesh=mesh)
+                shapes[level].append((f'{name}_{key}', mesh))
+        points, axes, faces, uv = deck.screen_quads()
+        screen = material_named(writer, materials, 'PilotScreen')
+        mesh = writer.mesh(f'screens_{level}', screen, points, axes, faces, uv)
+        writer.node('Console_screen' + (f'_LOD{lod}' if lod else ''), group, mesh=mesh)
+        shapes[level].append(('Console_screen', mesh))
         print('deck gear level', level, count, 'triangles')
     raw = WORK / 'deck_gear_raw.glb'
     writer.write(raw)

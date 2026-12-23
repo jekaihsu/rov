@@ -118,7 +118,7 @@ def wound_tether(turns: int, sides: int) -> np.ndarray:
 
 def rebuilt(level: int) -> list:
     """Parts drawn afresh: the wound tether, its guard panels and the wire on the sheave (node, part, CAD set, mm)."""
-    turns, sides, bars = ((16, 40, range(-430, 431, 43)), (0, 24, range(-430, 431, 172)), (0, 12, ()))[level]
+    turns, sides, bars = ((16, 40, range(-430, 431, 43)), (0, 24, range(-430, 431, 172)))[level]
     items = [('TetherDrum', 'tether', 'winch', wound_tether(turns, sides))]
     for y in (-450, 450):
         rows = (77, 296, 515) if level == 0 else (77, 515)
@@ -216,20 +216,34 @@ def reduce_node(mesh: MeshSet, chosen, modules, work, target: int, error: float)
     return low, part.owner[index]
 
 
+def long_enough(mesh: MeshSet, size: float) -> np.ndarray:
+    """Triangles of the bodies whose longest side is at least ``size`` metres."""
+    owner = np.repeat(mesh.owner, 3)
+    points = mesh.triangles.reshape(-1, 3)
+    low = np.full((len(mesh.bodies), 3), np.inf)
+    high = -low
+    np.minimum.at(low, owner, points)
+    np.maximum.at(high, owner, points)
+    return ((high - low).max(1) >= size)[mesh.owner]
+
+
 def visible_gear(sources: Path) -> MeshSet:
     gear = load_gear(sources)
     seen = drop_hidden(gear, 24)
     return seen.pick(~seen.bodies_where(lambda body: body['skip']))
 
 
-# Triangle targets and error (m) per level; LOD1 and LOD2 are flattened copies, as in the boat file.
+# Triangle targets, error (m) and smallest body (m) per level of detail: near and light. With a larger error the light
+# level loses the legs of the console table and the cheeks of the block; what is left of small bodies floats in the air.
 LEVELS = (
     ({'gear': 6500, 'AFrame': 1100, 'AFrameRam_P': 520, 'AFrameRam_S': 520, 'LiftBlock': 700, 'LiftHook': 420,
-      'TetherDrum': 1500}, .003),
-    ({'gear': 2200, 'AFrame': 420, 'AFrameRam_P': 110, 'AFrameRam_S': 110, 'LiftBlock': 160, 'LiftHook': 70,
-      'TetherDrum': 420}, .012),
-    ({'gear': 420, 'AFrame': 150, 'AFrameRam_P': 24, 'AFrameRam_S': 24, 'TetherDrum': 110}, .04),
+      'TetherDrum': 1500}, .003, 0),
+    ({'gear': 2800, 'AFrame': 420, 'AFrameRam_P': 260, 'AFrameRam_S': 260, 'LiftBlock': 420, 'LiftHook': 160,
+      'TetherDrum': 420}, .005, .07),
 )
+# What LOD0, LOD1 and LOD2 of the boat file draw. At medium quality and below the boat at its mooring shows LOD2 from
+# 4 m on (simulator/viewer/spool_station.js), so LOD2 keeps the light level too. The file holds it once.
+DRAWN = (0, 1, 1)
 
 
 def screen_quads():
