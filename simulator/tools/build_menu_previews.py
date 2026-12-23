@@ -29,15 +29,15 @@ def write(name, value):
     (VIEWER / name).write_text(text, encoding='utf8')
 
 
+def world_entry(item):
+    world = Simulator(item['key'], 42).world_description()
+    # Offline consumers already have the surrounding list. Avoid nesting every site inside every site.
+    world.pop('catalogue', None)
+    return {**item, 'world': world}
+
+
 def scene_previews():
-    scenes = []
-    for item in catalogue():
-        sim = Simulator(item['key'], 42)
-        world = sim.world_description()
-        # Offline consumers already have the surrounding list. Avoid nesting every site inside every site.
-        world.pop('catalogue', None)
-        scenes.append({**item, 'world': world})
-    return scenes
+    return [world_entry(item) for item in catalogue()]
 
 
 def provisional_keys(model_id):
