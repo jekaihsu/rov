@@ -1,6 +1,6 @@
 // CAD kits of fixed structures: complete part lists, light far levels, and safe fallbacks (viewer/site_kit.js).
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {register} from 'node:module';
 import {test} from 'node:test';
 
@@ -12,13 +12,12 @@ const {updatePenFittings} = await import('../viewer/pen_fittings.js');
 const {hitSurface} = await import('../viewer/surface_paint.js');
 const THREE = await import('three');
 
+const PREVIEWS = JSON.parse(readFileSync(new URL('../viewer/scene_previews.json', import.meta.url), 'utf8'));
 const PEN_PARTS = ['anchor', 'band', 'bay', 'buoy', 'clamp', 'control', 'lamp'];
 
 function penWorld() {
-  const script = 'import json; from qysim.aquaculture import layout; '
-    + 'print(json.dumps([o.as_dict() for o in layout()[0]]))';
-  const text = execFileSync('python', ['-c', script], {cwd: new URL('..', import.meta.url), encoding: 'utf8'});
-  return {obstacles: JSON.parse(text), seabed_depth: 25};
+  // The menu's copy of the site; test_menu_data_fresh.py keeps it equal to the simulator's.
+  return PREVIEWS.find((entry) => entry.key === 'aquaculture_pen').world;
 }
 
 function stubMaterial(kind) {

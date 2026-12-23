@@ -192,12 +192,18 @@ export function installCockpit({send, getState, getWorld, getSession, wsUrl, can
         else{flight.frames.push(frame);flightBytes+=bytes+1;lastRecorded=s.t;if(flight.frames.length>=18000){finishFlight();notify('任務紀錄已達 18,000 筆上限，已下載。');}}
       }
       if(s.model_id&&s.model_id!==lastModel){
-        lastModel=s.model_id;preferredModel=s.model_id;$('vehicleSelect').value=s.model_id;
+        lastModel=s.model_id;
+        preferredModel=s.model_id;
+        $('vehicleSelect').value=s.model_id;
         $('activeVehicleName').textContent=vehicleLabel(s.model_id);
         if(rememberVehicle){try{
           localStorage.setItem('rov.vehicle',s.model_id);
           window.rovDesktop?.rememberModel(s.model_id);
-          const url=new URL(location.href);if(url.searchParams.has('model')){url.searchParams.set('model',s.model_id);history.replaceState(null,'',url);}
+          const url=new URL(location.href);
+          if(url.searchParams.has('model')){
+            url.searchParams.set('model',s.model_id);
+            history.replaceState(null,'',url);
+          }
         }catch{}}
       }
       if(performance.now()-lastUI<200)return;lastUI=performance.now();

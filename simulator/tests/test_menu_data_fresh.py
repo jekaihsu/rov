@@ -12,7 +12,8 @@ from qysim.vehicles import VEHICLE_DEFINITIONS
 from tools.build_menu_previews import catalogue, chapter_entries, vehicle_entry, world_entry
 
 VIEWER = Path(__file__).resolve().parents[1] / 'viewer'
-SITES = ('jacket_inspection', 'aquaculture_pen_inside', 'hull_inspection', 'open_water')    # one of each family
+# One of each family, and the pen that test_site_kits.mjs reads.
+SITES = ('jacket_inspection', 'aquaculture_pen', 'aquaculture_pen_inside', 'hull_inspection', 'open_water')
 ADVICE = 'run simulator/tools/build_menu_previews.py'
 
 

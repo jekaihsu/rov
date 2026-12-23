@@ -52,7 +52,10 @@ function patchAround(mesh,point,reach){
   for(let i=0;i<corners;i+=3){
     const triangle=index?[index.getX(i),index.getX(i+1),index.getX(i+2)]:[i,i+1,i+2];
     box.makeEmpty();
-    for(const corner of triangle)box.expandByPoint(at.fromBufferAttribute(position,corner).applyMatrix4(mesh.matrixWorld));
+    for(const corner of triangle){
+      at.fromBufferAttribute(position,corner).applyMatrix4(mesh.matrixWorld);
+      box.expandByPoint(at);
+    }
     if(box.intersectsSphere(around))near.push(...triangle);
   }
   const patch=new THREE.Mesh(new THREE.BufferGeometry().setIndex(near));
@@ -67,7 +70,9 @@ export function applyVehicleSticker(vehicle,preset='none'){
   if(vehicle.stickerPreset===preset&&vehicle.stickerHull===hull)return;
   const previous=vehicle.stickerGroup;
   if(previous){previous.traverse(o=>o.geometry?.dispose());previous.userData.material?.map?.dispose();previous.userData.material?.dispose();previous.removeFromParent();}
-  vehicle.stickerPreset=preset;vehicle.stickerHull=hull;vehicle.stickerGroup=null;
+  vehicle.stickerPreset=preset;
+  vehicle.stickerHull=hull;
+  vehicle.stickerGroup=null;
   if(!STICKERS[preset]||preset==='none')return;
   vehicle.root.updateWorldMatrix(true,true);
   const group=new THREE.Group();group.name='Vehicle stickers';
@@ -83,12 +88,14 @@ export function applyVehicleSticker(vehicle,preset='none'){
     const hit=ray.intersectObject(hull,true).find(h=>h.object.isMesh&&h.face);
     if(!hit)continue;
     const normal=hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
-    const projector=new THREE.Object3D();projector.position.copy(hit.point);
+    const projector=new THREE.Object3D();
+    projector.position.copy(hit.point);
     // The slope of a level top does not say which way up the sticker goes: there it lies across the hull.
     if(normal.dot(direction)<-LEVEL)projector.up.set(0,0,-1).transformDirection(vehicle.root.matrixWorld);
     projector.lookAt(hit.point.clone().add(normal));
     const size=new THREE.Vector3(width,height,.06);
-    const geometry=new DecalGeometry(patchAround(hit.object,hit.point,size.length()/2),hit.point,projector.rotation,size);
+    const patch=patchAround(hit.object,hit.point,size.length()/2);
+    const geometry=new DecalGeometry(patch,hit.point,projector.rotation,size);
     geometry.applyMatrix4(inverse);
     if(!geometry.attributes.position.count){geometry.dispose();continue;}
     const mesh=new THREE.Mesh(geometry,material);mesh.renderOrder=3;group.add(mesh);

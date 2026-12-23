@@ -103,7 +103,10 @@ export class Cable {
 
   /** Draws the tube along a DrawnPath, which decides where the rings go. */
   follow(path, colorAt = null) {
-    if (path.count < 2) { this.mesh.visible = false; return; }
+    if (path.count < 2) {
+      this.mesh.visible = false;
+      return;
+    }
     path.place(this._p, this._along);
     this._skin(colorAt);
   }

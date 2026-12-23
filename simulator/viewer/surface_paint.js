@@ -91,7 +91,8 @@ export function installSurfacePaint({THREE, scene, camera, renderer, getState, g
     if(!hit?.face){status.textContent='請對準海床或結構物表面；海水與生物無法噴漆。';return;}
     if(hit.point.distanceTo(toWorld(state.pos))>3){status.textContent='距離太遠：請移動到表面 3 m 內。';return;}
     if(blockedBefore(hit)){status.textContent='視線被機身、生物或其他物件擋住，請對準空曠表面。';return;}
-    const normal=hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hitSurface(THREE,hit).matrixWorld)).normalize();
+    const turn=new THREE.Matrix3().getNormalMatrix(hitSurface(THREE,hit).matrixWorld);
+    const normal=hit.face.normal.clone().applyNormalMatrix(turn).normalize();
     if(hit.point.y>=0){status.textContent='請在水下標記表面。';return;}
     send({type:'operation',action:'paint',pos:toNED(hit.point),normal:toNED(normal),radius,color});
     status.textContent='已送出表面標記，等待伺服器確認。';
@@ -160,7 +161,8 @@ export function installSurfacePaint({THREE, scene, camera, renderer, getState, g
       surfaces ||= targets();
       const surface=ray.intersectObjects(surfaces,false)[0];ray.far=Infinity;
       if(!surface)continue; // Retry after the scene geometry becomes available.
-      const geometry=new DecalGeometry(hitSurface(THREE,surface),position,orientation,new THREE.Vector3(mark.radius*2,mark.radius*2,.06));
+      const size=new THREE.Vector3(mark.radius*2,mark.radius*2,.06);
+      const geometry=new DecalGeometry(hitSurface(THREE,surface),position,orientation,size);
       if(!geometry.attributes.position.count){geometry.dispose();continue;}
       const tint=new THREE.Color(mark.color),colors=new Float32Array(geometry.attributes.position.count*3);
       for(let i=0;i<colors.length;i+=3){colors[i]=tint.r;colors[i+1]=tint.g;colors[i+2]=tint.b;}

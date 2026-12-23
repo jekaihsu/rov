@@ -212,7 +212,8 @@ const topMark = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THRE
 topMark.renderOrder = 10; topMark.visible = false; scene.add(topMark);
 
 function loadModel(definition = W?.vehicle || {id:'x1',model:'models/rov.glb'}) {
-  if(definition.gland_body)P(definition.gland_body,GLAND_LOCAL);    // the host's, also for a model that is loaded already
+  // The host's outlet, also for a model that is loaded already.
+  if(definition.gland_body)P(definition.gland_body,GLAND_LOCAL);
   if(activeModelId === definition.id)return;
   activeModelId = definition.id; const generation = ++modelGeneration;
   window.__modelLoaded=false;window.__loadedModelId=null;
@@ -1109,7 +1110,10 @@ async function startIntro(held = false) {
   if (!launchesFromBoat(W) || resultsOpen()) return null;
   introStarts++;
   if (intro) { intro.dispose(); intro = null; }
-  intro = new DeployIntro(scene, { spool: W.spool || [-4, 0, 0], start: startPresentation.introStart(W, S?.pos || [0, 0, 3]), seabed: W.seabed_depth || 30, assets, gland: GLAND_LOCAL });
+  intro = new DeployIntro(scene, {
+    spool: W.spool || [-4, 0, 0], start: startPresentation.introStart(W, S?.pos || [0, 0, 3]),
+    seabed: W.seabed_depth || 30, assets, gland: GLAND_LOCAL
+  });
   intro.showVehicle(() => activeModel?.model);       // the onboard view hides the hull; the intro shows it
   vp.classList.add('intro'); $('skipIntro').hidden = held;
   let wasPaused = !!S?.paused;
