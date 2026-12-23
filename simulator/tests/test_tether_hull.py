@@ -166,6 +166,23 @@ class Geometry(unittest.TestCase):
         self.assertLess(cut_into_hull(line), 0.012)
         self.assertLess(np.linalg.norm(line.v, axis=1).max(), 1.0)
 
+    def test_a_cable_at_rest_in_the_hull_is_pushed_out(self):
+        """A weightless cable laid level through a small hull in still water: the first push finds it sliding at exactly
+        0 m/s. That used to divide by zero and end the tick."""
+        definition = Simulator("open_water", seed=1, model_id="bluerov2_heavy").vehicle.definition
+        gland = np.array(definition.gland_body, float)
+        for ahead, abeam in ((9.0, 0.0), (gland[0], 9.0)):
+            spool = POSITION + [ahead, abeam, gland[2]]
+            line = Tether(still_water(), spool, POSITION + gland, None,
+                          TetherParams(adaptive=True, density=1025.0, reel_mode="hold"), gland_body=gland,
+                          hull=hull_slab(definition))
+            line.layout([spool, POSITION + gland])
+            line.length = float(np.linalg.norm(spool - POSITION - gland))
+            for tick in range(100):
+                line.step(DT, tick * DT, POSITION, IDENTITY, np.zeros(3), np.zeros(3))
+            self.assertTrue(np.isfinite(line.x).all())
+            self.assertGreater(np.linalg.norm(line.hull_force), 0.0)
+
     def test_a_climbing_vehicle_lifts_a_loop_far_along_its_cable(self):
         """A slack loop crosses above the vehicle, 2.4 to 4.6 m along the cable, and the vehicle climbs 2 m through its
         place. The loop used to pass through the hull."""
