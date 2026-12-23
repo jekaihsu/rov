@@ -1,4 +1,4 @@
-"""The scene tool behind docs/reference/tether-improvement.md: its taut stop ends where thrust and length say it must."""
+"""The scene tool of docs/reference/tether-improvement.md: its taut stop ends where thrust and length say."""
 import contextlib
 import io
 import math
