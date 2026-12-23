@@ -72,3 +72,42 @@ for (const {assets, levels} of [{assets: 'generic', levels: [0, 1, 2]}, {assets:
     }
   });
 }
+
+// Middle of the triangles of a sticker that show the most from above, in the world.
+function largestPlaces(sticker, count) {
+  const {position} = sticker.geometry.attributes;
+  const triangles = [];
+  for (let i = 0; i < position.count; i += 3) {
+    const corners = [0, 1, 2].map(function corner(k) {
+      return new THREE.Vector3().fromBufferAttribute(position, i + k).applyMatrix4(sticker.matrixWorld);
+    });
+    const triangle = new THREE.Triangle(...corners);
+    const seen = triangle.getArea() * triangle.getNormal(new THREE.Vector3()).y;
+    triangles.push({seen, middle: triangle.getMidpoint(new THREE.Vector3())});
+  }
+  triangles.sort(function largestFirst(a, b) { return b.seen - a.seen; });
+  return triangles.slice(0, count).map(function place({middle}) { return middle; });
+}
+
+// A dive starts with the second level of the hull; the finest one arrives when a camera comes close. Its surface lies
+// up to a millimetre further out.
+test('the stickers stay on top when the finest hull of the x1 arrives', async function lateHull() {
+  const vehicle = await createVehicleModel('x1', {assets: 'training', coverDistance: 4});
+  applyVehicleSticker(vehicle, 'hazard');
+  const first = vehicle.stickerGroup;
+  applyVehicleSticker(vehicle, 'hazard');
+  assert.equal(vehicle.stickerGroup, first, 'nothing new, nothing to do');
+  await vehicle.ensureCover(1.2);
+  applyVehicleSticker(vehicle, 'hazard');
+  vehicle.root.updateMatrixWorld(true);
+  const finest = vehicle.model.getObjectByName('LOD0');
+  assert.equal(vehicle.stickerGroup.children.length, 2);
+  const caster = new THREE.Raycaster();
+  for (const sticker of vehicle.stickerGroup.children) {
+    for (const place of largestPlaces(sticker, 12)) {
+      caster.set(place.clone().setY(place.y + 1), new THREE.Vector3(0, -1, 0));
+      const above = 1 - caster.intersectObject(finest, true)[0].distance;
+      assert.ok(above < 5e-5, `${(1000 * above).toFixed(2)} mm of hull above the sticker`);
+    }
+  }
+});
