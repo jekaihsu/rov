@@ -60,6 +60,10 @@ def main():
                     p95, p99 = np.percentile(costs, [95, 99])
                     print(f"  {label}: p95={p95:.3f}, p99={p99:.3f}, max={max(costs):.3f}, "
                           f">2 ms={sum(costs > 2)}/{len(costs)}, >10 ms={sum(costs > 10)}/{len(costs)}")
+            if result.name == "coupled_stability":
+                # Information only: how often the last bit of slack is pulled out. Rounding moves the count (bench.md).
+                gland = result.rows[:, result.columns.index("gland_N")]
+                print(f"  gland_N: ticks above 1 N={np.count_nonzero(gland > 1)}/{len(gland)}, max={max(gland):.2f}")
     return int(not success)
 
 
