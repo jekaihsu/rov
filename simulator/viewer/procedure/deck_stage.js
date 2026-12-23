@@ -131,10 +131,10 @@ export function createDeckStage({getIntro, rov, getRotors}) {
   function placeVehicleParts(shape) {
     const half = shape.half;
     built = half.clone();
-    const top = half.y + .012;
-    leds[0].position.set(.05, top, -half.z * .55);
-    leds[1].position.set(-.05, top, -half.z * .55);
-    leds[2].position.set(0, top, -half.z * .62);
+    [[.05, .55], [-.05, .55], [0, .62]].forEach(function seat([x, aft], i) {
+      const z = -half.z * aft;
+      leds[i].position.set(x, surfaceHeight(rov, x, z, half.y) + .012, z);
+    });
     lampGroup.clear();
     for (const point of shape.lamps) {
       const lamp = new THREE.SpotLight(0xfff4e0, 0, 7, .62, .55, 1.6);

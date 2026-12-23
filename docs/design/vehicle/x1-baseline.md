@@ -1,6 +1,10 @@
 # X1 training model: the quality bar
 
-`simulator/viewer/models/rov.glb` is the internal training edition's X1 reconstruction. The user set it as
+> This page describes the reconstruction that set the bar. `rov.glb` is now made from the project's own CAD
+> assembly; see "X1 training model" in [`README.md`](README.md), and the before/after pictures in
+> [`../detailed-models/`](../detailed-models/). The numbers and part lists below belong to the replaced file.
+
+`simulator/viewer/models/rov.glb` was the internal training edition's X1 reconstruction. The user set it as
 the minimum quality for any vehicle model. These figures were measured on the file at `main` (`afc3319`)
 by reading the GLB JSON chunk (`cad/pack_observation_rov.py` → `describe()`) and by loading it through
 `createVehicleModel()` in Chromium (`simulator/tools/render_vehicle_compare.py`).

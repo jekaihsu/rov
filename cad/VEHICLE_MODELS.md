@@ -1,6 +1,6 @@
 # ROV model provenance and rebuilding
 
-The X1 uses the existing project reconstruction. The first generic Falcon approximation has been superseded by `build_falcon_reference.py`, reconstructed against official Saab photographs of the Falcon with a five-function manipulator skid. Its distinguishing geometry includes white polypropylene side plates with three upper slots, sculpted twin yellow shoulders with vent bores, red deck castings and bumpers, black thruster shrouds with red propellers, a high central camera, two lower LED lamps, an equipment skid and a scanning-sonar cage. This is still a photograph-based reconstruction; factory dimensional CAD has not been supplied. BlueROV2 Heavy currently remains an estimated study model pending replacement with verified manufacturer geometry.
+The X1 is the project's own concept shape, drawn from its own CAD assembly (see below). The first generic Falcon approximation has been superseded by `build_falcon_reference.py`, reconstructed against official Saab photographs of the Falcon with a five-function manipulator skid. Its distinguishing geometry includes white polypropylene side plates with three upper slots, sculpted twin yellow shoulders with vent bores, red deck castings and bumpers, black thruster shrouds with red propellers, a high central camera, two lower LED lamps, an equipment skid and a scanning-sonar cage. This is still a photograph-based reconstruction; factory dimensional CAD has not been supplied. BlueROV2 Heavy currently remains an estimated study model pending replacement with verified manufacturer geometry.
 
 The Falcon arm is now an articulated GLB hierarchy containing pantograph plates, hydraulic cylinders, hoses and hooked jaws. The viewer animates the authored joints rather than drawing a generic arm. Joint distances and mount coordinates are checked against the server mechanics. Link motion, loads and internal equipment dimensions remain simulation estimates.
 
@@ -29,18 +29,23 @@ Outputs: `cad/bluerov2_heavy.blend`, `cad/falcon.blend`, and matching `simulator
 version (`cad/build_observation_rov.py`, `cad/pack_observation_rov.py`) is no longer shipped. Design notes, the asset report and
 side-by-side renders against the X1 are in `docs/design/vehicle/README.md`.
 
-## X1 training LODs (I1)
+## X1 training model
 
-The training `rov.glb` is packed by `cad/pack_x1_rov.py` (glTF-Transform): static meshes are joined by
-material (draw calls ≤ 40) while the six `role: rotor` propeller empties stay independent. Sidecars
-`rov_lod1.glb` (~80k tris) and `rov_lod2.glb` (~20k) feed a `THREE.LOD` in `vehicle_models.js`; peer
-vehicles start at LOD1. Re-run after replacing the baseline:
+`rov.glb`, `rov_lod1.glb` and `rov_lod2.glb` are made from the project's own CAD assembly of the X1 by
+`cad/pack_detailed_models.py x1` (`cad/detailed_x1.py`). Bodies that cannot be seen are left out, screws and cables
+are drawn again from their axes, the rest is simplified. There are no textures: each part has one colour, and the
+shade is baked into the vertices. Still parts are joined by material (draw calls ≤ 40), while the six `role: rotor`
+propeller empties stay independent. The three files feed a `THREE.LOD` in `vehicle_models.js`; peer vehicles start
+at LOD1.
 
 ```bash
-cp simulator/viewer/models/rov.glb simulator/output/x1-lod/baseline/rov.glb   # only when intentionally updating the bar
-python cad/pack_x1_rov.py
-python simulator/tools/render_x1_lod_compare.py
+python cad/pack_detailed_models.py x1 --sources <folder with x1.npz>
 ```
 
-Report: `docs/design/vehicle/x1-lod-report.json`. LOD0 may exceed 2 MB because joining shared thruster
-instances duplicates geometry that the pre-I1 file instanced.
+Report: `docs/design/vehicle/x1-lod-report.json`. LOD0 exceeds 2 MB: its six thrusters carry their guards, propellers
+and screw heads as geometry.
+
+The shape is a concept of our own. Outer dimensions, covers and fittings are not measured on the real vehicle, and the
+thrusters, lamps and camera follow the `x1` definition in `simulator/qysim/vehicles.py`. The earlier reconstruction and
+its packer (`cad/pack_x1_rov.py`, `simulator/tools/render_x1_lod_compare.py`) are kept for reference and no longer
+produce a shipped file.
