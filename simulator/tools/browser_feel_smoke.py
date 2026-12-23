@@ -17,6 +17,10 @@ OBSERVE = """async ([muted, baseline]) => {
   for (const id of ['contactVideo','crewCalls','idleCalls','padHaptics','contactSound','strainSound']) {
     if (!baseline) prefs.set(id, !muted);
   }
+  // The vehicle drifts from the first second and may just have pulled on its cable: a sound that was already on
+  // fades out within some tenths of a second. Listen after that, by the clock of the sound itself.
+  const switched = audio.ctx.currentTime;
+  while (audio.ctx.currentTime < switched + 0.6) await new Promise(done => setTimeout(done, 50));
   window.pulses.length = 0;
   const evidence = window.evidence = {hits: [], gain: 0, lines: [], shake: 0, pulls: 0};
   const impact = audio.impact.bind(audio);
