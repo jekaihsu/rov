@@ -8,6 +8,7 @@ import {FLEET} from '../viewer/career/save.js';
 register('../tools/three_resolve_hooks.mjs', import.meta.url);
 const THREE = await import('three');
 const {createVehicleModel} = await import('../viewer/vehicle_models.js');
+const {configureRenderQuality} = await import('../viewer/render_quality.js');
 globalThis.document = {baseURI: new URL('../viewer/', import.meta.url).href};
 globalThis.fetch = async function localFile(url) {
   return new Response(await readFile(new URL(url, document.baseURI)));
@@ -40,37 +41,78 @@ test('front windows reveal the existing lenses and reflectors in a single pass',
   vehicle.dispose();
 });
 
-test('a camera that comes close fetches the finest hull, one far away the coarsest', async function streaming() {
+// The picture quality a player chose. Of the renderer it only needs the shadow switch and the pixel ratio.
+function choose(quality) {
+  configureRenderQuality({shadowMap: {}, setPixelRatio() {}}, quality);
+}
+
+// An outside camera in front of a dive's X1, and what the renderer does with a LOD in every frame.
+async function diveView() {
   const vehicle = await createVehicleModel(FLEET[0], {assets: 'training'});
   assert.ifError(vehicle.loadError);
   const levels = vehicle.model.getObjectByName('TrainingLOD');
-  assert.deepEqual(levels.children.map(level => level.name), ['LOD1']);
   const camera = new THREE.PerspectiveCamera();
-  async function drawnFrom(metres, name) {
+  function place(metres) {
     camera.position.set(0, 0, metres);
     vehicle.root.updateMatrixWorld(true);
     camera.updateMatrixWorld(true);
-    // What the renderer does with a LOD in every frame.
-    for (let wait = 0; wait < 200 && !levels.getObjectByName(name); wait++) {
+  }
+  function drawnLevel() {
+    levels.update(camera);
+    return levels.levels[levels.getCurrentLevel()].object.name;
+  }
+  // Draws until a level has arrived, or for a number of frames when none is named.
+  async function draw(frames, name) {
+    for (let frame = 0; frame < frames && !(name && levels.getObjectByName(name)); frame++) {
       levels.update(camera);
       await new Promise(done => setTimeout(done, 10));
     }
-    levels.update(camera);
-    assert.equal(levels.levels[levels.getCurrentLevel()].object.name, name);
   }
+  function loaded() {
+    return levels.children.map(level => level.name).sort();
+  }
+  return {vehicle, place, draw, drawnLevel, loaded};
+}
+
+test('at high quality a close camera fetches the finest hull, one far away the coarsest', async function streaming() {
+  choose('high');
+  const view = await diveView();
+  assert.deepEqual(view.loaded(), ['LOD1']);
   // Passing by does not fetch anything.
-  camera.position.set(0, 0, 1.2);
-  vehicle.root.updateMatrixWorld(true);
-  camera.updateMatrixWorld(true);
-  levels.update(camera);
+  view.place(1.2);
+  view.drawnLevel();
   await new Promise(done => setTimeout(done, 100));
-  levels.update(camera);
+  view.drawnLevel();
   await new Promise(done => setTimeout(done, 100));
-  assert.equal(levels.children.length, 1);
-  await drawnFrom(1.2, 'LOD0');
-  await drawnFrom(60, 'LOD2');
-  await drawnFrom(4, 'LOD1');
-  vehicle.dispose();
+  assert.deepEqual(view.loaded(), ['LOD1']);
+  for (const [metres, name] of [[1.2, 'LOD0'], [60, 'LOD2'], [4, 'LOD1']]) {
+    view.place(metres);
+    await view.draw(200, name);
+    assert.equal(view.drawnLevel(), name);
+  }
+  view.vehicle.dispose();
+  choose('auto');
+});
+
+test('below high quality the hull stays with its first level, however close the camera', async function standard() {
+  choose('medium');
+  const view = await diveView();
+  view.place(1.2);
+  await view.draw(70);
+  assert.deepEqual(view.loaded(), ['LOD1']);
+  assert.equal(view.drawnLevel(), 'LOD1');
+  // The quality may change during a dive. A finest hull that is there already is not drawn below high either.
+  choose('high');
+  await view.draw(200, 'LOD0');
+  assert.equal(view.drawnLevel(), 'LOD0');
+  for (const quality of ['medium', 'low', 'performance', 'auto']) {
+    choose(quality);
+    assert.equal(view.drawnLevel(), 'LOD1', quality);
+  }
+  view.place(60);
+  await view.draw(200, 'LOD2');
+  assert.equal(view.drawnLevel(), 'LOD2');
+  view.vehicle.dispose();
 });
 
 function checkRotor(rotor, root) {

@@ -4,7 +4,9 @@ import { loadGLTF } from './glb.js';
 import { fitCompactThrusters } from './vehicle_details.js';
 import { genericVehicleUrl } from './asset_config.js';
 import { loadWorkArm } from './work_arm.js';
-import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchLodQuality } from './model_lod.js';
+import {
+  FALCON_LOD, HEAVY_LOD, levelIndexForDistance, nearestCover, releaseLodQuality, watchLodQuality,
+} from './model_lod.js';
 
 const point = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
 const defaults = {
@@ -218,7 +220,8 @@ function effectiveLodTable(levels, minLod) {
  * the nearest loaded level's detail. options.lod >= 1 skips nearer static levels so
  * peer vehicles start at LOD1 and may still drop to LOD2 by distance.
  * Only the level that covers `coverMetres` is fetched up front. Further levels
- * load when ensureCover or a camera that draws the vehicle asks for them.
+ * load when ensureCover or a camera that draws the vehicle asks for them. Below high
+ * quality the first level is also the finest that a camera can ask for.
  * Quality mode scales the authored distances (model_lod.js).
  */
 async function loadRotorLod(levels, minLod, label, coverMetres) {
@@ -231,6 +234,8 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   const lod = new THREE.LOD();
   lod.name = label + 'LOD';
   lod.frustumCulled = false;
+  const initial = Number.isFinite(coverMetres) ? coverMetres : INITIAL_COVER_METRES;
+  lod.userData.nearestCover = initial;
   wrap.add(lod);
 
   const have = new Array(table.length).fill(false);
@@ -341,7 +346,8 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   lod.update = function followCamera(camera) {
     THREE.LOD.prototype.update.call(this, camera);
     probe.setFromMatrixPosition(this.matrixWorld);
-    const metres = seenFrom.setFromMatrixPosition(camera.matrixWorld).distanceTo(probe) / camera.zoom;
+    const seen = seenFrom.setFromMatrixPosition(camera.matrixWorld).distanceTo(probe) / camera.zoom;
+    const metres = Math.max(seen, nearestCover(this));
     const index = levelIndexForDistance(table, metres);
     const now = performance.now();
     if (index !== inRange) {
@@ -355,7 +361,6 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
     alive = false;
   };
 
-  const initial = Number.isFinite(coverMetres) ? coverMetres : INITIAL_COVER_METRES;
   await ensureCover(initial);
   if (!have.some(Boolean)) throw new Error(`${label} LOD failed to load`);
   return wrap;
@@ -377,6 +382,7 @@ function trainingX1Centre(model, loadError) {
  * Load an independent vehicle instance. Lighting intentionally lives outside root.
  * options.assets ('training' | 'generic') overrides the ?assets= query; options.lod picks a LOD.
  * options.coverDistance (metres) is the first level to fetch; omitted starts at 4 m (title and chase).
+ * A camera that comes closer than that gets a finer level at high and ultra quality only.
  */
 export async function createVehicleModel(definition='x1', options={}) {
   const id=typeof definition==='string'?definition:definition.id || 'x1';
