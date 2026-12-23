@@ -430,6 +430,7 @@ def _raycast(origins, directions, max_range, mask, seabed, terrain_on, origin_x,
     hit = np.zeros(count, np.bool_)
     done = np.zeros(count, np.bool_)
     points = np.empty((count, 3))
+    with_seabed = np.int64(1)       # a plain 1 would compile the whole of _scene_sdf a second time
     for _step in range(128):
         active = 0
         for i in range(count):
@@ -442,7 +443,7 @@ def _raycast(origins, directions, max_range, mask, seabed, terrain_on, origin_x,
         if active == 0:
             break
         dist, _normal, _index = _scene_sdf(
-            points, 1, mask, seabed, terrain_on, origin_x, origin_y, spacing, depths,
+            points, with_seabed, mask, seabed, terrain_on, origin_x, origin_y, spacing, depths,
             cyl_a, cyl_ab, cyl_den, cyl_r, cyl_lo, cyl_hi, cyl_index,
             box_c, box_h, box_r, box_lo, box_hi, box_index,
             wall_p, wall_n, wall_t, wall_width, wall_top, wall_index,
@@ -472,7 +473,7 @@ def _raycast(origins, directions, max_range, mask, seabed, terrain_on, origin_x,
         points[i, 1] = origins[i, 1] + direction[i, 1] * travel[i]
         points[i, 2] = origins[i, 2] + direction[i, 2] * travel[i]
     _dist, normal, index = _scene_sdf(
-        points, 1, mask, seabed, terrain_on, origin_x, origin_y, spacing, depths,
+        points, with_seabed, mask, seabed, terrain_on, origin_x, origin_y, spacing, depths,
         cyl_a, cyl_ab, cyl_den, cyl_r, cyl_lo, cyl_hi, cyl_index,
         box_c, box_h, box_r, box_lo, box_hi, box_index,
         wall_p, wall_n, wall_t, wall_width, wall_top, wall_index,

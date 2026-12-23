@@ -31,6 +31,8 @@ RAILS = {
     'compact': (175, 62, 90), 'work': (64, 43, 120),
 }
 TOOLS = ('laser_scaler', 'imaging_sonar', 'cp_probe', 'ut_gauge', 'gripper')
+# The game draws these from the detailed CAD instead (cad/pack_detailed_models.py). They stay editable here.
+DETAILED = ('imaging_sonar', 'cp_probe', 'ut_gauge')
 PALETTE = {
     'Steel': ('b4c3c3', .31, .68), 'Elastomer': ('19272c', .73, .02), 'Alloy': ('526872', .41, .43),
     'Safety paint': ('e8a032', .39, .18), 'Optic': ('b83923', .14, .33), 'Bronze': ('bd8c54', .32, .64),
@@ -375,6 +377,8 @@ def export():
     for key, root in sorted(roots.items()):
         data, metrics = encode(root, graph)
         report[key] = metrics
+        if key in DETAILED:
+            continue
         lines.append(f"  {key}: [{metrics['vertices']},")
         for i in range(0, len(data), 104):
             suffix = ' +' if i + 104 < len(data) else '],'

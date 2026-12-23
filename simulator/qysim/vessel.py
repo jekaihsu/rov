@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from .flow import wave_number
+from ._flow_accel import waterplane
 from .physics import G, RHO, q_from_euler
 
 # The GLB in cad/build_support_vessel.py is 11.6 m long, at most 3.9 m wide, with a 0.62 m draft.
@@ -25,31 +25,16 @@ MAX_EXCURSION = 2.0
 YAW_STIFFNESS = MOORING_STIFFNESS * 4.5 ** 2  # symmetric horizontal restraints, 4.5 m each side of centre
 
 
-def _footprint(phase_span):
-    """Mean cos(u s) and best-fit slope of sin(u s) over -1 <= s <= 1, u = phase_span."""
-    u = phase_span
-    if abs(u) < 1e-4:
-        return 1.0 - u * u / 6, u * (1.0 - u * u / 10)
-    mean = math.sin(u) / u
-    return mean, 3 * (mean - math.cos(u)) / u
-
-
 def _wave_plane(profile, depth, pos, heading):
-    """Integrate Airy surface samples over the waterplane, returning down, roll and pitch targets."""
+    """Integrate Airy surface samples over the waterplane, returning down, roll and pitch targets.
+
+    Works for a regular wave and for a sea of many: waves shorter than the boat average out over its waterplane.
+    """
     wave = profile.wave
     if wave is None or wave.height_m == 0:
         return 0.0, 0.0, 0.0
-    omega = math.tau / wave.period_s
-    k = wave_number(omega, depth if depth > 0 else math.inf)
-    bearing = math.radians(wave.direction_deg)
-    phase = k * (pos[0] * math.cos(bearing) + pos[1] * math.sin(bearing)) - omega * profile._clock
-    along, along_slope = _footprint(k * math.cos(bearing - heading) * LENGTH / 2)
-    across, across_slope = _footprint(k * math.sin(bearing - heading) * BEAM / 2)
-    # Surface down = -H/2 cos(phase), whose time derivative matches AiryWave.velocity at depth zero.
-    # Small-angle waterplane down = heave + y*roll - x*pitch in forward/right coordinates.
-    heave = -0.5 * wave.height_m * math.cos(phase) * along * across
-    slope = wave.height_m * math.sin(phase)
-    return heave, slope * along * across_slope / BEAM, -slope * across * along_slope / LENGTH
+    return waterplane(wave.components(depth), float(pos[0]), float(pos[1]), profile._clock, heading,
+                      LENGTH / 2, BEAM / 2)
 
 
 class _Mode:

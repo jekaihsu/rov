@@ -1,11 +1,12 @@
 """Tether against a moving support vessel, including contacts inside spans and broken ends."""
 import unittest
+from unittest import mock
 
 import numpy as np
 
-from qysim import vessel_contact
+from qysim import scenarios, vessel_contact
 from qysim.engine import Simulator
-from qysim.physics import q_matrix
+from qysim.physics import KNOT, q_matrix
 from qysim.tether import Tether, TetherParams
 from qysim.vessel import FAIRLEAD_ARM, SupportVessel
 from qysim.vessel_contact import _clearance, fairlead_drop, vessel_cable_contact
@@ -73,7 +74,8 @@ class VesselCableTests(unittest.TestCase):
         planes(line).resolve(line, .001, 0)
         self.assertAlmostEqual(line.v[1, 0], 1.)
 
-    def test_settling_a_downstream_bight_clears_the_steel_without_extra_payout(self):
+    def settle_the_bight(self, tension_limit):
+        """Start the scene, run ten ticks and return the simulator."""
         sim = Simulator("monopile_current", seed=7, support_vessel=True)
         line = sim.tether
         ship = sim.vessel
@@ -85,11 +87,35 @@ class VesselCableTests(unittest.TestCase):
             points = np.vstack([np.linspace(a, b, 201) for a, b in zip(x[:3], x[1:4])])
             # Independent 4 mm sampling. Allow discretisation within the 30 mm guard.
             self.assertGreater(_clearance(points, np.zeros(len(points)))[0].min(), .02)
-            self.assertLess(line.tension_max, 5.)
+            self.assertLess(line.tension_max, tension_limit)
         self.assertFalse(line.broken)
+        return sim
+
+    def test_settling_a_downstream_bight_clears_the_steel_without_extra_payout(self):
+        # Steady 0.5 m/s without the monopile. The 5 N limit dates from a flow model that left the water behind the
+        # pile almost at rest (0.25 m/s along this cable); the scene as shipped has its own test below.
+        shipped = scenarios.build
+
+        def open_water(key, seed):
+            scene = shipped(key, seed)
+            scene.obstacles = []
+            scene.current.turbulence = 0.
+            for layer in ("surface_kn", "mid_kn", "bottom_kn"):
+                setattr(scene.current, layer, .5 / KNOT)
+            return scene
+
+        with mock.patch.object(scenarios, "build", open_water):
+            sim = self.settle_the_bight(5.)
+        line = sim.tether
+        ship = sim.vessel
         # No vertical lead can fit on a line with no available slack.
         tight = np.array([ship.spool, ship.spool + [.5, 0., .1], ship.spool + [1., 0., .2]])
         self.assertIsNone(fairlead_drop(ship, tight, 1.02, line.p.node_radius))
+
+    def test_settling_in_the_measured_wake_of_the_monopile(self):
+        # 0.7 m/s and eddies along the cable press it against the rudder guard. The same cable in a steady, uniform
+        # 0.75 m/s reaches 6 N there.
+        self.settle_the_bight(10.)
 
     def test_long_span_sliding_across_rudders_loses_energy_and_accumulates_wear(self):
         # Both free nodes miss the rudders. Only points inside the central span hit their bottoms.

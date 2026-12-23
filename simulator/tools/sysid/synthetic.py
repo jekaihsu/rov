@@ -38,6 +38,8 @@ def generate(destination, seed=51):
                                'linear_drag': vehicle.p.linear_drag[axis_index],
                                'quadratic_drag': vehicle.quad_drag[axis_index],
                                'thrust_linear': vehicle.authority[axis_index], 'thrust_quadratic': 0}
+        if axis == 'surge' and vehicle.astern_drag is not None:
+            meta['truth'][axis]['quadratic_drag_astern'] = vehicle.astern_drag
         for u in [-1, -.75, -.5, -.25, .25, .5, .75, 1]:
             for _ in range(3):
                 anchors.append({'axis': axis, 'command': u,

@@ -4,6 +4,9 @@ Usage (from the repository root or anywhere):
   python simulator/tools/build_support_assets.py [vessel] [crew] [--work DIR]
   python simulator/tools/build_support_assets.py --report       # texture memory of the committed GLBs only
 
+The work boat's winch, A-frame and pilot console come from cad/deck_gear.glb (cad/pack_detailed_models.py deck)
+and are joined to the boat before compression.
+
 Steps per asset: run the Blender generator in cad/ (needs `import bpy`, e.g. `pip install bpy`, or Blender's
 own Python), then compress with gltf-transform via npx (MIT): dedup, prune, per-variant texture downscaling
 (resize), WebP textures (EXT_texture_webp) and meshopt geometry (EXT_meshopt_compression, decoded by the
@@ -16,6 +19,7 @@ if a budget is exceeded.
 import argparse
 import io
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -27,6 +31,9 @@ ROOT = Path(__file__).resolve().parents[2]
 MODELS = ROOT / 'simulator' / 'viewer' / 'models'
 GLTF_TRANSFORM = '@gltf-transform/cli@4.5.1'
 MIB = 1024 * 1024
+GEAR_MODULES = ROOT / 'simulator' / 'output' / 'detailed-models'
+GEAR_PACKAGES = ('@gltf-transform/core@4.5.1', '@gltf-transform/extensions@4.5.1', '@gltf-transform/functions@4.5.1',
+                 'meshoptimizer@0.22.0', 'sharp@0.34.5')
 
 # Maximum texture edge per texture-name pattern. Detail that is invisible at intro / review distances
 # (transom, deck, worn paint, brushed metal, canopy fabric, lettering, deck monitor) is downscaled in every variant.
@@ -52,6 +59,7 @@ HIGH_TEXTURES = (
 ASSETS = {
     'vessel': {
         'script': 'cad/build_support_vessel.py',
+        'gear': 'cad/deck_gear.glb',
         'max_tris': 120_000,
         'variants': (
             {'out': 'workboat.glb', 'textures': STANDARD_TEXTURES, 'max_gpu_mib': 32},
@@ -82,6 +90,17 @@ def compress(raw, out, textures):
     npx('webp', str(staged), str(staged), '--quality', WEBP_QUALITY)
     npx('meshopt', str(staged), str(out), '--level', 'medium')
     staged.unlink()
+
+
+def join_gear(raw, gear):
+    """Put the deck gear into the boat's LOD groups. Uses the packages of cad/pack_detailed_models.py."""
+    if not (GEAR_MODULES / 'node_modules').exists():
+        subprocess.run(['npm', 'install', '--prefix', str(GEAR_MODULES), '--no-save', '--no-package-lock',
+                        *GEAR_PACKAGES], check=True)
+    joined = raw.with_name(raw.stem + '_joined.glb')
+    subprocess.run(['node', str(ROOT / 'cad' / 'pack_detailed_models.mjs'), 'attach', str(raw), str(gear), str(joined)],
+                   check=True, env=dict(os.environ, ROV_PACK_MODULES=str(GEAR_MODULES / 'node_modules')))
+    return joined
 
 
 def read_glb(path):
@@ -129,6 +148,8 @@ def build(name, work):
     raw = work / f'{name}_raw.glb'
     subprocess.run([sys.executable, str(ROOT / spec['script']), str(raw), '--textures', str(work / f'{name}_tex')],
                    check=True, cwd=ROOT)
+    if spec.get('gear'):
+        raw = join_gear(raw, ROOT / spec['gear'])
     for variant in spec['variants']:
         out = MODELS / variant['out']
         compress(raw, out, variant['textures'])

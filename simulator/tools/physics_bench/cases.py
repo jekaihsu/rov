@@ -206,17 +206,20 @@ def cable(length, current):
     line = Tether(w, np.zeros(3), v.s.pos + gland, length, gland_body=gland)
     line.settle(2, v.s.pos, v.s.q)
     rows = []
+    # The gauge reads the largest tension within a tick; ``pull`` is the force on the vehicle over the whole tick.
+    pull = []
     for i in range(1000):
         w.current.step_gust(DT)
         v.current_ned = w.current_at(v.s.pos)
         wrench = line.step(DT, i * DT, v.s.pos, v.s.q, v.world_velocity())
         v.step(DT, np.zeros_like(v.s.thrust), wrench)
         rows.append(((i + 1) * DT, line.tension_rov, np.hypot(v.s.pos[0] - 4, v.s.pos[1])))
+        pull.append(np.linalg.norm(wrench[:3]))
     if line.broken:
         raise ValueError("cable broke")
     data = np.asarray(rows)
     return trace(f"cable_{length}m_{current}ms", ("time_s", "gland_N", "drift_m"), rows,
-                 peak_N=max(data[:, 1]), mean_N=data[:, 1].mean(), drift_m=data[-1, 2])
+                 peak_N=max(data[:, 1]), mean_N=data[:, 1].mean(), pull_mean_N=np.mean(pull), drift_m=data[-1, 2])
 
 
 def impact(speed):
@@ -356,15 +359,20 @@ def coupled_stability():
     gland_n = rows[:, 4]
     # The whole-run tension peak and its time are not used: several late snap spikes are within a few
     # percent of each other and their heights depend on that amplified rounding, so the maximum jumps
-    # between them. The first forward and first reverse thrust cycles finish before the traces part,
-    # and each holds one dominant snap, so their peaks are well posed (bench.md, "張力統計").
+    # between them. The peaks of the first forward and the first reverse thrust cycle differ by nothing and by
+    # 0.3 % between kernels (bench.md, "張力統計改版" and "飛行模型與纜線換版").
     forward = gland_n[:SNAP_CYCLE]
     reverse = gland_n[SNAP_CYCLE:2 * SNAP_CYCLE]
+    # The RMS is taken over one-second means. Now and then the vehicle uses up the slack beside it and the last
+    # piece pulls 3 to 5 N for about three ticks. How high depends on rounding, and those few ticks move the RMS of
+    # the raw reading by 0.9 % between BLAS kernels, too much for a 5 % band.
+    seconds = gland_n.reshape(-1, round(1 / DT)).mean(axis=1)
     return trace("coupled_stability", ("time_s", "hull_kinetic_J", "depth_m", "excursion_m", "gland_N"),
                  rows, peak_J=max(kinetic_j), mean_J=float(np.mean(kinetic_j)),
-                 max_excursion_m=max(rows[:, 3]), mean_N=float(np.mean(gland_n)),
-                 rms_N=float(np.sqrt(np.mean(gland_n ** 2))), snap_fwd_N=float(np.max(forward)),
-                 snap_fwd_time_s=float(rows[np.argmax(forward), 0]), snap_rev_N=float(np.max(reverse)))
+                 max_excursion_m=max(rows[:, 3]), rms_excursion_m=float(np.sqrt(np.mean(rows[:, 3] ** 2))),
+                 mean_N=float(np.mean(gland_n)), rms_1s_N=float(np.sqrt(np.mean(seconds ** 2))),
+                 snap_fwd_N=float(np.max(forward)), snap_fwd_time_s=float(rows[np.argmax(forward), 0]),
+                 snap_rev_N=float(np.max(reverse)))
 
 
 def full_speed():

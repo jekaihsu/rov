@@ -2,6 +2,7 @@
 import {saveReplay} from './replay_store.js';
 import {configureRenderQuality} from './render_quality.js';
 import {vehicleName, vehicleRole} from './fleet_names.js';
+import {withoutFineFlow} from './flow_field.js';
 import {trailerParamEnabled} from './trailer/recording.js';
 const $ = id => document.getElementById(id);
 export function downloadFile(name, blob) {
@@ -139,6 +140,7 @@ export function installCockpit({send, getState, getWorld, getSession, wsUrl, can
     if(flight){finishFlight();return;}
     if(!getWorld()||!getState()){notify('連線後才能記錄');return;}
     flight={title:'巡檢任務',model_id:getState().model_id,world:structuredClone(getWorld()),frames:[structuredClone(getState())],script:[]};lastRecorded=getState().t;$('recordFlight').textContent='停止並下載回放';
+    flight.frames[0]=withoutFineFlow(flight.frames[0]);
     flightBytes=byteLength(flight);
   };
   $('exportMission').onclick=()=>{
@@ -185,9 +187,24 @@ export function installCockpit({send, getState, getWorld, getSession, wsUrl, can
     update(s){
       if(flight && (s.t<lastRecorded || flight.model_id!==s.model_id || flight.world.scenario?.key!==getWorld()?.scenario?.key || flight.world.scenario?.seed!==getWorld()?.scenario?.seed))finishFlight();
       if(flight && s.t-lastRecorded>=.1){
-        const frame=structuredClone(s),bytes=byteLength(frame);
+        const frame=structuredClone(withoutFineFlow(s)),bytes=byteLength(frame);
         if(flightBytes+bytes>90*1024*1024){finishFlight();notify('任務紀錄已達檔案大小上限，已下載。');}
         else{flight.frames.push(frame);flightBytes+=bytes+1;lastRecorded=s.t;if(flight.frames.length>=18000){finishFlight();notify('任務紀錄已達 18,000 筆上限，已下載。');}}
+      }
+      if(s.model_id&&s.model_id!==lastModel){
+        lastModel=s.model_id;
+        preferredModel=s.model_id;
+        $('vehicleSelect').value=s.model_id;
+        $('activeVehicleName').textContent=vehicleLabel(s.model_id);
+        if(rememberVehicle){try{
+          localStorage.setItem('rov.vehicle',s.model_id);
+          window.rovDesktop?.rememberModel(s.model_id);
+          const url=new URL(location.href);
+          if(url.searchParams.has('model')){
+            url.searchParams.set('model',s.model_id);
+            history.replaceState(null,'',url);
+          }
+        }catch{}}
       }
       if(performance.now()-lastUI<200)return;lastUI=performance.now();
       const room=s.room; $('roomStatus').textContent=room?`房間 ${room.id} · ${room.players?.length||s.vehicles?.length||1}/${room.capacity||3} 人`:'單機／回放';
@@ -199,15 +216,6 @@ export function installCockpit({send, getState, getWorld, getSession, wsUrl, can
       if(!a?.available||s.controller)$('armMode').checked=false;
       $('armStatus').textContent=(a?.status||'')+(s.controller?' · USB 遙控器仍負責駕駛':'');
       $('missionStatus').textContent=`${s.operations?.markers?.length||0} 個標記 · ${s.operations?.waypoints?.length||0} 個航點${s.operations?.altitude!=null?` · 定高 ${s.operations.altitude} m`:''}`;
-      if(s.model_id&&s.model_id!==lastModel){
-        lastModel=s.model_id;preferredModel=s.model_id;$('vehicleSelect').value=s.model_id;
-        $('activeVehicleName').textContent=vehicleLabel(s.model_id);
-        if(rememberVehicle){try{
-          localStorage.setItem('rov.vehicle',s.model_id);
-          window.rovDesktop?.rememberModel(s.model_id);
-          const url=new URL(location.href);if(url.searchParams.has('model')){url.searchParams.set('model',s.model_id);history.replaceState(null,'',url);}
-        }catch{}}
-      }
     }
   };
 }

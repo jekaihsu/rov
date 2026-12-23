@@ -1,21 +1,28 @@
 // Vehicle visuals use Three coordinates (-starboard, -down, forward), metres.
 import * as THREE from 'three';
 import { loadGLTF } from './glb.js';
-import { fitCompactThrusters, restoreOpticalWindows } from './vehicle_details.js';
+import { fitCompactThrusters } from './vehicle_details.js';
 import { genericVehicleUrl } from './asset_config.js';
-import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchLodQuality } from './model_lod.js';
+import { loadWorkArm } from './work_arm.js';
+import {
+  FALCON_LOD, HEAVY_LOD, levelIndexForDistance, nearestCover, releaseLodQuality, watchLodQuality,
+} from './model_lod.js';
 
 const point = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
 const defaults = {
-  x1: { id: 'x1', model: 'models/rov.glb', camera_body: [.39, 0, -.03], lamp_body: [[.36, -.12, .02], [.36, .12, .02]], gland_body: [-.38, 0, -.06], arm_mount_body: [.27, 0, .16] },
-  bluerov2_heavy: { id: 'bluerov2_heavy', model: 'models/bluerov2_heavy.glb', camera_body: [.245, 0, -.015], lamp_body: [[.24, -.18, -.09], [.24, .18, -.09]], gland_body: [-.2, 0, -.15], arm_mount_body: [.18, 0, .15] },
-  falcon: { id: 'falcon', model: 'models/falcon.glb', camera_body: [.485, 0, -.175], lamp_body: [[.418, -.225, .025], [.418, .225, .025]], gland_body: [-.25, 0, -.27], arm_mount_body: [.30, -.12, .40] },
+  x1: { id: 'x1', model: 'models/rov.glb', camera_body: [.39, 0, -.03], gland_body: [.02, 0, -.2],
+    lamp_body: [[.36, -.12, .02], [.36, .12, .02]], arm_mount_body: [.27, 0, .16] },
+  bluerov2_heavy: { id: 'bluerov2_heavy', model: 'models/bluerov2_heavy.glb', camera_body: [.245, 0, -.015],
+    lamp_body: [[.24, -.18, -.09], [.24, .18, -.09]], gland_body: [-.2, 0, -.15], arm_mount_body: [.18, 0, .15],
+    cable_rest: [[.305, .186, -.19, .19, .098]] },
+  falcon: { id: 'falcon', model: 'models/falcon.glb', camera_body: [.485, 0, -.175],
+    lamp_body: [[.418, -.225, .025], [.418, .225, .025]], gland_body: [-.25, 0, -.27], arm_mount_body: [.30, -.12, .40],
+    cable_rest: [[.297, .255, -.48, .48]] },
 };
 
 // Training X1 LODs (nearest first). Distances are metres from the camera.
-// LOD0 (486k triangles) only for close-ups: the third-person chase camera sits about 2.7 m away, where the vehicle
-// is a few hundred pixels tall and LOD1 (80k) already has more than one triangle per pixel
-// (docs/design/performance/ has the side-by-side shots at 1600x900).
+// LOD0 (232k triangles) only for close-ups: the third-person chase camera sits about 2.7 m away, where the vehicle
+// is a few hundred pixels tall and LOD1 (65k) already has about one triangle per pixel.
 const TRAINING_X1_LODS = [
   { url: 'models/rov.glb', distance: 0 },
   { url: 'models/rov_lod1.glb', distance: 2.2 },
@@ -119,6 +126,16 @@ function bindModelArm(root, model) {
   update();return {root:joints[0],joints,jaws,tip,update};
 }
 
+// The detailed arm when its file is there, else the primitives that need no download.
+async function standInArm(mount) {
+  try {
+    return await loadWorkArm(point(mount));
+  } catch (error) {
+    console.warn('Stand-in arm model unavailable; using primitives', error);
+    return manipulator(mount);
+  }
+}
+
 function fallback(id) {
   const root=new THREE.Group();
   const metal=new THREE.MeshStandardMaterial({color:0x45505a,metalness:.6,roughness:.4});
@@ -188,6 +205,7 @@ const ROTOR_LODS = {
 // Metres. The title camera and the chase camera both sit near 4 m, where training X1 is already on LOD1.
 // Closer than the next authored switch (and only while the mesh is visible) pulls the finer file.
 const INITIAL_COVER_METRES = 4;
+const COVER_DWELL_MS = 400;
 
 function effectiveLodTable(levels, minLod) {
   const start = Math.max(0, Math.min(minLod, levels.length - 1));
@@ -205,7 +223,8 @@ function effectiveLodTable(levels, minLod) {
  * the nearest loaded level's detail. options.lod >= 1 skips nearer static levels so
  * peer vehicles start at LOD1 and may still drop to LOD2 by distance.
  * Only the level that covers `coverMetres` is fetched up front. Further levels
- * load when ensureCover (or a visible frame) asks for them.
+ * load when ensureCover or a camera that draws the vehicle asks for them. Below high
+ * quality the first level is also the finest that a camera can ask for.
  * Quality mode scales the authored distances (model_lod.js).
  */
 async function loadRotorLod(levels, minLod, label, coverMetres) {
@@ -218,6 +237,8 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   const lod = new THREE.LOD();
   lod.name = label + 'LOD';
   lod.frustumCulled = false;
+  const initial = Number.isFinite(coverMetres) ? coverMetres : INITIAL_COVER_METRES;
+  lod.userData.nearestCover = initial;
   wrap.add(lod);
 
   const have = new Array(table.length).fill(false);
@@ -225,6 +246,9 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   let alive = true;
   let rotorRank = Infinity;
   const probe = new THREE.Vector3();
+  const seenFrom = new THREE.Vector3();
+  let inRange = -1;
+  let inRangeSince = 0;
 
   function attachNearestRotors(scene) {
     scene.updateMatrixWorld(true);
@@ -283,7 +307,6 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   }
 
   function adopt(index, scene) {
-    if (levels === TRAINING_X1_LODS) restoreOpticalWindows(scene);
     if (levels === HEAVY_LOD) fitCompactThrusters(scene);
     scene.name = `LOD${index}`;
     scene.userData.lodBaseDistance = table[index].distance;
@@ -320,17 +343,27 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
     }
   }
 
-  wrap.onBeforeRender = function coverVisible(_renderer, _scene, camera) {
-    if (!wrap.visible) return;
-    wrap.getWorldPosition(probe);
-    ensureCover(camera.position.distanceTo(probe));
+  // The renderer updates a LOD for every camera that draws it. (It never calls a group's own onBeforeRender, so that
+  // cannot be the hook.) A level is fetched once the camera has stayed in its range for a moment: a view that only
+  // passes by, such as the change from the pilot's view to the chase view, does not load the finest hull.
+  lod.update = function followCamera(camera) {
+    THREE.LOD.prototype.update.call(this, camera);
+    probe.setFromMatrixPosition(this.matrixWorld);
+    const seen = seenFrom.setFromMatrixPosition(camera.matrixWorld).distanceTo(probe) / camera.zoom;
+    const metres = Math.max(seen, nearestCover(this));
+    const index = levelIndexForDistance(table, metres);
+    const now = performance.now();
+    if (index !== inRange) {
+      inRange = index;
+      inRangeSince = now;
+    }
+    if (now - inRangeSince >= COVER_DWELL_MS) ensureCover(metres);
   };
   wrap.userData.ensureCover = ensureCover;
   wrap.userData.releaseLodStream = function releaseLodStream() {
     alive = false;
   };
 
-  const initial = Number.isFinite(coverMetres) ? coverMetres : INITIAL_COVER_METRES;
   await ensureCover(initial);
   if (!have.some(Boolean)) throw new Error(`${label} LOD failed to load`);
   return wrap;
@@ -340,13 +373,11 @@ function loadTrainingX1Lod(minLod = 0, coverMetres) {
   return loadRotorLod(TRAINING_X1_LODS, minLod, 'Training', coverMetres);
 }
 
-// Centre the pre-I1 rov.glb had under the loose (per-mesh) Box3: its sheared node scales inflated the box to
-// 0.600 x 0.415 x 0.790 m around this point, while the true geometry is 0.560 x 0.400 x 0.790 m. The packed LODs
-// keep the true geometry, so reuse the old centre instead of measuring (and never rescale the mesh).
-const TRAINING_X1_LEGACY_CENTRE = [0, 0.1925, -0.01008];
+// The training X1 files have their origin on the keel; this is the centre of gravity above it (cad/detailed_x1.py).
+const TRAINING_X1_CENTRE = [0, 0.1925, 0];
 
-function legacyX1Centre(model, loadError) {
-  if (!loadError) return new THREE.Vector3(...TRAINING_X1_LEGACY_CENTRE);
+function trainingX1Centre(model, loadError) {
+  if (!loadError) return new THREE.Vector3(...TRAINING_X1_CENTRE);
   return new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
 }
 
@@ -354,6 +385,7 @@ function legacyX1Centre(model, loadError) {
  * Load an independent vehicle instance. Lighting intentionally lives outside root.
  * options.assets ('training' | 'generic') overrides the ?assets= query; options.lod picks a LOD.
  * options.coverDistance (metres) is the first level to fetch; omitted starts at 4 m (title and chase).
+ * A camera that comes closer than that gets a finer level at high and ultra quality only.
  */
 export async function createVehicleModel(definition='x1', options={}) {
   const id=typeof definition==='string'?definition:definition.id || 'x1';
@@ -374,12 +406,14 @@ export async function createVehicleModel(definition='x1', options={}) {
     console.warn(`Vehicle model ${id} unavailable; using fallback`, e);
     model = fallback(id);
   }
-  // Preserve the legacy X1 centring convention; fleet GLBs are authored about CG.
-  if (legacyX1) model.position.sub(legacyX1Centre(model, loadError));
+  // The training X1 is authored about its keel; fleet GLBs are authored about CG.
+  if (legacyX1) model.position.sub(trainingX1Centre(model, loadError));
+  // Ducts, floats and frame that stand out of the hull the host collides with: see tether/hull_lift.js.
+  if (def.cable_rest) model.userData.cable_rest = def.cable_rest;
   root.add(model); root.updateMatrixWorld(true);
   const rotors = collectRotors(model, def);
   if (legacyX1) matchLegacyRotors(rotors, def.thrusters);
-  const arm=id==='falcon'?(bindModelArm(root,model) || manipulator(def.arm_mount_body)):null;
+  const arm=id==='falcon'?(bindModelArm(root,model) || await standInArm(def.arm_mount_body)):null;
   if(arm && arm.root.parent!==root) root.add(arm.root);
   const lampAnchors=(def.lamp_body || []).map((p) => ({position:point(p),direction:new THREE.Vector3(0,-.055,1).normalize()}));
   const cameraGimbal = model.getObjectByName('camera_gimbal') || null;

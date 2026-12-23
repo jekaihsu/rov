@@ -9,7 +9,7 @@ const DELTA_KEY = 'delta';
 const TOP_FIELDS = new Set([
   'vehicle', 'campaign',
   'appearance', 'paint_marks', 'room', 'mission', 'expedition', 'operation_mode', 'turbidity',
-  'power', 'thermal', 'flow_field', 'link', 'leak', 'assist', 'health', 'nav', 'log',
+  'power', 'thermal', 'flow_field', 'flow_near', 'link', 'leak', 'assist', 'health', 'nav', 'log',
   'events', 'damage', 'photos', 'recording', 'remote_control', 'input_latched',
   'control_generation', 'owner_id', 'vehicle_id', 'model_id', 'paused', 'battery',
   'keep_depth', 'ctrl_mode', 'locked', 'depth_hold',
@@ -102,3 +102,4 @@ export function createStateMerger() {
 
 export const STATIC_ONCE_CAP = 'static_once';
 export const VIEWER_CAPS = [STATIC_ONCE_CAP];
+export const PILOT_CAPS = [...VIEWER_CAPS, 'flow_near'];      // plus the fine flow grid in front of the vehicle

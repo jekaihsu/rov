@@ -4,7 +4,7 @@
 // authored distances. medium and the performance modes pull the coarser levels
 // closer so a smaller GPU draws less geometry. Source grade: estimated.
 
-import { currentQualityMode, onQualityMode } from './render_quality.js';
+import { assetTextureTier, currentQualityMode, onQualityMode } from './render_quality.js';
 
 export function lodDistanceScale(mode) {
   // 0.9 keeps the training X1's 2.2 m switch beyond the hangar and shop cameras (~1.95 m),
@@ -34,18 +34,29 @@ export function levelIndexForDistance(levels, distanceMetres, mode = currentQual
   return index;
 }
 
+/**
+ * Metres that count as the nearest a camera can come to this LOD. `lod.userData.nearestCover` (optional) is the
+ * distance its first level was chosen for: below high quality a closer camera gets no finer level than that one.
+ */
+export function nearestCover(lod, mode = currentQualityMode()) {
+  return assetTextureTier(mode) === 'high' ? 0 : lod.userData.nearestCover || 0;
+}
+
 /** Rewrite a THREE.LOD's level distances from the authored metres stored on each object. */
 export function bindLodQuality(lod, mode) {
   if (!lod || !lod.levels) return;
   const scale = lodDistanceScale(mode);
+  const nearest = nearestCover(lod, mode);
   for (const level of lod.levels) {
     const object = level.object;
     if (object.userData.lodBaseDistance == null) {
       object.userData.lodBaseDistance = level.distance;
     }
-    level.distance = object.userData.lodBaseDistance * scale;
+    const metres = object.userData.lodBaseDistance * scale;
+    // A LOD draws the last level that starts at or before the camera, so finer ones than the first level never show.
+    level.distance = metres <= nearest ? 0 : metres;
   }
-  lod.levels.sort((a, b) => a.distance - b.distance);
+  lod.levels.sort((a, b) => a.object.userData.lodBaseDistance - b.object.userData.lodBaseDistance);
 }
 
 /**

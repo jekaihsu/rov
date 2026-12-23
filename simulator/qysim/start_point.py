@@ -83,7 +83,7 @@ def apply_near_target_start(sim):
     sim._spawn_framing_released = True
     old = sim.tether
     gland = state.pos + q_rot(state.q, old.gland_body)
-    sim.tether = Tether(sim.world, old.spool, gland, old.length, old.p, gland_body=old.gland_body)
+    sim.tether = Tether(sim.world, old.spool, gland, old.length, old.p, gland_body=old.gland_body, hull=old.hull)
     sim.tether.settle(2.0, state.pos, state.q)
     sim.sensors.reset(sim)
     return {"type": "start_result", "ok": True, "start": pose}

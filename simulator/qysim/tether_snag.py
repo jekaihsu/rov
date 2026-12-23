@@ -188,14 +188,17 @@ def node_contacts(contacts, x: np.ndarray, radius: float) -> tuple[np.ndarray, n
     return node_touch, node_normal
 
 
-def run_turn(node_touch: np.ndarray, node_normal: np.ndarray, node: int, gap: int = 1) -> float:
+def run_turn(node_touch: np.ndarray, node_normal: np.ndarray, node: int, gap: int = 1,
+             x: np.ndarray | None = None) -> float:
     """Signed horizontal turn of the surface normal along the touching run from ``node`` to the vehicle (rad).
 
     A cable laid round a large convex structure (the whole pen, a wreck side) touches it over many
     nodes and panels, so the local chord bend stays small while the cable still goes round it. The
     normal turns with the cable, so the wrap the pilot can undo is the normal's net turn from the
     hook to where the vehicle-side cable leaves the structure. Cable on the spool side of the hook
-    is not counted: backing out cannot change it. Gaps of up to ``gap`` lifted nodes do not end the run."""
+    is not counted: backing out cannot change it. Gaps of up to ``gap`` lifted nodes do not end the run.
+    Past a thin bar the normal turns even along a straight cable, because the nodes on either side see
+    different faces of it: with the cable's nodes ``x`` the turn counts only as far as the cable makes it."""
     if not node_touch[node]:
         return 0.0
     total = 0.0
@@ -207,7 +210,14 @@ def run_turn(node_touch: np.ndarray, node_normal: np.ndarray, node: int, gap: in
         else:
             missed += 1
         i += 1
-    return total
+    if x is None:
+        return total
+    made = 0.0
+    for i in range(max(node, 1), min(previous, len(x) - 2) + 1):
+        made += horizontal_bend(x[i] - x[i - 1], x[i + 1] - x[i])
+    if total * made <= 0.0:
+        return 0.0
+    return math.copysign(min(abs(total), abs(made)), total)
 
 
 def horizontal_bend(before: np.ndarray, after: np.ndarray) -> float:
@@ -275,7 +285,7 @@ class SnagTracker:
             # face): the bend whose inside faces the obstacle, or the turn of the contact surface along
             # a cable laid round a large structure, whichever wraps further in the hooked sense.
             local = wrap_angle(tether.world.obstacles[hook.obstacle], x, l0, node)
-            laid = run_turn(node_touch, node_normal, node)
+            laid = run_turn(node_touch, node_normal, node, x=x)
             bend = local if hook.sense * local >= hook.sense * laid else laid
             hook.wrap = hook.sense * bend
             unwound = hook.wrap < math.radians(p.release_angle_deg)
@@ -314,12 +324,20 @@ class SnagTracker:
         p = self.p
         world, x, v, l0 = tether.world, tether.x, tether.v, tether.l0
         n = len(x) - 1
+        # Only a piece with some pull in it can hook: this leaves nothing to look at on a cable lying slack.
+        pulled = touch & (contacts.obstacle >= 0) & (tether._seg_tension[contacts.seg] >= p.hook_tension_n)
+        if not np.count_nonzero(pulled):
+            return
         held = {h.name for h in self.hooks}
-        for k in np.flatnonzero(touch & (contacts.obstacle >= 0)):
+        smooth = set()                              # obstacles seen in this pass that cannot hold the cable
+        for k in np.flatnonzero(pulled):
             index = int(contacts.obstacle[k])
+            if index in smooth:
+                continue
             ob = world.obstacles[index]
             hold = snag_hold(ob)
             if hold is None or ob.name in held or self.cooldown.get(ob.name, -1.0) > t_now:
+                smooth.add(index)
                 continue
             seg, frac = int(contacts.seg[k]), float(contacts.s[k])
             if seg >= n or tether._seg_tension[seg] < p.hook_tension_n:

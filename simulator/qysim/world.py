@@ -544,12 +544,12 @@ class World:
 
     # ── water flow ────────────────────────────────────────────────────────
     def structure_flow(self) -> StructureFlow:
-        """Cached analytic flow disturbance for the current obstacle list (habitat props excluded)."""
+        """Cached flow disturbance for the current obstacle list (habitat props excluded) and seabed."""
         bypass = getattr(self.current, "bypass_flow", False)
-        key = (id(self.obstacles), len(self.obstacles), bypass)
+        key = (id(self.obstacles), len(self.obstacles), bypass, self.seabed_depth, id(self.terrain))
         cached = getattr(self, "_structure_flow", None)
         if cached is None or cached[0] != key:
-            cached = (key, StructureFlow(self.obstacles, bypass))
+            cached = (key, StructureFlow(self.obstacles, bypass, self.seabed_depth, self.terrain))
             self._structure_flow = cached
         return cached[1]
 
@@ -611,14 +611,13 @@ class World:
             # bed layer are unaffected, so only query the terrain near the bottom.
             low = P[:, 2] > self.seabed_depth - self.terrain.relief - bed_reference_height(self.seabed_depth)
             if np.any(low):
-                bed = np.full(len(P), self.seabed_depth)
+                bed = np.full(len(P), float(self.seabed_depth))
                 bed[low] = self.terrain.sample_many(P[low])[0]
-        U = self.current.sample_many(P, self.seabed_depth, bed=bed, z0=self.bed_roughness())
         flow = self.structure_flow()
         if flow.empty:
-            return U
-        travel = self.current.shedding_travel(P[:, 2], self.seabed_depth) if flow.n_cyl else None
-        return flow.apply(P, U, travel)
+            return self.current.sample_many(P, self.seabed_depth, bed=bed, z0=self.bed_roughness())
+        heights = None if bed is None else bed - P[:, 2]
+        return flow.sample(P, self.current, self.seabed_depth, heights, self.bed_roughness())
 
     def bed_roughness(self) -> float:
         """Roughness length z0 (m): the profile's own value, else the site's seabed type (the silt model's)."""
@@ -1005,7 +1004,7 @@ class World:
 
     def as_dict(self) -> dict:
         return {"seabed_depth": self.seabed_depth, "obstacles": [o.as_dict() for o in self.obstacles],
-                "current": self.current.as_dict(), "world_seed": self.world_seed, "generation_version": 1,
+                "current": self.current.as_dict(self.seabed_depth), "world_seed": self.world_seed, "generation_version": 1,
                 "biome": self.biome, "terrain": self.terrain.as_dict() if self.terrain is not None else None,
                 "habitat": {"entities": self.habitat_entities,
                             "fish_schools": [{"id": s["id"], "pos": s["pos"].round(4).tolist(),

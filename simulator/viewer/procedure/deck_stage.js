@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import {installAudio} from '../audio/engine.js';
 import {deckShot} from './deck_flow.js';
+import {surfaceHeight} from '../vehicle_surface.js';
 import { localize } from '../i18n/index.js';
 
 const STRINGS = localize('procedure.deck_stage', {
@@ -130,10 +131,10 @@ export function createDeckStage({getIntro, rov, getRotors}) {
   function placeVehicleParts(shape) {
     const half = shape.half;
     built = half.clone();
-    const top = half.y + .012;
-    leds[0].position.set(.05, top, -half.z * .55);
-    leds[1].position.set(-.05, top, -half.z * .55);
-    leds[2].position.set(0, top, -half.z * .62);
+    [[.05, .55], [-.05, .55], [0, .62]].forEach(function seat([x, aft], i) {
+      const z = -half.z * aft;
+      leds[i].position.set(x, surfaceHeight(rov, x, z, half.y) + .012, z);
+    });
     lampGroup.clear();
     for (const point of shape.lamps) {
       const lamp = new THREE.SpotLight(0xfff4e0, 0, 7, .62, .55, 1.6);
@@ -241,10 +242,11 @@ export function createDeckStage({getIntro, rov, getRotors}) {
       }
     } else if (defect.kind === 'oring_debris') {
       // A housing end-cap seam on top with sand grains and a hair across the seal face.
+      const seat = Math.max(...[-.07, .07].map((x) => surfaceHeight(rov, x, .02, half.y)));
       const seam = new THREE.Mesh(new THREE.TorusGeometry(.07, .006, 8, 40),
         new THREE.MeshStandardMaterial({color: 0x1b1d20, roughness: .6}));
       seam.rotation.x = Math.PI / 2;
-      seam.position.set(0, half.y + .004, .02);
+      seam.position.set(0, seat + .004, .02);
       parts.add(seam);
       const grains = new THREE.InstancedMesh(new THREE.SphereGeometry(.0035, 6, 4),
         new THREE.MeshStandardMaterial({color: 0xd6c08a, roughness: 1}), 26);
@@ -252,25 +254,27 @@ export function createDeckStage({getIntro, rov, getRotors}) {
       for (let i = 0; i < 26; i++) {
         const angle = .4 + i * .09;
         const radius = .07 + Math.sin(i * 7.3) * .008;
-        matrix.makeTranslation(Math.cos(angle) * radius, half.y + .008, .02 + Math.sin(angle) * radius);
+        matrix.makeTranslation(Math.cos(angle) * radius, seat + .008, .02 + Math.sin(angle) * radius);
         grains.setMatrixAt(i, matrix);
       }
       parts.add(grains);
-      parts.add(tube([V(.03, half.y + .006, .1), V(.06, half.y + .009, .06), V(.075, half.y + .007, .02),
-        V(.11, half.y + .008, -.02), V(.14, half.y + .006, -.01)], .0012, 0x111111));
-      focus = V(.06, half.y, .03);
+      parts.add(tube([V(.03, seat + .006, .1), V(.06, seat + .009, .06), V(.075, seat + .007, .02),
+        V(.11, seat + .008, -.02), V(.14, seat + .006, -.01)], .0012, 0x111111));
+      focus = V(.06, seat, .03);
     } else if (defect.kind === 'connector_unlocked') {
-      const gland = shape.gland.clone();
+      const {gland, glandAxis: axis, sleeve} = shape;
+      const backedOff = Math.min(.05, sleeve - .004);
       // The locking ring backed off the connector: a bright thread band shows between ring and housing.
       const band = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .018, 24),
         new THREE.MeshStandardMaterial({color: 0xff5a1f, roughness: .4, emissive: 0x401000}));
-      band.rotation.x = Math.PI / 2;
-      band.position.copy(gland).add(V(0, 0, -.02));
+      band.quaternion.setFromUnitVectors(V(0, 1, 0), axis);
+      band.position.copy(gland).addScaledVector(axis, Math.min(.02, backedOff - .017));
       const ring = new THREE.Mesh(new THREE.TorusGeometry(.026, .009, 10, 28),
         new THREE.MeshStandardMaterial({color: 0x2a2c30, roughness: .5, metalness: .4}));
-      ring.position.copy(gland).add(V(0, 0, -.05));
+      ring.quaternion.setFromUnitVectors(V(0, 0, 1), axis);
+      ring.position.copy(gland).addScaledVector(axis, backedOff);
       parts.add(band, ring);
-      focus = gland.clone().add(V(0, 0, -.03));
+      focus = gland.clone().addScaledVector(axis, .03);
     }
     defectGroup.add(parts);
     marker = new THREE.Mesh(new THREE.RingGeometry(.09, .105, 40), new THREE.MeshBasicMaterial({color: 0xff7a1a,
@@ -278,6 +282,13 @@ export function createDeckStage({getIntro, rov, getRotors}) {
     marker.position.copy(focus);
     marker.renderOrder = 10;
     defectGroup.add(marker);
+  }
+
+  /** From astern on the tether connector, which sits on the tail or, where the cable leaves upward, on the deck. */
+  function connectorShot({half, gland}) {
+    const onDeck = gland.z > -half.z * .3;
+    if (onDeck) return orbitShot(gland, Math.PI - .35, .45, .8);
+    return orbitShot(V(0, half.y * .2, -half.z * .9), Math.PI - .35, .22, .8);
   }
 
   /** Target camera for the current step, in the vehicle frame. */
@@ -289,7 +300,7 @@ export function createDeckStage({getIntro, rov, getRotors}) {
         orbitShot(V(0, 0, half.z * .8), .45, .95, .85),
         orbitShot(V(half.x * .8, 0, 0), Math.PI / 2, .3, .95),
         orbitShot(V(0, half.y, 0), Math.PI * .8, 1.15, .85),
-        orbitShot(V(0, half.y * .2, -half.z * .9), Math.PI - .35, .22, .8),
+        connectorShot(shape),
         orbitShot(V(-half.x * .8, 0, 0), Math.PI * 1.5, .3, .95),
       ];
       return stations[shot.station] || stations[0];

@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import {Environment} from '../../environment.js';
 import {buildStructures} from '../../structures.js';
+import {createTetherOutlet} from '../../tether/outlet.js';
 import {createVehicleModel} from '../../vehicle_models.js';
 import {placeWorkBoat} from '../../deploy_intro.js';
 import {Humanoid} from '../../humanoid.js';
@@ -192,7 +193,7 @@ async function vehicleActor(spec, options) {
   const material = new THREE.MeshStandardMaterial({color: 0xe9c534, roughness: 0.5});
   const tether = new THREE.Mesh(new THREE.BufferGeometry(), material);
   const surface = spec.tetherTo ? new THREE.Vector3().fromArray(spec.tetherTo) : null;
-  const socket = model.model.getObjectByName('anchor_tether');
+  const pinTether = createTetherOutlet();
   const anchor = new THREE.Vector3();
   const middle = new THREE.Vector3();
   return {
@@ -203,12 +204,12 @@ async function vehicleActor(spec, options) {
       holder.position.y += Math.sin(t * 0.8) * 0.03;
       holder.rotation.z = Math.sin(t * 0.6) * 0.02;
       if (!surface) return;
-      if (socket) socket.getWorldPosition(anchor);
-      else holder.localToWorld(anchor.set(0, 0.12, -0.32));
+      anchor.copy(pinTether(model, [], null, model.root, model.tetherAnchor));
+      const held = anchor.clone().addScaledVector(pinTether.into, -0.12);
       const back = anchor.clone().add(new THREE.Vector3(0, 0.35, -1.2).applyQuaternion(holder.quaternion));
       middle.copy(back).lerp(surface, 0.45);
       middle.y -= 0.8;
-      const curve = new THREE.CatmullRomCurve3([anchor, back, middle, surface], false, 'centripetal');
+      const curve = new THREE.CatmullRomCurve3([anchor, held, back, middle, surface], false, 'centripetal');
       tether.geometry.dispose();
       tether.geometry = new THREE.TubeGeometry(curve, 48, 0.012, 6, false);
     },

@@ -28,6 +28,9 @@ import { guardCrewCamera, loadCrewLibs, loadCrewShots, placeShot, shotById, upda
 import {crewGrip} from './crew/actions.js';
 import { Cable } from './cable.js';
 import { LaunchRig } from './launch_rig.js';
+import { DrawnPath } from './tether/drawn_path.js';
+import { createTetherOutlet } from './tether/outlet.js';
+import { solidMeshes, surfaceHeight } from './vehicle_surface.js';
 import { IntroEffects } from './intro_effects.js';
 import { assetTextureTier } from './render_quality.js';
 import { releaseLodQuality, watchLodQuality } from './model_lod.js';
@@ -55,11 +58,14 @@ const T = {
 const THETA_IN = 0.5;           // A-frame apex inboard: hook over the vehicle's deck spot
 const THETA_OUT = -0.45;        // apex about 1.3 m aft of the transom
 const BRIDLE = 0.42;            // master link height above the vehicle top while lifting (m)
+const LINK_RADIUS = 0.04;       // of the bridle's master link (launch_rig.js)
 const LIFT_CLEAR = 0.3;         // vehicle underside above the bulwark cap while luffing (m)
 const FLOAT_DRAFT = 0.55;       // fraction of the half height below the surface when afloat
+const CLAMP_HEAD = 0.02;        // hull parts beside the tether clamp reach this far above the pull point (m)
 const LIGHT_BLINKS = [[7.15, 7.45], [7.65, 7.95]];
 const TWITCH_PULSES = [8.15, 8.35, 8.55];
 const DRUM_RADIUS = 0.27;
+const HAND_PULL = { tension_spool: 5, tension_rov: 5 };     // the tender's grip on the cable (N), for its shape only
 const TENDER_X = -0.62;          // tender beside the vehicle, hands on its frame
 const TENDER_CLEAR_X = -1.45;   // tender back at the rail while the operator walks round the vehicle
 
@@ -193,22 +199,29 @@ function solidBounds(root) {
   const box = new THREE.Box3();
   const part = new THREE.Box3();
   root.updateMatrixWorld(true);
-  root.traverse(function addMesh(o) {
-    if (!o.isMesh || o.isSprite || !o.geometry) return;
-    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (!mat || mat.transparent || mat.isShaderMaterial) return;
+  for (const o of solidMeshes(root)) {
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
     box.union(part.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
-  });
+  }
   return box;
 }
 
+/** Does the hull's own post hold the cable upright over its pull point? */
+function standsUpright(tip, gland) {
+  return tip.y > gland.y && Math.hypot(tip.x - gland.x, tip.z - gland.z) < 0.01;
+}
+
+/** Sag of a slack cable at ``u`` of its way, 1 at mid-span. An upright post keeps it from arriving from below. */
+function droop(u, upright) {
+  return Math.sin(Math.PI * u) ** (upright ? 2 : 1);
+}
+
 /** Catenary-like sag between ``a`` and ``b`` (``sag`` metres at mid-span), points appended to ``out``. */
-function sagLine(out, a, b, sag, count, floorY = -Infinity) {
+function sagLine(out, a, b, sag, count, floorY = -Infinity, upright = false) {
   for (let i = 1; i <= count; i++) {
     const u = i / count;
     const p = a.clone().lerp(b, u);
-    p.y -= Math.sin(Math.PI * u) * sag;
+    p.y -= droop(u, upright) * sag;
     p.y = Math.max(p.y, floorY);
     out.push(p);
   }
@@ -276,8 +289,9 @@ export class DeployIntro {
     };
   }
 
-  constructor(scene, { spool, start, seabed = 30, assets = {} }) {
+  constructor(scene, { spool, start, seabed = 30, assets = {}, gland = null }) {
     this.scene = scene;
+    this.gland = gland;             // where the cable is clamped, in the vehicle's frame
     this.spool = toThree(spool);
     this.start = toThree(start);
     this.seabed = seabed;
@@ -330,8 +344,10 @@ export class DeployIntro {
 
     // tether: real-thickness yellow cable, rebuilt each frame
     this.cable = new Cable(material(0xe9c534, { roughness: 0.5, metalness: 0 }),
-      { radius: 0.0065, segments: 160, radial: 6 });
+      { segments: 160, radial: 6 });
     this._add(this.cable.mesh);
+    this.cablePath = new DrawnPath();
+    this.pinTether = createTetherOutlet();
   }
 
   /**
@@ -408,15 +424,31 @@ export class DeployIntro {
     if (this.tender) this.tender.root.position.x = this._deckShot ? TENDER_CLEAR_X : TENDER_X;
   }
 
-  /** Vehicle half extents and the lamp, thruster and gland points measured for the cinematic (vehicle frame). */
+  /** World point where the drawn tether leaves the vehicle, the same as in the dive after the launch. */
+  _cableEnd() {
+    return this.pinTether({ model: this._getModel?.() }, [], null, this.rov, this.glandPoint).clone();
+  }
+
+  /**
+   * Vehicle half extents and the lamp, thruster and gland points measured for the cinematic (vehicle frame);
+   * ``glandAxis`` is the direction in which the tether leaves the hull, ``sleeve`` how far it is guided from there.
+   */
   vehicleGeometry() {
-    let deck = -this.half.y;
+    let deck = -this.keel;
+    let sleeve = Infinity;
+    const glandAxis = V(0, 0, -1);
     if (this.rov) {
       // Deck height under the vehicle, in its own frame (the hull rests on skids, not exactly on its bounds).
       const under = this.boat.worldToLocal(this.rov.position.clone());
       deck = this.rov.worldToLocal(this._boatPoint(under.x, this.boat.userData.deckY, under.z)).y;
+      const guided = this.rov.worldToLocal(this._cableEnd()).sub(this.glandPoint);
+      if (guided.length() > 0.01) {
+        sleeve = guided.length();
+        glandAxis.copy(guided).normalize();
+      }
     }
-    return { half: this.half, lamps: this.lampPoints, thrusters: this.thrusterPoints, gland: this.glandPoint, deck };
+    return { half: this.half, lamps: this.lampPoints, thrusters: this.thrusterPoints, gland: this.glandPoint,
+      glandAxis, sleeve, deck };
   }
 
   skip() {
@@ -428,6 +460,9 @@ export class DeployIntro {
   /** Half extents of the vehicle in its own frame (lifting points, deck rest height, draft, lamp positions). */
   _measureVehicle() {
     const half = V(0.3, 0.2, 0.4);
+    this.keel = half.y;
+    this.upright = false;
+    this.glandPoint = this.gland;
     if (this.rov) {
       const saved = this.rov.quaternion.clone();
       const savedPos = this.rov.position.clone();
@@ -435,7 +470,13 @@ export class DeployIntro {
       this.rov.position.set(0, 0, 0);
       this.rov.updateMatrixWorld(true);
       const box = solidBounds(this.rov);
-      if (!box.isEmpty()) box.getSize(half).multiplyScalar(0.5);
+      if (!box.isEmpty()) {
+        // A post stands above the frame that the slings are hooked to: leave it out of the height.
+        this.upright = !!this.glandPoint && standsUpright(this._cableEnd(), this.glandPoint);
+        if (this.upright) box.max.y = Math.min(box.max.y, this.glandPoint.y + CLAMP_HEAD);
+        box.getSize(half).multiplyScalar(0.5);
+        this.keel = THREE.MathUtils.clamp(-box.min.y, 0.1, 0.6);
+      }
       half.clamp(V(0.15, 0.1, 0.2), V(0.6, 0.4, 0.8));
       this.rov.quaternion.copy(saved);
       this.rov.position.copy(savedPos);
@@ -445,11 +486,14 @@ export class DeployIntro {
       V(half.x * 0.55, half.y, half.z * 0.5), V(-half.x * 0.55, half.y, half.z * 0.5),
       V(-half.x * 0.55, half.y, -half.z * 0.5), V(half.x * 0.55, half.y, -half.z * 0.5),
     ];
+    this.linkRest = V(half.x * 0.3, half.y, half.z * 0.25);
+    if (this.rov) for (const p of [...this.slingPoints, this.linkRest]) p.y = surfaceHeight(this.rov, p.x, p.z, p.y);
+    this.linkRest.y += 0.008;
     this.lampPoints = [V(Math.min(0.12, half.x * 0.4), -0.02, half.z * 0.95),
       V(-Math.min(0.12, half.x * 0.4), -0.02, half.z * 0.95)];
     this.thrusterPoints = [V(half.x * 0.8, 0, half.z * 0.6), V(-half.x * 0.8, 0, half.z * 0.6),
       V(half.x * 0.8, 0, -half.z * 0.6), V(-half.x * 0.8, 0, -half.z * 0.6)];
-    this.glandPoint = V(0, Math.min(0.06, half.y * 0.3), -half.z * 0.95);
+    this.glandPoint ??= V(0, Math.min(0.06, half.y * 0.3), -half.z * 0.95);
   }
 
   /** A-frame angle over the sequence: inboard for the pick-up, outboard to lower, stowed after release. */
@@ -471,8 +515,8 @@ export class DeployIntro {
   _vehiclePose(t) {
     const ud = this.boat.userData;
     const half = this.half;
-    const restY = ud.deckY + half.y + 0.01;
-    const liftY = Math.max(ud.transomY + half.y + LIFT_CLEAR, restY + 0.8);
+    const restY = ud.deckY + this.keel + 0.01;
+    const liftY = Math.max(ud.transomY + this.keel + LIFT_CLEAR, restY + 0.8);
     const floatY = -half.y * FLOAT_DRAFT;
     const swing = this._swing(t);
     const quat = this.qStart.clone();
@@ -581,22 +625,17 @@ export class DeployIntro {
   /** Lifting wire, hook and bridle: link above the vehicle while lifting, slack after set-down, hook home. */
   _drawRigging(t, pose) {
     const slings = this.slingPoints.map((p) => this._local(p));
-    const top = this._local(V(0, this.half.y, 0));
-    const up = V(0, 1, 0);
-    let link;
-    if (t < T.wet) {
-      link = this._local(V(0, this.half.y + BRIDLE, 0));
-    } else {
-      const k = phase(t, T.wet, T.release);
-      link = this._local(V(0, this.half.y + BRIDLE * (1 - k) + 0.04 * k, 0));
-    }
+    // The master link comes down beside the tether clamp, and the bridle is left lying on the frame.
+    const standing = this.linkRest.clone().add(V(0, LINK_RADIUS, 0));
+    let link = this._local(V(0, this.half.y + BRIDLE, 0).lerp(standing, phase(t, T.wet, T.release)));
     let hook = this.rig.hookForLink(link);
     if (t >= T.release) {
-      const home = this.rig.sheaveWorld().addScaledVector(up, -0.32);
+      const home = this.rig.sheaveWorld().add(V(0, -0.32, 0));
       hook = hook.lerp(home, phase(t, T.release, T.hookHome));
     }
-    if (t >= T.dive) link = top.addScaledVector(up, 0.02);              // bridle left lying on the frame
-    this.rig.draw(hook, link, slings);
+    const lying = t >= T.dive;
+    if (lying) link = this._local(this.linkRest);
+    this.rig.draw(hook, link, slings, lying ? pose.quat : null);
     this.rig.group.visible = t < T.end;
     for (const leg of this.rig.legs) leg.visible = leg.visible && pose.pos.y > -2.5;
   }
@@ -689,12 +728,19 @@ export class DeployIntro {
     });
   }
 
+  /** The cable through these points, held by its clamp and lying on the hull as in the dive after the launch. */
+  _drawCable(points) {
+    if (this.rov) this.pinTether({ model: this._getModel?.() }, points, {}, this.rov, this.glandPoint);
+    const { into, hull } = this.pinTether;
+    this.cable.follow(this.cablePath.trace(points, HAND_PULL, into, { lift: hull, eye: this.camera?.position }));
+  }
+
   /** Tether: drum top -> fairlead -> tender's hands -> (over the transom) -> vehicle gland. Drives the drum. */
   _drawTether(t, dt) {
     const ud = this.boat.userData;
     const pts = [];
     const exit = ud.exit.getWorldPosition(V(0, 0, 0));
-    const gland = this.rov ? this._local(this.glandPoint) : this.start.clone();
+    const gland = this.rov ? this._cableEnd() : this.start.clone();
     pts.push(exit);
     const firstHand = this.tender ? this.tender.b.MiddleHandL.getWorldPosition(V(0, 0, 0))
       : this._boatPoint(-0.6, ud.deckY + 1.0, ud.sternZ + 0.8);
@@ -719,7 +765,7 @@ export class DeployIntro {
     let length = hands.distanceTo(gland);
     if (glandLocal.z > ud.sternZ + 0.05) {
       // vehicle still over the deck: a slack bight from the tender's hands, partly lying on the deck
-      sagLine(pts, hands, gland, 0.35, 12, deckY);
+      sagLine(pts, hands, gland, 0.35, 12, deckY, this.upright);
     } else {
       const handsLocal = this.boat.worldToLocal(hands.clone());
       const capX = THREE.MathUtils.clamp(handsLocal.x, -1.2, 1.2);
@@ -730,12 +776,12 @@ export class DeployIntro {
       for (let i = 1; i <= n; i++) {
         const u = i / n;
         const p = cap.clone().lerp(gland, u);
-        p.y -= Math.sin(Math.PI * u) * wetSag * (p.y > 0 ? 0.5 : 1);
+        p.y -= droop(u, this.upright) * wetSag * (p.y > 0 ? 0.5 : 1);
         pts.push(p);
       }
       length = hands.distanceTo(cap) + cap.distanceTo(gland) + wetSag;
     }
-    this.cable.update(pts);
+    this._drawCable(pts);
     // pay-out turns the drum and the tender's hands
     if (this._tetherLength !== null && dt > 0) {
       const paid = Math.max(0, length - this._tetherLength);

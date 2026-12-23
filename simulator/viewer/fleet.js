@@ -4,6 +4,7 @@ import {dressMort} from './pen_life.js';
 import {createVehicleModel} from './vehicle_models.js';
 import {Cable} from './cable.js';
 import {createFracture} from './tether/fracture.js';
+import {DrawnPath} from './tether/drawn_path.js';
 import {createTetherOutlet} from './tether/outlet.js';
 import {applyVehicleSticker} from './vehicle_stickers.js';
 const P=(p)=>new THREE.Vector3(-p[1],-p[2],p[0]);
@@ -32,6 +33,7 @@ export class Fleet {
         const def=this.world?.vehicle_catalogue?.find(d=>d.id===v.model_id)||{id:v.model_id,model:'models/rov.glb'};
         // Peers start at LOD1 (training X1 uses THREE.LOD; generic observation ROV loads LOD1 URL).
         p.pinTether = createTetherOutlet();
+        p.cablePath = new DrawnPath();
         createVehicleModel(def, {lod: 1}).then(function attachPeer(model) {
           if (p.dead) {
             model.dispose();
@@ -77,7 +79,7 @@ export class Fleet {
       if (p.cableDirty) {
         const nodes = (p.state.tether?.nodes || []).map(P);
         const outlet = p.pinTether(p.model, nodes, p.state.tether);
-        p.cable.update(nodes);
+        p.cable.follow(p.cablePath.trace(nodes, p.state.tether, p.pinTether.into, {lift: p.pinTether.hull}));
         if (p.state.tether?.broken) p.fracture ??= createFracture(this.scene, p.cable);
         p.fracture?.update(nodes, p.state.tether, outlet);
         p.cableDirty = false;

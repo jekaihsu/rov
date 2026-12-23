@@ -1,5 +1,7 @@
 """Local inspection mode. Braking must use navigation feedback and must not alter stick or SDK commands."""
 import unittest
+from dataclasses import replace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -7,10 +9,16 @@ from qysim.controller import FlightController
 from qysim.engine import Simulator
 from qysim.physics import Vehicle, q_from_euler
 from qysim.rc import RCState
-from qysim.sensors import SensorConfig
+from qysim.sensors import SEABED_DROPOUT, SensorConfig
 from qysim.room import Room
 from qysim.server import SimHost
+from qysim.station import RESUME_DISTANCE
+from qysim.world import CurrentProfile
 from tools.physics_bench.at_controls import benchmark_simulator, still_water
+
+
+def steady_stream():
+    return replace(still_water(), current=CurrentProfile(.5, 0, .5, 0, .5, 0, 0))
 
 
 class LocalStationTests(unittest.TestCase):
@@ -80,6 +88,50 @@ class LocalStationTests(unittest.TestCase):
         self.tick(measured=measured)
         np.testing.assert_equal(self.control.station.target, [13, -7])
 
+    def held_against_a_stream(self):
+        """A vehicle that sits a little downstream of its release point and has learned to lean on the stream."""
+        measured = benchmark_simulator(still_water).sensors.frame
+        measured.pos[:2] = [12, -7]
+        measured.vel_world[:2] = 0
+        self.tick(measured=measured)
+        measured.pos[1] += .1
+        for _ in range(200):
+            self.tick(measured=measured)
+        self.assertLess(self.control.station.bias[1], -.1)
+        return measured
+
+    def test_missed_echoes_keep_the_release_point_and_the_push_against_a_stream(self):
+        measured = self.held_against_a_stream()
+        station = self.control.station
+        push = station.bias.copy()
+        measured.dvl_status = 'coasting'
+        measured.vel_world[:2] = [.4, .4]
+        self.tick(measured=measured)
+        self.assertEqual(station.status, 'waiting')
+        force = np.mean(self.vehicle.M[:2]) * push
+        np.testing.assert_allclose(self.control.last_wrench[:2] * self.vehicle.authority[:2], force, atol=1e-9)
+        measured.dvl_status = 'locked'
+        measured.vel_world[:2] = 0
+        measured.pos[1] += .1
+        self.tick(measured=measured)
+        self.assertEqual(station.status, 'holding')
+        np.testing.assert_equal(station.target, [12, -7])
+        np.testing.assert_allclose(station.bias, push, atol=.01)
+
+    def test_a_long_drift_or_a_stick_during_the_gap_takes_a_new_release_point(self):
+        for stick, moved in ({}, RESUME_DISTANCE + .1), ({'surge': .3}, .05):
+            with self.subTest(stick=stick):
+                self.setUp()
+                measured = self.held_against_a_stream()
+                measured.dvl_status = 'coasting'
+                self.tick(stick, measured=measured)
+                self.assertEqual(self.control.station.status, 'waiting')
+                measured.dvl_status = 'locked'
+                measured.pos[1] += moved
+                self.tick(measured=measured)
+                np.testing.assert_equal(self.control.station.target, measured.pos[:2])
+                self.assertLess(np.abs(self.control.station.bias).max(), .01)
+
 
 class StationPacketTests(unittest.TestCase):
     def setUp(self):
@@ -132,6 +184,21 @@ class StationPacketTests(unittest.TestCase):
                 break
         self.assertEqual(self.sim.controller.station.status, 'holding')
         np.testing.assert_equal(self.sim.controller.station.target, self.sim.sensors.frame.pos[:2])
+
+    def test_poor_bottom_echoes_in_a_steady_stream_do_not_walk_the_vehicle_away(self):
+        sim = benchmark_simulator(steady_stream)
+        sim.sensors.seabed_type = 'mud'
+        gaps, places = 0, []
+        with patch.dict(SEABED_DROPOUT, mud=.35):
+            for tick in range(2400):
+                if tick % 20 == 0:
+                    sim.apply_viewer_rc({'rc_lock': 0, 'keep_depth': 1, 'station_lock': True})
+                sim.step()
+                gaps += sim.controller.station.status == 'waiting'
+                places.append(sim.vehicle.s.pos[:2].copy())
+        self.assertGreater(gaps, 400)
+        self.assertLess(gaps, 1600)
+        self.assertLess(np.linalg.norm(places[-1] - places[800]), .1)
 
     def test_sdk_takeover_suppresses_a_viewer_request(self):
         self.assertEqual(self.request(station_lock=True), 'holding')

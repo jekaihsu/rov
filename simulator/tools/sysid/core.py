@@ -85,9 +85,11 @@ def thrust(u, curves):
 def trajectory(time, command, initial, parameters, curves, motor_tau, bias, implicit_drag=False):
     """Isolated force-actuator rig at <= 0.01 s, including archived explicit-Euler records.
 
+    ``parameters`` are mass, linear and quadratic drag, and optionally another quadratic drag for negative speed.
     command[i] is held until time[i+1]; every run starts with settled zero thrust.
     """
-    mass, linear, quadratic = parameters
+    mass, linear, ahead = parameters[:3]
+    astern = parameters[3] if len(parameters) > 3 else ahead
     velocity = initial
     force = 0.0
     output = [velocity]
@@ -97,14 +99,15 @@ def trajectory(time, command, initial, parameters, curves, motor_tau, bias, impl
         target = thrust(u, curves)
         for _ in range(count):
             force += (target-force)*min(1.0, dt/motor_tau)
-            damping = linear + quadratic * abs(velocity)
+            damping = linear + (astern if velocity < 0 else ahead) * abs(velocity)
             denominator = mass + dt * damping if implicit_drag else mass
             velocity += dt * (force + bias - damping * velocity) / denominator
         output.append(velocity)
     return np.array(output)
 
 
-def fit_axis(rows, calibration, dry_mass, motor_tau, bias=0.0, implicit_drag=False):
+def fit_axis(rows, calibration, dry_mass, motor_tau, bias=0.0, implicit_drag=False, astern=False):
+    """Mass and drag of one axis. ``astern`` fits another quadratic drag for negative speed."""
     time, velocity, command = numeric(rows, ('time_s', 'velocity_m_s', 'command'))
     time_check(time)
     if dry_mass <= 0 or motor_tau <= 0 or not np.isfinite([dry_mass, motor_tau, bias]).all():
@@ -116,18 +119,23 @@ def fit_axis(rows, calibration, dry_mass, motor_tau, bias=0.0, implicit_drag=Fal
     def residual(parameters):
         return trajectory(time, command, velocity[0], parameters, curves, motor_tau, bias, implicit_drag) - velocity
 
-    fit = least_squares(residual, [dry_mass*1.5, 10, 100],
-                        bounds=([dry_mass, 0, 0], [np.inf]*3), x_scale='jac')
+    drags = 3 if astern else 2
+    fit = least_squares(residual, [dry_mass*1.5, 10, 100, 100][:1 + drags],
+                        bounds=([dry_mass] + [0]*drags, [np.inf]*(1 + drags)), x_scale='jac')
     if not fit.success or np.any(fit.active_mask):
         raise ValueError(STRINGS['physical'])
     ci = interval(fit.jac, fit.fun, fit.x)
-    mass, linear, quadratic = fit.x
-    return {
+    mass, linear, quadratic = fit.x[:3]
+    result = {
         'added_mass': float(mass-dry_mass), 'linear_drag': float(linear),
         'quadratic_drag': float(quadratic), 'thrust_curve': curves,
         'ci95': {'added_mass': [x-dry_mass for x in ci[0]], 'linear_drag': ci[1], 'quadratic_drag': ci[2]},
         'velocity_rmse_m_s': float(np.sqrt(np.mean(fit.fun**2))),
-    }, velocity + fit.fun, fit.fun
+    }
+    if astern:
+        result['quadratic_drag_astern'] = float(fit.x[3])
+        result['ci95']['quadratic_drag_astern'] = ci[3]
+    return result, velocity + fit.fun, fit.fun
 
 
 def tether(rows):
@@ -220,8 +228,10 @@ def analyze(source, output):
     for axis in AXES:
         rows = [r for r in traces if r['axis'] == axis]
         anchor = [r for r in calibration if r['axis'] == axis]
-        fitted, simulated, residual = fit_axis(
-            rows, anchor, meta['dry_mass_kg'], meta['motor_tau_s'], meta['bias_force_n'][axis], meta.get('implicit_drag', False))
+        # The model lets only surge resist differently astern (HydroFit.astern_speed).
+        both_ways = axis == 'surge' and {np.sign(float(r['command'])) for r in rows} >= {-1., 1.}
+        fitted, simulated, residual = fit_axis(rows, anchor, meta['dry_mass_kg'], meta['motor_tau_s'],
+                                               meta['bias_force_n'][axis], meta.get('implicit_drag', False), both_ways)
         result['axes'][axis] = fitted
         time, velocity = numeric(rows, ('time_s', 'velocity_m_s'))
         plot(output/f'{axis}-overlay.png', time, velocity, simulated, STRINGS['velocity'])

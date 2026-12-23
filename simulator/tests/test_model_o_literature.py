@@ -84,7 +84,8 @@ class TestModelOLiterature(unittest.TestCase):
 
     def test_other_vehicles_keep_linear_motors_and_authority(self):
         frozen = {
-            "x1": np.array([293.20979, 293.60007, 420.4393, 91.24438, 120.13926, 60.68]),
+            # Re-fitted to the maker's sheet: 30 kgf ahead, 15 lateral, 21 vertical (two large, four half-size motors).
+            "x1": np.array([293.20979, 146.80004, 210.21965, 45.62219, 60.06963, 60.68]),
             "falcon": np.array([378.45677, 224.43367, 110.0, 0.0, 0.0, 125.63885]),
         }
         for model, authority in frozen.items():

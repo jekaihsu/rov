@@ -1,5 +1,10 @@
 # 洋流模型驗證數據（feat/currents）
 
+> **2026-12-22 起水流引擎已重做，見 [current-engine.md](current-engine.md)。**
+> 第 2 節（教官注入）、第 3 節（潮汐）、第 5 節（流體加速度）、第 6 節（近底剖面）、第 7 節（多點取樣）仍有效。
+> 第 1 節（擾流）、第 4 節（結構物）、第 8 節（前端）、第 9 節的漂移表、「效能」，以及「未驗證」中尾流、側肩、渦脫、船殼、岸壁各項
+> 已被取代，數字保留作為舊版紀錄。
+
 依據：`research_notes/洋流與波浪對ROV作業/current_model_audit.md`（缺口 1–10 與建議驗證）與
 `currents_and_waves_physics.md`（文獻數值）。實作在 `simulator/qysim/flow.py`、`world.py`，
 單元測試在 `simulator/tests/test_currents.py`（41 項）與 `simulator/tests/test_flow_field.mjs`。

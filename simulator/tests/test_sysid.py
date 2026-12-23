@@ -43,6 +43,15 @@ class SysidTests(unittest.TestCase):
         expected = 8 if plotting_available() else 0
         self.assertEqual(len(list((Path(self.temp.name)/'report').glob('*.png'))), expected)
 
+    def test_drag_astern_is_recovered_on_its_own(self):
+        truth = self.meta['truth']['surge']
+        fitted = self.report['axes']['surge']
+        self.assertGreater(truth['quadratic_drag_astern'], 1.2*truth['quadratic_drag'])
+        self.assertLess(abs(fitted['quadratic_drag_astern']/truth['quadratic_drag_astern']-1), .05)
+        low, high = fitted['ci95']['quadratic_drag_astern']
+        self.assertLess(low, high)
+        self.assertNotIn('quadratic_drag_astern', self.report['axes']['sway'])
+
     def test_nonzero_asymmetric_curve_and_irregular_time(self):
         anchor = [{'command': u, 'force_n': (80 if u > 0 else 60)*u+20*u*abs(u)}
                   for u in [-1, -.8, -.5, -.2, .2, .5, .8, 1]]

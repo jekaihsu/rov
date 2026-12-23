@@ -36,10 +36,11 @@ class VehicleStepTests(unittest.TestCase):
         rigid = momentum_coriolis(vehicle.rigid_matrix @ motion)
         added = momentum_coriolis(vehicle.added_matrix @ motion)
         lin = np.asarray(vehicle.p.linear_drag)
-        force = -lin[:3] * state.vel - vehicle.quad_drag * state.vel * abs(state.vel)
+        speed = np.sqrt(state.vel @ state.vel)
+        force = -lin[:3] * state.vel - vehicle.quad_drag * state.vel * speed
         torque = -lin[3:] * state.omega - vehicle.quad_rdrag * state.omega * abs(state.omega)
         loads = np.concatenate((force, torque)) - (rigid @ motion + added @ motion)
-        damping = lin + np.concatenate((vehicle.quad_drag, vehicle.quad_rdrag)) * abs(motion)
+        damping = lin + np.concatenate((vehicle.quad_drag * speed, vehicle.quad_rdrag * abs(state.omega)))
         lhs = vehicle.mass_matrix + dt * (rigid + added + np.diag(damping))
         expected = motion + dt * np.linalg.solve(lhs, loads)
         omega = expected[3:]
@@ -54,7 +55,7 @@ class SurfaceTests(unittest.TestCase):
     def test_inclined_aft_disks_clear_the_water_even_with_the_origin_at_the_surface(self):
         vehicle = Vehicle()
         for i in (2, 3):
-            radius = vehicle.fit.diameter / 2
+            radius = vehicle.bore[i] / 2
             lowest = vehicle.disks[i, 2] + radius * np.linalg.norm(vehicle.axes[i, :2])
             self.assertLess(lowest, 0.)
         thrust = bollard(vehicle, np.ones(6))
@@ -67,7 +68,7 @@ class SurfaceTests(unittest.TestCase):
         vehicle = Vehicle()
         i = 2
         axis = vehicle.axes[i]
-        radius = vehicle.fit.diameter / 2
+        radius = vehicle.bore[i] / 2
         # Only the outer 1% of the radius is in the water. Area limits thrust before ventilation does.
         down = np.array([0., 0., 1.])
         direction = down - (down @ axis) * axis

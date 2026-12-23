@@ -22,6 +22,7 @@ import {harborShallows} from './harbor_shallows_scene.js';
 import {seeded} from './pile_growth.js';
 import {addInspectionFittings, bladeGeometry, sectionBlade} from './hull_details.js';
 import {buildPenPart, penMaterial} from './aquaculture.js';
+import {penFittings} from './pen_fittings.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {aftEnd, halfBreadth, obstacleDistance, shipHullParams, snagCapsule} from './structure_sdf.js';
 import {structureMaterial} from './structure_materials.js';
@@ -160,6 +161,7 @@ class StructureSet {
     this.entries = new Map();
     this.seabedY = -(world.seabed_depth ?? 30);
     this.rocks = [];
+    this.sleeves = [];              // drawn thicker than the collider: {a, b, radius}, see tether/surface_lift.js
   }
 
   /** Add one mesh drawn for the named colliders; the first name owns the mesh for snag highlighting. */
@@ -281,8 +283,10 @@ function steelTube(set, ob, kind = 'steel') {
     const cans = braceNodes(set.world, ob).map((t) => {
       const c = a.clone().lerp(b, t);
       const dir = b.clone().sub(a).normalize();
-      return tube(c.clone().addScaledVector(dir, -0.7), c.clone().addScaledVector(dir, 0.7), ob.radius + 0.04,
-        radial, true);
+      const sleeve = {a: c.clone().addScaledVector(dir, -0.7), b: c.clone().addScaledVector(dir, 0.7),
+        radius: ob.radius + 0.04};
+      set.sleeves.push(sleeve);
+      return tube(sleeve.a, sleeve.b, sleeve.radius, radial, true);
     });
     if (cans.length) set.addBatched('weld-cans', merged(cans), kind, [ob.name], 'attached', []);
   }
@@ -1030,6 +1034,7 @@ export function buildStructures(world, {detail = 'medium', makeMaterial, harborL
   harborStructures(set, obstacles, consumed, seeded, boxAt);
   harborShallows(set, obstacles, consumed, seeded, boxAt);
   sceneDensity(set, obstacles, consumed);
+  penFittings(set, obstacles, consumed, (ob) => buildPenPart(set, ob));
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'scour_rock'), 'scour_rock');
   rockArmour(set, obstacles.filter((ob) => ob.kind === 'toe_rock'), 'toe_rock');
   for (const ob of obstacles) {

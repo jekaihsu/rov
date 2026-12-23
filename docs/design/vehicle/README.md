@@ -1,14 +1,15 @@
 # Original observation ROV (generic asset set)
 
 An original observation-class ROV for the Steam edition, built to replace the X1 training visual without
-touching physics or SDK semantics. The bar is the existing X1 model; see [`x1-baseline.md`](x1-baseline.md).
+touching physics or SDK semantics. The bar was the X1 model of that time; see [`x1-baseline.md`](x1-baseline.md).
 
 - Selection: `?assets=generic`. The default (no parameter, or any other value) keeps every training model,
   so the internal training edition is unchanged. The setting is independent of the fidelity profile: it only
   changes which GLB is drawn for the `x1` vehicle id. The menu then lists the vehicle as `觀測型 ROV`.
 - Files: `simulator/viewer/models/observation_rov.glb` (LOD0), `observation_rov_lod1.glb`, `observation_rov_lod2.glb`.
   The player's own vehicle uses LOD0; other players' vehicles (`fleet.js`) use LOD1.
-- Source: `cad/build_observation_rov.py` (Blender) and `cad/pack_observation_rov.py` (glTF-Transform).
+- Source: the project's own CAD through `cad/pack_detailed_models.py rov`. The build steps and asset report below
+  describe the earlier Blender version, which had the same layout and node names.
   Everything is generated from scratch: no third-party models, photographs, scans or texture libraries.
 
 ## Design
@@ -91,12 +92,23 @@ the menu label changes):
 
 ![](in-game-generic.png)
 
-## X1 training LODs (I1)
+## X1 training model
 
-The training X1 itself is now packed into three LODs (`rov.glb`, `rov_lod1.glb`, `rov_lod2.glb`) by
-`cad/pack_x1_rov.py`. See [`x1-lod-report.json`](x1-lod-report.json) and the before/after shots under
-[`x1-lod/`](x1-lod/). LOD0 keeps the 486k-triangle appearance bar while cutting draw calls from ~468 to
-≤ 40; peers start at LOD1 via `THREE.LOD`.
+The training X1 (`rov.glb`, `rov_lod1.glb`, `rov_lod2.glb`) is drawn from the project's own CAD assembly by
+`cad/pack_detailed_models.py x1`. It is our own concept shape, not a copy of the real vehicle's covers, and nothing
+in it is a measured dimension. Thrusters, lamps, camera and the point where the cable pulls sit where the `x1`
+definition in `simulator/qysim/vehicles.py` has them. Sizes and draw calls are in
+[`x1-lod-report.json`](x1-lod-report.json); peers start at LOD1 via `THREE.LOD`.
+
+Unlike the observation ROV it has no textures. Every part keeps one flat colour, so the shade of its corners and
+gaps is baked into the vertices, and the screw heads, seams and lettering are modelled.
+
+A dive starts with LOD1 and keeps it. Only at high and ultra quality an outside camera that stays within 2.2 m of the
+hull for 0.4 s fetches LOD0, so that the screws and the lettering show in the dive too:
+[`../detailed-models/x1-near-in-dive.jpg`](../detailed-models/x1-near-in-dive.jpg) (left medium, right high).
+
+It replaced the reconstruction of task I1, which `cad/pack_x1_rov.py` packed from a 486k-triangle model. The pictures
+under [`x1-lod/`](x1-lod/) and the "X1" columns on this page show that one.
 
 ## Verdict against the X1 bar
 

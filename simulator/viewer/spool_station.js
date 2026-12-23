@@ -60,6 +60,18 @@ function stationMaterial(source, renderer) {
   return material;
 }
 
+// Packed models keep positions and normals in small integers. Those overflow when a part is moved to its place
+// metres away on the boat, so parts that are joined get floats first.
+function widenAttributes(geometry) {
+  for (const [name, packed] of Object.entries(geometry.attributes)) {
+    const wide = new THREE.BufferAttribute(new Float32Array(packed.count * packed.itemSize), packed.itemSize);
+    for (let i = 0; i < packed.count; i++) {
+      for (let axis = 0; axis < packed.itemSize; axis++) wide.setComponent(i, axis, packed.getComponent(i, axis));
+    }
+    geometry.setAttribute(name, wide);
+  }
+}
+
 // The farthest authored LOD has static fittings sharing finishes. Batch each finish
 // in level-local space so the chase camera can show the complete deck at one draw per finish.
 function batchFarDeck(level) {
@@ -77,6 +89,7 @@ function batchFarDeck(level) {
     const parts = meshes.map(function deckPart(mesh) {
       const geometry = mesh.geometry.clone();
       deinterleaveGeometry(geometry);
+      widenAttributes(geometry);
       return geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld));
     });
     const merged = mergeGeometries(parts);

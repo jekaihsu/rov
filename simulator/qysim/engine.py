@@ -25,6 +25,7 @@ from .hull_contact import HullContact
 from .physics import KNOT, THRUSTERS, Vehicle, q_from_euler, q_matrix, q_rot
 from .rc import OPERATION_MODES, RCState, Shaping, ctrl_mode, pilot_command
 from .tether import GLAND_BODY, Tether, TetherParams
+from .tether_hull import hull_slab
 from .tether_ops import TetherOperations
 from .flow import FlowAccelerometer
 from .world import World
@@ -32,10 +33,13 @@ from .vessel import SupportVessel
 from .vessel_contact import resolve_vessel_contact
 from .sensors import SensorConfig, SensorSuite
 from .mission_modes import MissionRun, ensure_mission
+from .motion_fits import WATERLINE_FITS
 from .expedition import ensure_expedition
 from .comms import CommsLink
 from .power import PowerSystem
 from .thermal import ThermalModel, water_temperature
+from .unsteady import Unsteadiness
+from .waterline import Waterline
 
 MOTOR_FIELDS = {  # self-test field -> thruster index (see physics.THRUSTERS)
     "motor_left_front": 0, "motor_right_front": 1, "motor_left_rear": 2,
@@ -49,16 +53,25 @@ LED_LABEL = {0: "OFF", 1: "1", 2: "2"}
 FLOW_GRID_SIZE = (5, 5, 2)
 FLOW_GRID_STEP = (6.0, 6.0, 6.0)
 FLOW_GRID_PERIOD_S = 0.5
+# Finer grid around the vehicle's lens (state.flow_near, capability flow_near): 8 x 8 x 6 points, close enough for the
+# eddies behind a pile. It covers the water in which the viewer draws particles.
+FLOW_NEAR_SIZE = (8, 8, 6)
+FLOW_NEAR_STEP = (0.8, 0.8, 0.8)
+FLOW_NEAR_AHEAD_M = 0.4
 STRINGS = {"camera_off": "Camera power unavailable"}
 
 
 def hull_flow_points(definition) -> np.ndarray:
-    """Body points where the flow is sampled: hull extremes along x plus port/starboard and top/bottom."""
-    centres = np.array(definition.hull_centres, float)
-    r = float(definition.hull_radius)
-    xs = centres[:, 0]
-    return np.array([[xs.max() + r, 0.0, 0.0], [xs.min() - r, 0.0, 0.0],
-                     [0.0, r, 0.0], [0.0, -r, 0.0], [0.0, 0.0, -r], [0.0, 0.0, r]])
+    """Body points where the flow is sampled: the ends of the hull along each axis.
+
+    A sixth of the resistance at each end turns the hull as much as resistance spread evenly over its length.
+    That holds on the real outline only. The contact capsules reach up to 1.8 times as far and would turn a small
+    vehicle three times too hard in uneven flow.
+    """
+    hull = WATERLINE_FITS[definition.id]
+    ahead, right = hull.length / 2, hull.beam / 2
+    return np.array([[ahead, 0.0, 0.0], [-ahead, 0.0, 0.0], [0.0, right, 0.0], [0.0, -right, 0.0],
+                     [0.0, 0.0, hull.top], [0.0, 0.0, hull.bottom]])
 
 
 def ok(text="Success", code="200", **extra) -> dict:
@@ -101,9 +114,9 @@ def bundle_vehicle_flows(world, vehicles) -> None:
         query = getattr(sim, "flow_query_points", None)
         if tether is None or not callable(query):
             continue
-        arrays.append(tether.x)
+        arrays.append(tether.flow_points())
         if getattr(tether, "tail", None) is not None:
-            arrays.append(tether.tail.x)
+            arrays.append(tether.tail.flow_points())
         arrays.append(query())
     for ob in getattr(world, "work_objects", {}).values():
         if ob["held_by"] is not None or ob.get("anchored"):
@@ -122,7 +135,8 @@ def vehicle_world_source(sim) -> dict:
     if layout is None:
         positions = np.array([pos for _, pos, _ in v.thrusters], float)
         axes = np.array([axis for _, _, axis in v.thrusters], float)
-        layout = (positions, axes / np.linalg.norm(axes, axis=1)[:, None])
+        rating = getattr(v, "rating", np.ones(len(axes)))
+        layout = (positions, axes / np.linalg.norm(axes, axis=1)[:, None], rating)
         v._jet_layout = layout
     rotation = _body_to_world(s.q)
     outlets = s.pos + layout[0] @ rotation.T
@@ -130,7 +144,7 @@ def vehicle_world_source(sim) -> dict:
     # propeller's own thrust at its shaft speed, not the force left after installation losses.
     efflux = v.efflux_thrust() if hasattr(v, "efflux_thrust") else s.thrust
     jets = -np.where(efflux < 0, -1.0, 1.0)[:, None] * (layout[1] @ rotation.T)
-    magnitude = np.abs(efflux)
+    magnitude = np.abs(efflux) * layout[2]
     source = {"id": sim.vehicle_id, "light": sim.rc.right_switch, "pos": s.pos, "vel": v.world_velocity(),
               "thrust": float(magnitude.mean() / v.p.thruster_max),
               "jets": list(zip(outlets, jets, magnitude.tolist()))}
@@ -215,11 +229,14 @@ class Simulator:
         self.vehicle = Vehicle(model_id=self.model_id)
         from .trim import scenario_trim
         self.vehicle.trim_load = scenario_trim(self.vehicle, sc)
+        self.vehicle.unsteady = Unsteadiness(self.vehicle, sc.seed, self.vehicle_id, self.dt)
+        self.vehicle.waterline = Waterline(self.vehicle)
         self.hull_contact = HullContact(self.vehicle)
         self._flow_accel = FlowAccelerometer()
         self._flow_points = hull_flow_points(self.vehicle.definition)
         self._water_stations = np.vstack((self._flow_points, self.vehicle.disks))
         self._flow_grid = None
+        self._flow_near = None
         self._flow_grid_seq = getattr(self, "_flow_grid_seq", 0)
         self.vehicle.seabed_depth = sc.seabed_depth
         self.vehicle.s.pos = np.array(sc.start_pos, float)
@@ -251,8 +268,8 @@ class Simulator:
         gland = self.vehicle.s.pos + q_rot(self.vehicle.s.q, np.asarray(self.vehicle.definition.gland_body))
         outlet = self.vessel.spool if self.vessel is not None else sc.spool_pos
         self.tether = Tether(self.world, np.array(outlet, float), gland, sc.tether_length,
-                             TetherParams.with_overrides(sc.tether))
-        self.tether.gland_body = np.asarray(self.vehicle.definition.gland_body)
+                             TetherParams.with_overrides(sc.tether), self.vehicle.definition.gland_body,
+                             hull_slab(self.vehicle.definition))
         if sc.prewrap:
             self._prewrap(sc.prewrap)
         # let the cable take its natural shape in the current before the clock starts
@@ -405,6 +422,15 @@ class Simulator:
     def depth(self) -> float:
         return float(self.vehicle.s.pos[2])
 
+    @property
+    def surface_depth(self) -> float:
+        """Depth below the water surface as it is now. Afloat in a swell ``depth`` goes up and down, this does not."""
+        profile = self.world.current
+        if profile.wave is None or not profile.wave.height_m:
+            return self.depth
+        crest = profile.wave.surface_down(self.vehicle.s.pos, profile._clock, self.world.seabed_depth)
+        return self.depth - float(crest[0])
+
     def latlng(self) -> tuple[float, float]:
         p = self.vehicle.s.pos
         return self.geo.to_geo(p[0], p[1])
@@ -503,6 +529,9 @@ class Simulator:
                    failsafe is None and self.nav.mode == "IDLE" and self.nav.hold is None)
         thr = self.controller.update(dt, pilot, mode, locked, keep_depth, heading, assist,
                                      rc.profile, dvl_valid=dvl_valid, measured=measured, station_lock=station)
+        if measured is not None:
+            # Only the command travels. A hot driver or a lost supply acts on the motors at once.
+            thr = v.unsteady.received(thr)
         thr = thr * self.health
         requested = thr * self.thermal.thrust_scale
         thr = self.power.apply(self, requested, rc)
@@ -526,6 +555,8 @@ class Simulator:
         bus = getattr(self.power, "bus_v", None)
         if bus is not None:
             v.supply_voltage = float(bus)
+        if measured is not None:
+            thr = v.unsteady.turned(thr)
         v.step(dt, thr, w_tether + self.tool_wrench + operation_wrench, hull_contact=True)
         self.hull_contact.resolve(self.world, v, start, q0, dt, self.t, self.vehicle_id)
         if self.vessel is not None:
@@ -601,6 +632,11 @@ class Simulator:
         if wave is not None and wave.height_m and s.pos[2] < self.vehicle._full_immersion_depth + wave.height_m:
             self.vehicle.disk_surface = wave.surface_down(
                 query[first_disk:], profile._clock, self.world.seabed_depth, with_normals=True)
+        hull = self.vehicle.waterline
+        hull.surface = None
+        if wave is not None and wave.height_m and s.pos[2] < hull.clear_depth + wave.height_m:
+            hull.surface = wave.surface_down(
+                hull.places(s.pos, q_matrix(s.q)), profile._clock, self.world.seabed_depth)
         return flows[0]
 
     @property
@@ -943,7 +979,7 @@ class Simulator:
                            "power": self._sdk_power()}
         if "gps" in types:
             la, ln = self.latlng()
-            online = self.depth < 0.3
+            online = self.surface_depth < 0.3
             data["gps"] = {"online": online, "lat": la if online else 0.0, "lng": ln if online else 0.0, "alt": 0.0,
                            "hdop": 0.9 if online else 99.0, "status": 1 if online else 0,
                            "time": int(time.time() * 1000), "satellite_num": 14 if online else 0}
@@ -1243,6 +1279,32 @@ class Simulator:
             state["trim"] = self.vehicle.trim_load.public()
         return state
 
+    def _sample_grid(self, origin, step, size) -> list:
+        """Water velocity in cm/s at the nodes of a grid, north index slowest, as integers."""
+        axes = [origin[k] + step[k] * np.arange(size[k]) for k in range(3)]
+        points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+        return np.rint(self.world.current_at_many(points, self.t) * 100).astype(int).ravel().tolist()
+
+    def flow_near_state(self) -> dict:
+        """Fine flow grid around the vehicle's lens, in the format of ``flow_field_state``.
+
+        ``drift`` is the velocity (north, east) at which the eddies travel. A client that shifts the pattern by it
+        shows the water of the moment instead of a grid that is up to a second old.
+        """
+        grid = self._flow_near
+        if grid is not None and 0.0 <= self.t - grid["t"] < FLOW_GRID_PERIOD_S - 1e-9:
+            return grid
+        s = self.vehicle.s
+        size, step = np.array(FLOW_NEAR_SIZE), np.array(FLOW_NEAR_STEP)
+        origin = s.pos + FLOW_NEAR_AHEAD_M * q_matrix(s.q)[:, 0] - step * (size - 1) / 2
+        origin[2] = max(0.0, min(origin[2], self.world.seabed_depth - step[2] * (size[2] - 1)))
+        origin = np.round(origin, 2)
+        self._flow_near = {"seq": (grid["seq"] if grid else 0) + 1, "t": round(self.t, 2), "origin": origin.tolist(),
+                           "step": step.tolist(), "size": size.tolist(),
+                           "drift": np.round(self.world.current.depth_average()[:2], 3).tolist(),
+                           "cm_s": self._sample_grid(origin, step, size)}
+        return self._flow_near
+
     def flow_field_state(self) -> dict:
         """Compact flow sample around the vehicle for viewer particles and kelp (optional state field).
 
@@ -1257,13 +1319,10 @@ class Simulator:
         origin = pos - step * (size - 1) / 2
         top = max(0.0, self.world.seabed_depth - step[2] * (size[2] - 1) - 0.5)
         origin[2] = min(max(pos[2] - step[2] * (size[2] - 1) / 2, 0.0), top)
-        axes = [origin[k] + step[k] * np.arange(size[k]) for k in range(3)]
-        points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
-        flow = self.world.current_at_many(points, self.t)
+        origin = np.round(origin, 2)              # sample exactly where the viewer will place the values
         self._flow_grid_seq += 1
-        grid = {"seq": self._flow_grid_seq, "t": round(self.t, 2), "origin": np.round(origin, 2).tolist(),
-                "step": step.tolist(), "size": size.tolist(),
-                "cm_s": np.rint(flow * 100).astype(int).ravel().tolist()}
+        grid = {"seq": self._flow_grid_seq, "t": round(self.t, 2), "origin": origin.tolist(),
+                "step": step.tolist(), "size": size.tolist(), "cm_s": self._sample_grid(origin, step, size)}
         tide = self.world.current.tide_info()
         if tide is not None:
             grid["tide"] = tide

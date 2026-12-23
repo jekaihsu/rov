@@ -3,7 +3,8 @@ import math
 
 import numpy as np
 
-from ._cable_accel import njit
+from ._cable_accel import _solve_planes, njit, solve_planes
+from ._geom_accel import _box_local
 from .hull_contact import OVERLAP_TOLERANCE, SKIN, TOUCH_DEBOUNCE_S, separation
 from .physics import cross3, q_matrix
 from .world import Box, ContactEvent, Cylinder
@@ -54,6 +55,16 @@ for _side in (-.62, .62):
                   Box("propeller", (-4.8, _side, .78), (.12, .31, .31), 0.),
                   Cylinder("shaft", (-4.8, _side, .78), (-2.4, _side, .36), .032)))
 _BOUNDS = [(part, *part.aabb()) for part in _GEAR]
+GEAR_BOX, GEAR_ROD = 0., 1.
+# Column 0: kind. Box: 1-3 centre, 4-6 half extents. Rod: 1-3 and 4-6 ends, 7 radius. 8-10 and 11-13: bounds.
+_GEAR_TABLE = np.array([[GEAR_BOX, *part.center, *part.half, 0., *low, *high] if isinstance(part, Box) else
+                        [GEAR_ROD, *part.p0, *part.p1, part.radius, *low, *high] for part, low, high in _BOUNDS])
+# Ship coordinates that hold the whole hull with its gear.
+HULL_BOX = ((-5.8, -1.95, -1.57), (5.8, 1.95, 1.10))
+AT_REST = np.zeros(3)
+# No cable near the hull: (positions at the start of the tick, *what _cable_planes returns).
+NO_PLANES = (np.empty((0, 3)), np.empty((0, 3)), np.empty((0, 3, 3)), np.empty(0, np.int64), np.empty(0),
+             np.empty(0), np.empty((0, 3)))
 
 
 def _clearance(points, radii):
@@ -160,8 +171,10 @@ def resolve_vessel_contact(sim, dt):
     state.pos += ship_rotation[:, 2] * clear_down
 
 
-def fairlead_drop(ship, cable, length, radius):
-    """A vertical lead-in for an initial bight that would cross the transom, only if slack allows."""
+def fairlead_drop(ship, cable, length, radius, rest=None):
+    """A vertical lead-in for an initial bight that would cross the transom, only if slack allows.
+
+    ``rest`` gives the rest length of each span; without it they are taken as equal."""
     if ship is None or np.linalg.norm(cable[0] - ship.spool) > 1e-6:
         return None
     rotation = q_matrix(ship.q)
@@ -174,74 +187,176 @@ def fairlead_drop(ship, cable, length, radius):
     if _clearance(points, np.full(count, radius))[0].min() >= 0.:
         return None
     # Spend whole spans on the drop so no chord cuts through the stern on resampling.
-    span = length / (len(cable) - 1)
-    n = math.ceil(1.2 / span)
-    end = cable[0] + n * span * rotation[:, 2]
-    if n < len(cable) - 1 and np.linalg.norm(end - cable[-1]) <= length - n * span:
-        return np.linspace(cable[0], end, n + 1)
-    return None
+    spans = np.full(len(cable) - 1, length / (len(cable) - 1)) if rest is None else rest
+    depth = np.concatenate([[0.], np.cumsum(spans)])
+    n = int(np.searchsorted(depth, 1.2))
+    if n >= len(spans):
+        return None
+    end = cable[0] + depth[n] * rotation[:, 2]
+    if np.linalg.norm(end - cable[-1]) > length - depth[n]:
+        return None
+    return cable[0] + depth[:n + 1, None] * rotation[:, 2]
+
+
+def _rod_distance(point, start, end, radius):
+    """Signed distance and outward normal of one point from a rod with round ends (``world.Cylinder``)."""
+    dot = 0.
+    square = 0.
+    for c in range(3):
+        dot += (point[c] - start[c]) * (end[c] - start[c])
+        square += (end[c] - start[c]) ** 2
+    t = min(max(dot / max(square, 1e-12), 0.), 1.)
+    dx = point[0] - start[0] - t * (end[0] - start[0])
+    dy = point[1] - start[1] - t * (end[1] - start[1])
+    dz = point[2] - start[2] - t * (end[2] - start[2])
+    length = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if length < 1e-9:
+        return length - radius, 1., 0., 0.
+    return length - radius, dx / length, dy / length, dz / length
+
+
+def _cable_planes(x, v, ms, ma, centre, rotation, drift, omega, dt, radius, broken, normals, limits, gear):
+    """Planes that keep the cable off the boat for one tick, in NED: velocity of the boat's rigid field at each node,
+    inverse mass per node, then segment, position along it, gap and normal of every point near the hull.
+
+    The hull is already at t + dt. Nodes are extrapolated with its rigid velocity field to test their positions at t
+    in ship coordinates, to first order in angular travel."""
+    n = len(x) - 1
+    fastest = 0.
+    for j in range(n + 1):
+        fastest = max(fastest, v[j, 0] ** 2 + v[j, 1] ** 2 + v[j, 2] ** 2)
+    travel = math.sqrt(drift[0] ** 2 + drift[1] ** 2 + drift[2] ** 2)
+    turning = math.sqrt(omega[0] ** 2 + omega[1] ** 2 + omega[2] ** 2)
+    pad = .05 + dt * (math.sqrt(fastest) + travel + 6.5 * turning)
+    reach = radius + pad
+    velocity = np.empty((n + 1, 3))
+    local = np.empty((n + 1, 3))
+    for j in range(n + 1):
+        dx, dy, dz = x[j, 0] - centre[0], x[j, 1] - centre[1], x[j, 2] - centre[2]
+        velocity[j, 0] = drift[0] + omega[1] * dz - omega[2] * dy
+        velocity[j, 1] = drift[1] + omega[2] * dx - omega[0] * dz
+        velocity[j, 2] = drift[2] + omega[0] * dy - omega[1] * dx
+        for c in range(3):
+            local[j, c] = ((dx + dt * velocity[j, 0]) * rotation[0, c] + (dy + dt * velocity[j, 1]) * rotation[1, c]
+                           + (dz + dt * velocity[j, 2]) * rotation[2, c])
+    # Denser than static cable samples to catch the 46 mm rudder blade. Include
+    # every free node exactly once, including the free cut end on both offcuts.
+    counts = np.zeros(n, np.int64)
+    total = 0
+    for i in range(n):
+        length = 0.
+        clear = False
+        for c in range(3):
+            if (min(local[i, c], local[i + 1, c]) - reach > HULL_BOX[1][c]
+                    or max(local[i, c], local[i + 1, c]) + reach < HULL_BOX[0][c]):
+                clear = True
+                break
+            length += (local[i + 1, c] - local[i, c]) ** 2
+        if clear:
+            continue
+        counts[i] = max(1, math.ceil(math.sqrt(length) / CABLE_SAMPLE_M))
+        total += counts[i] + 1
+    seg = np.empty(total, np.int64)
+    s = np.empty(total)
+    gap = np.empty(total)
+    normal = np.empty((total, 3))
+    found = 0
+    last_face = 0
+    point = np.empty(3)
+    out = np.empty(3)
+    for i in range(n):
+        for k in range(counts[i] + (1 if counts[i] and broken and i == n - 1 else 0)):
+            if i == 0 and k == 0:
+                continue
+            at = k / counts[i]
+            for c in range(3):
+                point[c] = local[i, c] + at * (local[i + 1, c] - local[i, c])
+            # Any support plane further away than the reach clears the hull. Try the one that cleared the last point.
+            distance = -np.inf
+            face = 0
+            if (point[0] * normals[last_face, 0] + point[1] * normals[last_face, 1] + point[2] * normals[last_face, 2]
+                    - limits[last_face] > reach):
+                distance = np.inf
+            else:
+                for f in range(len(limits)):
+                    d = point[0] * normals[f, 0] + point[1] * normals[f, 1] + point[2] * normals[f, 2] - limits[f]
+                    if d > reach:
+                        distance = np.inf
+                        last_face = f
+                        break
+                    if d > distance:
+                        distance = d
+                        face = f
+            for c in range(3):
+                out[c] = normals[face, c]
+            for g in range(len(gear)):
+                away = False
+                for c in range(3):
+                    if point[c] < gear[g, 8 + c] - reach or point[c] > gear[g, 11 + c] + reach:
+                        away = True
+                        break
+                if away:
+                    continue
+                if gear[g, 0] == GEAR_BOX:
+                    d, nx, ny, nz = _box_local(point[0] - gear[g, 1], point[1] - gear[g, 2], point[2] - gear[g, 3],
+                                               gear[g, 4], gear[g, 5], gear[g, 6])
+                else:
+                    d, nx, ny, nz = _rod_distance(point, gear[g, 1:4], gear[g, 4:7], gear[g, 7])
+                if d < distance:
+                    distance = d
+                    out[0], out[1], out[2] = nx, ny, nz
+            if distance > reach:
+                continue
+            seg[found] = i
+            s[found] = at
+            gap[found] = distance - radius
+            for c in range(3):
+                normal[found, c] = rotation[c, 0] * out[0] + rotation[c, 1] * out[1] + rotation[c, 2] * out[2]
+            found += 1
+    inverse = np.zeros((n + 1 if found else 0, 3, 3))
+    for j in range(1, len(inverse)):
+        if j == n and not broken:
+            break
+        # The same anisotropic inverse mass as tether_solver._inv_mass_apply.
+        after = min(j + 1, n)
+        t = x[after] - x[j - 1]
+        t /= max(1e-9, math.sqrt(t[0] ** 2 + t[1] ** 2 + t[2] ** 2))
+        radial = 1. / (ms[j] + ma[j])
+        axial = 1. / ms[j] - radial
+        for c in range(3):
+            for d in range(3):
+                inverse[j, c, d] = axial * t[c] * t[d]
+            inverse[j, c, c] += radial
+    return velocity, inverse, seg[:found], s[:found], gap[:found], normal[:found]
+
+
+if njit is not None:
+    _rod_distance = njit(cache=True)(_rod_distance)
+cable_planes = _cable_planes if njit is None else njit(cache=True)(_cable_planes)
 
 
 def vessel_cable_contact(line, dt, ms, ma):
-    """Return contact planes for one host tick, or None for the ordinary cable batch path."""
+    """Return contact planes for one host tick, or None when no cable is near the hull."""
     ship = line.world.support_vessel
     if ship is None:
         return None
-    rotation = q_matrix(ship.q)
-    # The hull is already at t + dt. Extrapolate nodes with the rigid velocity field
-    # to test their t positions in ship coordinates, to first order in angular travel.
-    delta = line.x - ship.pos
-    omega = np.zeros(3) if line._settling else ship.omega
-    drift = np.zeros(3) if line._settling else ship.velocity
-    speed = np.sqrt(np.einsum("ij,ij->i", line.v, line.v).max())
-    pad = .05 + dt * (speed + np.linalg.norm(drift) + 6.5 * np.linalg.norm(omega))
-    reach = line.p.node_radius + pad
-    if (delta @ rotation[:, 0]).max() < -5.8 - reach:
-        return None
-    velocity = drift + np.cross(omega, delta)
-    local = (delta + dt * velocity) @ rotation
-    lower = np.minimum(local[:-1], local[1:]) - reach
-    upper = np.maximum(local[:-1], local[1:]) + reach
-    spans = np.flatnonzero(((lower <= (5.8, 1.95, 1.10)) & (upper >= (-5.8, -1.95, -1.57))).all(axis=1))
-    if not len(spans):
-        return None
-    # Denser than static cable samples to catch the 46 mm rudder blade. Include
-    # every free node exactly once, including the free cut end on both offcuts.
-    length = np.linalg.norm(local[spans + 1] - local[spans], axis=1)
-    counts = np.maximum(1, np.ceil(length / CABLE_SAMPLE_M).astype(int))
-    seg = np.repeat(spans, counts)
-    s = (np.arange(len(seg)) - np.repeat(counts.cumsum() - counts, counts)) / np.repeat(counts, counts)
-    if line.broken and spans[-1] == len(local) - 2:
-        seg = np.append(seg, spans[-1])
-        s = np.append(s, 1.)
-    points = local[seg] + s[:, None] * (local[seg + 1] - local[seg])
-    gap, normals = _clearance(points, np.full(len(seg), reach))
-    near = (gap <= 0.) & ((seg > 0) | (s > 0.))
-    if not near.any():
-        return None
-    return _CablePlanes(line, ms, ma, velocity, seg[near], s[near], gap[near] + pad, normals[near] @ rotation.T)
+    drift, omega = (AT_REST, AT_REST) if line._settling else (ship.velocity, ship.omega)
+    found = cable_planes(line.x, line.v, ms, ma, ship.pos, q_matrix(ship.q), drift, omega, dt, line.p.node_radius,
+                         line.broken, _NORMALS, _LIMITS, _GEAR_TABLE)
+    return _CablePlanes(line.x.copy(), found) if len(found[2]) else None
 
 
 class _CablePlanes:
     """One tick of unilateral velocity constraints. Never displace nodes or extend rest lengths."""
 
-    def __init__(self, line, ms, ma, velocity, seg, s, gap, normal):
-        self.x0 = line.x.copy()
-        self.velocity = velocity
-        self.seg, self.s = seg, s
-        self.gap, self.normal = gap, normal
-        # The same anisotropic inverse mass as tether_solver._inv_mass_apply.
-        t = np.empty_like(line.x)
-        t[1:-1] = line.x[2:] - line.x[:-2]
-        t[0] = line.x[1] - line.x[0]
-        t[-1] = line.x[-1] - line.x[-2]
-        t /= np.maximum(1e-9, np.linalg.norm(t, axis=1))[:, None]
-        radial = 1. / (ms + ma)
-        axial = 1. / ms - radial
-        self.inverse = radial[:, None, None] * np.eye(3) + axial[:, None, None] * t[:, :, None] * t[:, None, :]
-        self.inverse[0] = 0.
-        if not line.broken:
-            self.inverse[-1] = 0.
+    def __init__(self, x0, found):
+        self.x0 = x0
+        self.velocity, self.inverse, self.seg, self.s, self.gap, self.normal = found
+
+    @property
+    def arrays(self):
+        """The planes as the compiled batch takes them."""
+        return self.x0, self.velocity, self.inverse, self.seg, self.s, self.gap, self.normal
 
     def resolve(self, line, h, step):
         """Apply after the axial solve and before integration, like tether_solver.contact_velocity."""
@@ -252,86 +367,4 @@ class _CablePlanes:
               line._settling, line.chafe)
 
 
-def _solve_planes(x, v, x0, velocity, inverse, broken, seg, s, gap, normal, h, step,
-                  mu_static, mu_kinetic, stribeck_v, regular_v, settling, chafe):
-    """Sequential unilateral impulses in the hull frame. Scalar loops: Numba compiles this same source."""
-    relative = v - velocity
-    dx = x - x0 - step * h * velocity
-    # Prescribed ends are already at the *end* of this substep. Their motion
-    # enters the gap once and cannot drive a large impulse through a short lever.
-    dx[0] -= h * velocity[0]
-    relative[0] = 0.
-    if not broken:
-        dx[-1] -= h * velocity[-1]
-        relative[-1] = 0.
-    # Choose the approaching planes from the state before any impulse, as one Jacobi screen.
-    limit = np.empty(len(seg))
-    active = np.empty(len(seg), dtype=np.bool_)
-    for k in range(len(seg)):
-        j, b = seg[k], s[k]
-        room, speed = gap[k], 0.
-        for c in range(3):
-            room += (dx[j, c] + b * (dx[j + 1, c] - dx[j, c])) * normal[k, c]
-            speed += (relative[j, c] + b * (relative[j + 1, c] - relative[j, c])) * normal[k, c]
-        limit[k] = -max(0., room) / h
-        active[k] = speed < limit[k] - 1e-12
-    vel, kn, tangent, drag, impulse = np.zeros(3), np.zeros(3), np.zeros(3), np.zeros(3), np.zeros(3)
-    compliance = np.zeros((3, 3))
-    for k in range(len(seg)):
-        if not active[k]:
-            continue
-        j, b = seg[k], s[k]
-        a = 1. - b
-        push = limit[k]
-        for c in range(3):
-            vel[c] = a * relative[j, c] + b * relative[j + 1, c]
-            push -= vel[c] * normal[k, c]
-        if push <= 1e-12:
-            continue
-        knn = 0.
-        for c in range(3):
-            kn[c] = 0.
-            for d in range(3):
-                compliance[c, d] = a * a * inverse[j, c, d] + b * b * inverse[j + 1, c, d]
-                kn[c] += compliance[c, d] * normal[k, d]
-            knn += kn[c] * normal[k, c]
-        if knn < 1e-12:
-            continue
-        pulse = push / knn
-        # Project sliding friction so it cannot undo the normal correction.
-        slip = 0.
-        for c in range(3):
-            impulse[c] = pulse * normal[k, c]
-            tangent[c] = vel[c] + pulse * kn[c] - limit[k] * normal[k, c]
-            slip += tangent[c] * tangent[c]
-        slip = math.sqrt(slip)
-        if slip > 1e-12:
-            mu = mu_kinetic + (mu_static - mu_kinetic) * math.exp(-slip / stribeck_v)
-            mu *= math.tanh(math.pi * slip / regular_v)
-            coupling = (tangent[0] * kn[0] + tangent[1] * kn[1] + tangent[2] * kn[2]) / (slip * knn)
-            for c in range(3):
-                drag[c] = tangent[c] / slip - coupling * normal[k, c]
-            kt = 0.
-            for c in range(3):
-                for d in range(3):
-                    kt += drag[c] * compliance[c, d] * drag[d]
-            kt = max(1e-12, kt)
-            # An oblique correction can return some energy while closing a positive gap.
-            work_speed = max(0., slip - coupling * limit[k])
-            friction = min(slip / kt, work_speed / kt, mu * pulse / max(1e-12, 1. - mu * coupling))
-            for c in range(3):
-                impulse[c] -= friction * drag[c]
-            if not settling:
-                chafe[j] += friction * (work_speed - .5 * friction * kt)
-        for end in range(2):
-            node = j + end
-            weight = b if end else a
-            for c in range(3):
-                dv = 0.
-                for d in range(3):
-                    dv += inverse[node, c, d] * impulse[d]
-                relative[node, c] += weight * dv
-                v[node, c] += weight * dv
-
-
-_solve_compiled = njit(cache=True)(_solve_planes) if njit is not None else None
+_solve_compiled = solve_planes if njit is not None else None
