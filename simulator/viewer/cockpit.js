@@ -191,6 +191,15 @@ export function installCockpit({send, getState, getWorld, getSession, wsUrl, can
         if(flightBytes+bytes>90*1024*1024){finishFlight();notify('任務紀錄已達檔案大小上限，已下載。');}
         else{flight.frames.push(frame);flightBytes+=bytes+1;lastRecorded=s.t;if(flight.frames.length>=18000){finishFlight();notify('任務紀錄已達 18,000 筆上限，已下載。');}}
       }
+      if(s.model_id&&s.model_id!==lastModel){
+        lastModel=s.model_id;preferredModel=s.model_id;$('vehicleSelect').value=s.model_id;
+        $('activeVehicleName').textContent=vehicleLabel(s.model_id);
+        if(rememberVehicle){try{
+          localStorage.setItem('rov.vehicle',s.model_id);
+          window.rovDesktop?.rememberModel(s.model_id);
+          const url=new URL(location.href);if(url.searchParams.has('model')){url.searchParams.set('model',s.model_id);history.replaceState(null,'',url);}
+        }catch{}}
+      }
       if(performance.now()-lastUI<200)return;lastUI=performance.now();
       const room=s.room; $('roomStatus').textContent=room?`房間 ${room.id} · ${room.players?.length||s.vehicles?.length||1}/${room.capacity||3} 人`:'單機／回放';
       $('activeRoomName').textContent=readOnly?'任務回放':$('roomStatus').textContent;
@@ -201,15 +210,6 @@ export function installCockpit({send, getState, getWorld, getSession, wsUrl, can
       if(!a?.available||s.controller)$('armMode').checked=false;
       $('armStatus').textContent=(a?.status||'')+(s.controller?' · USB 遙控器仍負責駕駛':'');
       $('missionStatus').textContent=`${s.operations?.markers?.length||0} 個標記 · ${s.operations?.waypoints?.length||0} 個航點${s.operations?.altitude!=null?` · 定高 ${s.operations.altitude} m`:''}`;
-      if(s.model_id&&s.model_id!==lastModel){
-        lastModel=s.model_id;preferredModel=s.model_id;$('vehicleSelect').value=s.model_id;
-        $('activeVehicleName').textContent=vehicleLabel(s.model_id);
-        if(rememberVehicle){try{
-          localStorage.setItem('rov.vehicle',s.model_id);
-          window.rovDesktop?.rememberModel(s.model_id);
-          const url=new URL(location.href);if(url.searchParams.has('model')){url.searchParams.set('model',s.model_id);history.replaceState(null,'',url);}
-        }catch{}}
-      }
     }
   };
 }
