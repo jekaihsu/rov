@@ -234,13 +234,31 @@ def grips(sides: int, bends: int) -> np.ndarray:
     return sleeves @ TO_GAME[:3, :3].T + TO_GAME[:3, 3]
 
 
-def hull_shape(mesh: MeshSet, modules, target, error, work, sides=14, ribs=7, bends=5) -> np.ndarray:
-    """The floats keep their rounded edges and bars their radius, where tools and hands clamp on."""
+def tape(mesh: MeshSet, height: float) -> np.ndarray:
+    """Strips on the level tops of the floats. The .4 mm of the CAD flickers in the distance: they stand higher."""
+    strips = mesh.bodies_where(is_part('foam_tape'))
+    upright = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]])
+    parts = []
+    for body in np.unique(mesh.owner[strips]):
+        points = mesh.triangles[mesh.owner == body].reshape(-1, 3)
+        low, high = points.min(0), points.max(0)
+        size, middle = high - low, (high + low) / 2
+        outline = rounded(size[0], size[2], .003, 2, centre=(middle[0], -middle[2]))
+        parts.append(prism(outline, low[1], low[1] + height, bottom=False) @ upright.T)
+    return np.concatenate(parts)
+
+
+def hull_shape(mesh: MeshSet, modules, target, error, optic_error, work, sides=14, ribs=7, bends=5) -> np.ndarray:
+    """The floats keep their rounded edges, bars their radius, where tools and hands clamp on, and the ring round the
+    camera window its circle."""
     foam = mesh.bodies_where(is_part('foam_low|foam_top'))
     floats = light(mesh.pick(foam), modules, target // 6, error * .35, work)
     tubes = mesh.bodies_where(is_part('cross_tube|handle'))
     bars = light(mesh.pick(tubes), modules, 640, min(error, .0005), work)
-    turned = np.concatenate([restrictor(sides, ribs), grips(sides, bends)])
-    other = ~foam & ~tubes & ~mesh.bodies_where(is_part('bend_restrictor|grip_.*'))
-    rest = light(mesh.pick(other), modules, target - len(floats) - len(bars) - len(turned), error, work)
-    return np.concatenate([floats, bars, turned, rest])
+    ring = mesh.bodies_where(is_part('carrier|dome_clamp'))
+    window = light(mesh.pick(ring), modules, target // 12, optic_error, work)
+    turned = np.concatenate([restrictor(sides, ribs), grips(sides, bends), tape(mesh, max(.0012, error))])
+    other = ~foam & ~tubes & ~ring & ~mesh.bodies_where(is_part('bend_restrictor|grip_.*|foam_tape'))
+    left = target - len(floats) - len(bars) - len(window) - len(turned)
+    rest = light(mesh.pick(other), modules, left, error, work)
+    return np.concatenate([floats, bars, window, turned, rest])
