@@ -105,7 +105,7 @@ export function createTetherOutlet() {
     if (next !== hull) {
       hull = next;
       outlet = findTetherOutlet(hull);
-      pinTether.hull = HullLift.of(outlet?.node);
+      pinTether.hull = HullLift.of(outlet?.node) ?? HullLift.of(hull);
     }
     const frame = outlet?.node ?? pose;
     const start = outlet?.point ?? gland;

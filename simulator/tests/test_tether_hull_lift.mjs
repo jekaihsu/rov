@@ -101,6 +101,36 @@ test('the cable comes down on the float in a bend a cable can make', () => {
   assert.ok(turned < .8, `turns by ${(turned * 180 / Math.PI).toFixed(0)} degrees`);
 });
 
+test('the drawn cable moves with the cable, without steps of its own', () => {
+  const {pose, outlet} = hull('observation_rov.glb');
+  // It slides along the whole float, or is pulled across it.
+  const ways = {along: [.004, k => [0, -.3 + .004 * k]], across: [.002, k => [.002 * k - .1, .05]]};
+  for (const [way, [step, place]] of Object.entries(ways)) for (const nodes of [5, 9, 18]) {
+    let last = null;
+    for (let k = 0; k < 160; k++) {
+      const [aside, station] = place(k);
+      const points = overTheSide(station, nodes);
+      points.forEach(p => { p.x += aside; });
+      const line = drawn(points, pose, HullLift.of(outlet));
+      const moved = last ? Math.max(...line.filter((_, i) => i % 5 === 0).map(p => offLine(p, last))) : 0;
+      assert.ok(moved < 3 * step, `${nodes} nodes, ${way}: ${(moved * 1000).toFixed(1)} mm`);
+      last = line;
+    }
+  }
+});
+
+test('the hull is where the vehicle is when the cable is drawn, not where it was in the last frame', () => {
+  const {pose, outlet} = hull('observation_rov.glb');
+  const points = overTheSide(0);
+  const still = drawn(points, pose, HullLift.of(outlet));
+  const lift = HullLift.of(outlet);
+  pose.position.x += .3;                      // as set for this frame; nothing has been rendered since
+  const world = points.map(p => p.clone().applyEuler(pose.rotation).add(pose.position));
+  const rings = Array.from({length: 401}, () => new THREE.Vector3());
+  new DrawnPath().set(world, {pull: () => 5, lift}).place(rings);
+  rings.forEach((p, i) => assert.ok(pose.worldToLocal(p).distanceTo(still[i]) < 1e-9));
+});
+
 test('the lift changes gradually along the hull and ends past the float', () => {
   const {pose, outlet} = hull('observation_rov.glb');
   const lift = HullLift.of(outlet).watch();

@@ -9,8 +9,10 @@ import { FALCON_LOD, HEAVY_LOD, levelIndexForDistance, releaseLodQuality, watchL
 const point = (p) => new THREE.Vector3(-p[1], -p[2], p[0]);
 const defaults = {
   x1: { id: 'x1', model: 'models/rov.glb', camera_body: [.39, 0, -.03], lamp_body: [[.36, -.12, .02], [.36, .12, .02]], gland_body: [.02, 0, -.2], arm_mount_body: [.27, 0, .16] },
-  bluerov2_heavy: { id: 'bluerov2_heavy', model: 'models/bluerov2_heavy.glb', camera_body: [.245, 0, -.015], lamp_body: [[.24, -.18, -.09], [.24, .18, -.09]], gland_body: [-.2, 0, -.15], arm_mount_body: [.18, 0, .15] },
-  falcon: { id: 'falcon', model: 'models/falcon.glb', camera_body: [.485, 0, -.175], lamp_body: [[.418, -.225, .025], [.418, .225, .025]], gland_body: [-.25, 0, -.27], arm_mount_body: [.30, -.12, .40] },
+  bluerov2_heavy: { id: 'bluerov2_heavy', model: 'models/bluerov2_heavy.glb', camera_body: [.245, 0, -.015], lamp_body: [[.24, -.18, -.09], [.24, .18, -.09]], gland_body: [-.2, 0, -.15], arm_mount_body: [.18, 0, .15],
+    cable_rest: [[.305, .186, -.19, .19, .098]] },
+  falcon: { id: 'falcon', model: 'models/falcon.glb', camera_body: [.485, 0, -.175], lamp_body: [[.418, -.225, .025], [.418, .225, .025]], gland_body: [-.25, 0, -.27], arm_mount_body: [.30, -.12, .40],
+    cable_rest: [[.297, .255, -.48, .48]] },
 };
 
 // Training X1 LODs (nearest first). Distances are metres from the camera.
@@ -383,6 +385,8 @@ export async function createVehicleModel(definition='x1', options={}) {
   }
   // The training X1 is authored about its keel; fleet GLBs are authored about CG.
   if (legacyX1) model.position.sub(trainingX1Centre(model, loadError));
+  // Ducts, floats and frame that stand out of the hull the host collides with: see tether/hull_lift.js.
+  if (def.cable_rest) model.userData.cable_rest = def.cable_rest;
   root.add(model); root.updateMatrixWorld(true);
   const rotors = collectRotors(model, def);
   if (legacyX1) matchLegacyRotors(rotors, def.thrusters);
