@@ -65,6 +65,7 @@ CABLE_RADIUS = .005
 # Physics reference points in game axes (qysim/vehicles.py, x1), and the outlet.
 ANCHORS = {'anchor_camera': (0, .03, .39), 'anchor_tether': (0, .2, .02), 'anchor_lamp_0': (.12, -.02, .36),
            'anchor_lamp_1': (-.12, -.02, .36), 'tether_outlet': OUTLET}
+CABLE_REST = [[.281, -.056, -.2, .16], [.135, -.056, -.38, .21]]    # the floats, wide amidships and narrow at the ends
 # Shared parts are baked away from the hull so that one place on the vehicle does not shade all copies.
 STAGE = {'thruster': np.array([2., 0, 0]), 'propeller': np.array([3., 0, 0])}
 
@@ -210,8 +211,9 @@ def outer_skin(mesh: MeshSet, modules, target, work) -> np.ndarray:
 
 
 def restrictor(sides: int, ribs: int) -> np.ndarray:
-    """Bend restrictor on the tether clamp, turned from the dimensions of its CAD part."""
-    profile = [(0, 11), (5, 11), (5, 8.6)]
+    """Bend restrictor on the tether clamp, turned from the dimensions of its CAD part. Without ribs the far level's
+    plain post is as thick as they are, or the shade between them would colour it."""
+    profile = [(0, 11), (5, 11), (5, 8.6)] if ribs else [(0, 13.2), (76, 11.8), (76, 7.6)]
     for index in range(ribs):
         share = index / max(ribs - 1, 1)
         middle = 13.5 + share * 60

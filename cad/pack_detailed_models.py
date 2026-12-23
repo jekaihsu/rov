@@ -33,9 +33,8 @@ import detailed_x1 as x1
 from detailed_arm import Part, work_arm_parts
 from detailed_glb import GlbWriter, plain_webp_sources
 from detailed_rov import (
-    ANCHORS, CAMERA_PIVOT, LAMP_PIVOT, ORDER, STAGE, hull_shape, is_part, light, outer_skin, quaternion, shifted,
-    split_vehicle,
-    thruster_basis, thruster_shape,
+    ANCHORS, CABLE_REST, CAMERA_PIVOT, LAMP_PIVOT, ORDER, STAGE, hull_shape, is_part, light, outer_skin, quaternion,
+    shifted, split_vehicle, thruster_basis, thruster_shape,
 )
 from detailed_shapes import lathe, move, prism, rounded
 
@@ -385,8 +384,7 @@ def rov_nodes(writer: GlbWriter, meshes: dict) -> None:
         # Port and starboard propellers are opposite hands.
         mirror = {} if name.startswith('port') else {'scale': [1, 1, -1]}
         writer.node(f'Rotor_{index}_propeller', rotor, mesh=meshes['propeller'], **mirror)
-    for name, place in ANCHORS.items():
-        writer.node(name, translation=list(place))
+    writer.anchors(ANCHORS, CABLE_REST)
 
 
 # --- Deck gear of the work boat ---------------------------------------------------------------------------------
@@ -522,6 +520,7 @@ def training_rov(sources: Path) -> None:
         x1.write_level(writer, detailed, MODULES, WORK, level)
         # Dark paint times shade needs more than 8 linear bits.
         finish_glb(writer, level.file.removesuffix('.glb'), MODELS / level.file, 12)
+    x1.write_report(ROOT / 'docs/design/vehicle/x1-lod-report.json', MODELS)
 
 
 RECIPES = {'tools': tools, 'arm': work_arm, 'rov': observation_rov, 'deck': deck_gear, 'pen': pen_fittings,

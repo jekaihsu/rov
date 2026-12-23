@@ -8,16 +8,16 @@
 import * as THREE from 'three';
 import {CABLE_RADIUS_M} from './jacket.js';
 
-const CLEAR_M = CABLE_RADIUS_M + 0.001;     // height of the cable's centre line over a sleeve it lies on
-const SOFT_M = 0.008;                       // how gradually the cable comes to lie on it
-const REACH_M = 6 * SOFT_M;                 // higher than this over a resting cable nothing moves
+export const CLEAR_M = CABLE_RADIUS_M + 0.001;     // height of the cable's centre line over a sleeve it lies on
+export const SOFT_M = 0.008;                // how gradually the cable comes to lie on it
+export const REACH_M = 6 * SOFT_M;          // higher than this over a resting cable nothing moves
 const FADE_M = 0.15;                        // past the end of a sleeve the cable comes back down over this length
 
 const along = new THREE.Vector3();
 const out = new THREE.Vector3();
 const box = new THREE.Box3();
 
-function smooth(t) {
+export function smooth(t) {
   const u = Math.min(1, Math.max(0, t));
   return u * u * (3 - 2 * u);
 }
@@ -26,6 +26,7 @@ export class SurfaceLift {
   /** sleeves: [{a, b, radius}], the ends of the axis (Vector3, as drawn) and the outer radius in m. */
   constructor(sleeves = []) {
     this.sleeves = sleeves;
+    this.hull = null;                       // HullLift of the vehicle the cable is clamped on, or null
     this._ready = sleeves.map(function prepare({a, b, radius}) {
       const reach = radius + CLEAR_M + REACH_M + FADE_M;
       const length = a.distanceTo(b);
@@ -37,11 +38,17 @@ export class SurfaceLift {
 
   /** Picks the sleeves the cable through these nodes can reach. Call it before moving points. */
   watch(points) {
+    this.hull?.watch();
     this._near.length = 0;
     if (!this._ready.length) return this;
     box.setFromPoints(points).expandByScalar(FADE_M);           // a drawn piece may bow out a little
     for (const sleeve of this._ready) if (sleeve.box.intersectsBox(box)) this._near.push(sleeve);
     return this;
+  }
+
+  /** The nodes to draw the line through: see HullLift. */
+  nodes(points) {
+    return this.hull ? this.hull.nodes(points) : points;
   }
 
   /** Moves the point onto the drawn surface where it would lie below it. Returns the point. */
@@ -58,6 +65,6 @@ export class SurfaceLift {
       const lift = SOFT_M * Math.log1p(Math.exp(under / SOFT_M)) * (1 - smooth(beyond / FADE_M));
       point.addScaledVector(out, lift / from);
     }
-    return point;
+    return this.hull ? this.hull.apply(point) : point;
   }
 }

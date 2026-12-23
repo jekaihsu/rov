@@ -7,6 +7,7 @@ dimensions of the CAD, because a simplifier spends far too much on round bars.
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,6 +66,7 @@ CABLE_TOP = 429.8
 # the top of the boot.
 ANCHORS = {'anchor_camera': (0, .03, .39), 'anchor_tether': (0, .2, .02), 'anchor_lamp_0': (.12, -.02, .36),
            'anchor_lamp_1': (-.12, -.02, .36), 'tether_outlet': (0, CABLE_TOP / 1000 - CENTRE_HEIGHT, .02)}
+CABLE_REST = [[.045, -.04, -.33, -.17]]     # the lift handle between the connectors
 
 
 @dataclass
@@ -94,6 +96,12 @@ LEVELS = (
     Level('rov_lod1.glb', .0006, .0009, .0005, .01, 28, 20, 4, 5, 3, 'caps', .025, 2),
     Level('rov_lod2.glb', .0014, .0024, .0025, .05, 14, 10, 3, 3, 1, '', .08, 0),
 )
+# The reconstruction that these files replaced, packed by cad/pack_x1_rov.py.
+REPLACED = [
+    {'file': 'rov.glb', 'bytes': 3175156, 'triangles_drawn': 486000, 'draw_calls': 33},
+    {'file': 'rov_lod1.glb', 'bytes': 647480, 'triangles_drawn': 80002, 'draw_calls': 33},
+    {'file': 'rov_lod2.glb', 'bytes': 309668, 'triangles_drawn': 26096, 'draw_calls': 33},
+]
 FITS = .8                           # cosine between a borrowed normal and its light triangle that counts as a fit
 SHADE_RAYS = 72
 SHADE_BEND = .06                    # an edge is cut when the shade at its middle is this far from the average
@@ -571,11 +579,30 @@ def write_windows(writer: GlbWriter, clear: MeshSet, tracer: Tracer, modules, wo
     writer.node('x1_window', mesh=writer.mesh('x1_window', writer.material(WINDOW), points, normals, faces))
 
 
+def file_report(path: Path) -> dict:
+    raw = path.read_bytes()
+    doc = json.loads(raw[20:20 + int.from_bytes(raw[12:16], 'little')])
+    meshes = [doc['meshes'][node['mesh']]['primitives'] for node in doc['nodes'] if 'mesh' in node]
+    drawn = [doc['accessors'][part['indices']]['count'] // 3 for parts in meshes for part in parts]
+    return {'file': path.name, 'bytes': len(raw), 'triangles_drawn': sum(drawn), 'draw_calls': len(drawn),
+            'materials': len(doc['materials']), 'nodes': len(doc['nodes']), 'mesh_nodes': len(meshes),
+            'rotors': [node['name'] for node in doc['nodes'] if node.get('extras', {}).get('role') == 'rotor'],
+            'extensions': doc.get('extensionsUsed', [])}
+
+
+def write_report(target: Path, models: Path) -> None:
+    """Sizes of the three files, next to those of the hull they replaced (docs/design/vehicle/x1-baseline.md)."""
+    notes = {'lod0_over_2mb_reason': 'Covers with modelled seams and 6 thrusters with turned guards, propellers and '
+             'screw heads, drawn without textures: the shade is baked into the vertices.'}
+    report = {'source': 'cad/pack_detailed_models.py x1', 'draw_call_budget': 40, 'replaced': REPLACED,
+              'lods': [file_report(models / level.file) for level in LEVELS], 'notes': notes}
+    target.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+
+
 def write_level(writer: GlbWriter, detailed: tuple, modules, work, level: Level) -> None:
     _, _, clear, propeller = detailed
     pieces, tracer = still_pieces(detailed, modules, work, level)
     materials = write_hull(writer, pieces, tracer, level)
     write_rotors(writer, propeller, materials['alloy'], modules, work, level)
     write_windows(writer, clear, tracer, modules, work, level)
-    for name, (x, y, z) in ANCHORS.items():
-        writer.node(name, translation=[x, round(y + CENTRE_HEIGHT, 6), z])
+    writer.anchors(ANCHORS, CABLE_REST, CENTRE_HEIGHT)

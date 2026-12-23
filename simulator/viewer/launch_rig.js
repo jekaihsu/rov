@@ -12,6 +12,7 @@ import * as THREE from 'three';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+const LYING = new THREE.Quaternion().setFromAxisAngle(X_AXIS, Math.PI / 2);
 const HOOK_TOP = 0.11;            // wire socket above the hook origin (m)
 const HOOK_BEND = 0.06;           // master link rests this far below the hook origin (m)
 const WIRE_RADIUS = 0.005;
@@ -143,8 +144,9 @@ export class LaunchRig {
   /**
    * Place the hook and the master link, draw the wire, and the bridle legs from the link to ``slings``
    * (world attachment points on the vehicle frame). ``hook`` is the hook origin; ``link`` the master link.
+   * ``lying``: attitude of the frame the link lies on, or null while it hangs.
    */
-  draw(hook, link, slings) {
+  draw(hook, link, slings, lying = null) {
     const top = this._a.copy(hook).addScaledVector(UP, HOOK_TOP);
     stretchBetween(this.wire, this.sheaveWorld(this._b), top);
     if (this.hook) {
@@ -153,6 +155,8 @@ export class LaunchRig {
       this.virtualHook.position.copy(hook);
     }
     this.link.position.copy(link);
+    if (lying) this.link.quaternion.copy(lying).multiply(LYING);
+    else this.link.quaternion.identity();
     this.legs.forEach(function drawLeg(leg, i) {
       stretchBetween(leg, link, slings[i]);
     });

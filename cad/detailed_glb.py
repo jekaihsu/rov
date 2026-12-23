@@ -90,6 +90,13 @@ class GlbWriter:
             self.doc['nodes'][parent].setdefault('children', []).append(index)
         return index
 
+    def anchors(self, places: dict, rest: list, height: float = 0) -> None:
+        """Empty nodes at the physics reference points, ``height`` above the file's origin. ``rest``: the boxes a cable
+        over the hull lies on, [half width, top, aft end, fore end] from the outlet (viewer/tether/hull_lift.js)."""
+        for name, (x, y, z) in places.items():
+            extras = {'extras': {'cable_rest': rest}} if name == 'tether_outlet' else {}
+            self.node(name, translation=[x, round(y + height, 6), z], **extras)
+
     def write(self, path: Path) -> None:
         doc = {key: value for key, value in self.doc.items() if value or key == 'scene'}
         while len(self.blob) % 4:

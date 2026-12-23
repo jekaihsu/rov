@@ -205,10 +205,11 @@ async function vehicleActor(spec, options) {
       holder.rotation.z = Math.sin(t * 0.6) * 0.02;
       if (!surface) return;
       anchor.copy(pinTether(model, [], null, model.root, model.tetherAnchor));
+      const held = anchor.clone().addScaledVector(pinTether.into, -0.12);
       const back = anchor.clone().add(new THREE.Vector3(0, 0.35, -1.2).applyQuaternion(holder.quaternion));
       middle.copy(back).lerp(surface, 0.45);
       middle.y -= 0.8;
-      const curve = new THREE.CatmullRomCurve3([anchor, back, middle, surface], false, 'centripetal');
+      const curve = new THREE.CatmullRomCurve3([anchor, held, back, middle, surface], false, 'centripetal');
       tether.geometry.dispose();
       tether.geometry = new THREE.TubeGeometry(curve, 48, 0.012, 6, false);
     },
