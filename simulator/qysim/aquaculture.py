@@ -93,9 +93,9 @@ def layout():
                  (corner, (corner[0], corner[1], .1)),
                  (corner, (corner[0] + math.cos(angle) * 10, corner[1] + math.sin(angle) * 10, 24.7))]
         for j, (a, b) in enumerate(lines):
-            cable = Cylinder(f"pen-mooring-{i}-{j}", a, b, .065 if j < 3 else .10, "pen_rope")
-            cable.snag_hold = (150., 400.)
-            obstacles.append(cable)
+            # No snag_hold, as on the ropes of the other sites: a tether drawn over a plain rope slides against the
+            # friction of the contact. That friction is an assumption (mu_static, mu_kinetic), not measured on a rope.
+            obstacles.append(Cylinder(f"pen-mooring-{i}-{j}", a, b, .065 if j < 3 else .10, "pen_rope"))
         obstacles.append(Cylinder(f"pen-buoy-{i}", (corner[0], corner[1], -.25),
                                   (corner[0], corner[1], .25), .45, "pen_buoy"))
         end = lines[-1][1]
