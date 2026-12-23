@@ -181,12 +181,16 @@ def fit(data, terms, start=None):
 def summary(miss):
     rms = np.sqrt((miss ** 2).mean(axis=(0, 1)))
     path = np.linalg.norm(miss[:, :, :2].sum(axis=1) * DT, axis=1)
-    return {**{name: float(value) for name, value in zip(NAMES, rms)}, "path_m": float(np.sqrt((path ** 2).mean())),
+    return {**{name: float(value) for name, value in zip(NAMES, rms)}, "travel_m": float(np.sqrt((path ** 2).mean())),
             "score": float(np.sqrt(((miss / SCALE) ** 2).mean()))}
 
 
 def errors(vector, data):
-    """RMS prediction error over the horizon per channel; ``path_m`` is the RMS end-point miss in the horizontal."""
+    """RMS prediction error over the horizon per channel.
+
+    ``travel_m`` sums the surge and sway misses in the body axes. It is not the end-point miss in a turn: a wrong
+    heading leaves it unchanged and shows in the yaw rate instead.
+    """
     return summary(predict(vector, data) - data[3])
 
 
@@ -201,7 +205,7 @@ def main(argv):
     train, unseen = windows(folder, False), windows(folder, True)
     print(f"fit windows {len(train[0])}, unseen windows {len(unseen[0])}, horizon {HORIZON_S} s", flush=True)
     report = {"horizon_s": HORIZON_S, "windows": [len(train[0]), len(unseen[0])], "unchanged": unchanged(unseen)}
-    line = "  ".join(f"{k} {{{k}:.3f}}" for k in (*NAMES, "path_m", "score"))
+    line = "  ".join(f"{k} {{{k}:.3f}}" for k in (*NAMES, "travel_m", "score"))
     print("motion goes on".ljust(28), line.format(**report["unchanged"]), flush=True)
     basic = fit(train, ())
     everything = fit(train, tuple(OPTIONAL), basic)
