@@ -268,3 +268,16 @@ def pump_until(page, expression, *, timeout_ms, arg=None, allies=(), skip_page_r
     if last_error:
         raise last_error
     raise TimeoutError(f'pump_until exceeded {timeout_ms} ms')
+
+
+async def launch_headless(playwright):
+    """Async counterpart for concurrent render comparisons with isolated browser processes."""
+    failures = []
+    for label, path in _candidates():
+        if path is not None and not Path(path).is_file():
+            continue
+        try:
+            return await playwright.chromium.launch(headless=True, executable_path=path, args=_merged_args([]))
+        except Exception as error:
+            failures.append(f'{label}: {str(error).splitlines()[0]}')
+    raise BrowserNotFound('Set ROV_CHROMIUM or run python -m playwright install chromium. ' + ' '.join(failures))
