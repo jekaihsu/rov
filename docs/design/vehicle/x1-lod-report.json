@@ -64,8 +64,8 @@
     },
     {
       "file": "rov_lod2.glb",
-      "bytes": 356116,
-      "triangles_drawn": 17903,
+      "bytes": 355396,
+      "triangles_drawn": 17926,
       "draw_calls": 14,
       "materials": 8,
       "nodes": 19,
