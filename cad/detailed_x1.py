@@ -34,7 +34,7 @@ YELLOW, CHARCOAL, GRAPHITE = '#e3ae17', '#2b3035', '#363d43'
 LOOKS = (
     ('foam_shoulder|belly_tray|.*_mount', 'paint', YELLOW),
     ('lamp_led', 'phosphor', '#efe3b4'),
-    ('nose_shell|tail_cowl|spine_cover|chin_pod', 'shell', CHARCOAL),
+    ('nose_shell|tail_cowl|spine_cover|chin_pod|cable_guard', 'shell', CHARCOAL),
     ('transducer|sonar_face|dvl_face', 'shell', '#7b5138'),
     ('lens_element', 'lens', '#0b1722'),
     ('bar_.*|cam_body|cam_lid|lamp_body|pod_body|deck_plate|rear_plate|latch_plate|dvl_body|small_barrel|lens_barrel',
