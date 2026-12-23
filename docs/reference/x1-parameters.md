@@ -48,15 +48,15 @@
 | tether.fine_segments | `8` | estimated | ROV 端保持原長、不合併的分段數；數值求解設定，非物理量；見 tether_solver.py |
 | tether.min_segment_m | `0.5` | estimated | 初始分段最短長度；數值求解設定，非物理量；見 tether_solver.py |
 | tether.contact_sample_m | `0.35` | estimated | 長分段接觸取樣間距，小於最細斜撐直徑（0.4 m）避免穿樁；數值求解設定，非物理量；見 tether_solver.py |
-| tether.diameter | `0.0095` | reseller | real-rov-research.md: 經銷商頁 350 m × 9.5 mm × 300 kgf。X1 實纜暫定，非實測 |
+| tether.diameter | `0.0095` | official | 官方規格書（2026-03-17）。廠商宣稱，未附測試條件，非實測；350 m × 9.5 mm，抗拉 300 kgf |
 | tether.density | `1000.0` | estimated | tether-parameters.md：公開「中性」多指淡水中性、海水微浮。X1 浮力等級未公開，暫定 |
 | tether.added_mass_normal | `1.0` | published | tether-parameters.md：圓柱位勢流法向 Ca=1、切向 0（Palm & Eskilsson 2020）。非 X1 實測 |
 | tether.ea | `120000.0` | estimated | tether-parameters.md：300 kgf ÷ 芳綸紗斷裂應變 2.4% ≈ 1.2e5 N。含結構伸長會更軟。X1 暫定 |
 | tether.damping_ratio | `1.0` | estimated | CD §2/§6: MoorDyn troubleshooting 建議分段阻尼接近臨界 ζ≈1，BA = ζ(L/N)√(EA·w) |
 | tether.cd_normal | `1.25` | published | tether-parameters.md：Buckham 2003 小型纜擬合 1.25（d·l）。光滑圓柱約 1.2；渦振可到 2–3。非 X1 實測 |
 | tether.cd_tangent | `0.02` | published | tether-parameters.md：Driscoll 1999、Palm & Eskilsson 2020，d·l 定義下 0.02（濕面積約 0.0064）。非 X1 實測 |
-| tether.max_length | `350.0` | reseller | real-rov-research.md: 經銷商頁 350 m × 9.5 mm × 300 kgf。X1 實纜暫定，非實測 |
-| tether.breaking_n | `2943.0` | reseller | real-rov-research.md: 經銷商頁 350 m × 9.5 mm × 300 kgf。X1 實纜暫定，非實測 |
+| tether.max_length | `350.0` | official | 官方規格書（2026-03-17）。廠商宣稱，未附測試條件，非實測；350 m × 9.5 mm，抗拉 300 kgf |
+| tether.breaking_n | `2943.0` | official | 官方規格書（2026-03-17）。廠商宣稱，未附測試條件，非實測；350 m × 9.5 mm，抗拉 300 kgf |
 | tether.termination_ratio | `0.3022222222222222` | estimated | TP §2: VideoRay 應力釋放 136 kg ÷ 纜 450 kg；X1 接頭強度未公開 |
 | tether.working_load_ratio | `0.5` | estimated | TP §2: VideoRay「工作負載不得超過斷裂強度一半」；Fathom 為 23% |
 | tether.float_area | `0.0` | estimated | 暫定：均布浮套每米增加的排水體積，預設裸纜 (m²) |
