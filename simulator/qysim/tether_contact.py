@@ -6,8 +6,8 @@ round near-vertical cylinders. Here contact acts on "contact points": every free
 inside any segment that could reach an obstacle. A segment is sampled only when the obstacle
 distances of its end nodes allow it to touch (distance fields are 1-Lipschitz, so a segment of
 length L whose ends are d_a and d_b away cannot reach a surface when d_a + d_b > L + 2r), so the
-cost stays close to node-only contact far from structures. Terrain relief is sampled too. A flat seabed needs no samples: a
-segment between two nodes above a plane is above it.
+cost stays close to node-only contact far from structures. Terrain relief is sampled too. A flat seabed
+needs no samples: a segment between two nodes above a plane is above it.
 
 Even samples alone miss whatever is thinner than their spacing: a mooring chain, a ladder stile or a J-tube slipped
 between two samples 0.35 m apart. Where the distance falls at one sample and rises at the next, the closest point lies

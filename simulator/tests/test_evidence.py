@@ -7,7 +7,11 @@ from qysim.vehicles import X1_PARAMETERS, X1_TETHER_PARAMETERS
 
 RESELLER_LOCKED = {
     'X1_PARAMETERS': ('vmax',),
-    'X1_TETHER_PARAMETERS': ('diameter', 'max_length', 'breaking_n', 'reel_haul_rate'),
+    'X1_TETHER_PARAMETERS': ('reel_haul_rate',),
+}
+# Printed on the maker's data sheet (docs/reference/x1-official-sheet.md); claims, not measurements.
+SHEET_LOCKED = {
+    'X1_TETHER_PARAMETERS': ('diameter', 'max_length', 'breaking_n'),
 }
 CATALOGS = {
     'X1_PARAMETERS': X1_PARAMETERS,
@@ -25,6 +29,13 @@ class EvidenceTests(unittest.TestCase):
             catalog = CATALOGS[catalog_name]
             for key in keys:
                 self.assertEqual(catalog[key]['level'], 'reseller', f'{catalog_name}.{key}')
+
+    def test_sheet_claims_are_not_relabelled(self):
+        for catalog_name, keys in SHEET_LOCKED.items():
+            catalog = CATALOGS[catalog_name]
+            for key in keys:
+                self.assertEqual(catalog[key]['level'], 'official', f'{catalog_name}.{key}')
+                self.assertIn('非實測', catalog[key]['source'])
 
     def test_measured_level_is_rejected(self):
         item = {'value': 0.0095, 'level': 'measured', 'source': 'checklist item 14'}

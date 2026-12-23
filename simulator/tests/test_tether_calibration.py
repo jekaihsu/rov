@@ -31,7 +31,7 @@ class TetherCalibration(unittest.TestCase):
     def test_public_coefficients_are_labelled_and_x1_cable_stays_provisional(self):
         """Cylinder added mass and the adopted drag coefficients are published literature.
 
-        Diameter, length and breaking strength stay a single reseller listing.
+        Diameter, length and breaking strength are the maker's claims from the data sheet.
         Nothing in the table is an X1 measurement.
         """
         published = ("added_mass_normal", "cd_normal", "cd_tangent")
@@ -41,7 +41,7 @@ class TetherCalibration(unittest.TestCase):
         self.assertEqual(X1_TETHER_PARAMETERS["cd_tangent"]["value"], 0.02)
         self.assertEqual(X1_TETHER_PARAMETERS["added_mass_normal"]["value"], 1.0)
         for key in ("diameter", "max_length", "breaking_n"):
-            self.assertEqual(X1_TETHER_PARAMETERS[key]["level"], "reseller")
+            self.assertEqual(X1_TETHER_PARAMETERS[key]["level"], "official")
         self.assertEqual(X1_TETHER_PARAMETERS["density"]["level"], "estimated")
         levels = {item["level"] for item in X1_TETHER_PARAMETERS.values()}
         self.assertNotIn("measured", levels)

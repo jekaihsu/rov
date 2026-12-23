@@ -916,8 +916,9 @@ def _own_hull(x, v, ms, ma, h, step, hull, radius, mu_static, mu_kinetic, stribe
             give_n += out_of[axis] * normal[axis]
             give_s += back[axis] * slip[axis]
             mixed += back[axis] * normal[axis]
-        # friction first, then exactly the push that leaves the wanted speed off the hull
-        drag = min(mu * (allowed - vn) / give_n, speed / give_s)
+        # friction first, then exactly the push that leaves the wanted speed off the hull; a point that does not slide
+        # (speed 0) has no direction to rub in, and its give_s is 0 as well
+        drag = min(mu * (allowed - vn) / give_n, speed / max(give_s, 1e-12))
         push = max((allowed - vn + drag * mixed) / give_n, 0.0)
         for axis in range(3):
             impulse[axis] = push * normal[axis] - drag * slip[axis]
