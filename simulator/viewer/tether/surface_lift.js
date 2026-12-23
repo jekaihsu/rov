@@ -46,11 +46,6 @@ export class SurfaceLift {
     return this;
   }
 
-  /** The nodes to draw the line through: see HullLift. */
-  nodes(points) {
-    return this.hull ? this.hull.nodes(points) : points;
-  }
-
   /** Moves the point onto the drawn surface where it would lie below it. Returns the point. */
   apply(point) {
     for (const {a, axis, length, radius} of this._near) {

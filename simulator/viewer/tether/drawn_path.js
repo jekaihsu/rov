@@ -10,7 +10,8 @@
 //
 // Every node gets a ring of the tube, so the drawn cable never cuts a corner off, and the other rings go where the
 // cable would show its corners most: in the bends, and in those near the eye. Where a structure is drawn thicker than
-// it collides, the line is lifted onto it (surface_lift.js).
+// it collides, the line is lifted onto it (surface_lift.js). Where the vehicle itself is, the whole stretch of cable
+// round the place is raised with it (hull_lift.js).
 // Presentation only; loads and contacts come from the host.
 import * as THREE from 'three';
 import {CABLE_EI, CLAMP_BEND_M} from './jacket.js';
@@ -66,8 +67,10 @@ export class DrawnPath {
     this.tangents = [];                     // per node
     this.arcs = [];                         // per piece: curvature vector shared by its two nodes
     this.lengths = [];
+    this.back = [];                         // per node: length of cable from there to the vehicle
     this.sigmas = [];
     this.bends = [];                        // per half piece: angle turned near the node
+    this.raised = [];                       // per half piece: angle turned because the hull raises it
     this.lift = null;                       // SurfaceLift or null
     this.eye = null;                        // where the picture is taken from, or null
     this._curvature = [];
@@ -84,7 +87,7 @@ export class DrawnPath {
     this.count = n;
     this.eye = eye;
     this.lift = lift?.watch(points) ?? null;
-    this.points = this.lift?.nodes(points) ?? points;
+    this.points = points;
     if (n < 2) return this;
     grow(this.tangents, n);
     grow(this.arcs, n);
@@ -102,7 +105,33 @@ export class DrawnPath {
       this.bends[2 * i] = this._arcEnd(i, 0, chordA).angleTo(this.tangents[i]);
       this.bends[2 * i + 1] = this._arcEnd(i, 1, chordA).angleTo(this.tangents[i + 1]);
     }
+    this._overTheHull();
     return this;
+  }
+
+  _overTheHull() {
+    const {back, count, lengths, raised} = this;
+    back[count - 1] = 0;
+    for (let i = count - 2; i >= 0; i--) back[i] = back[i + 1] + lengths[i];
+    const hull = this.lift?.hull;
+    hull?.follow(this);
+    for (let half = 0; half < 2 * (count - 1); half++) {
+      const i = half >> 1;
+      raised[half] = hull ? this._bentByHull(half, 0.5) : 0;
+    }
+  }
+
+  // The angle by which the hull bends piece i between the node of a half piece and a fraction t of the piece from it.
+  _bentByHull(half, t) {
+    const i = half >> 1;
+    const node = half % 2;
+    const {hull} = this.lift;
+    return Math.abs(hull.turned(this.toGo(i, node)) - hull.turned(this.toGo(i, Math.abs(node - t))));
+  }
+
+  /** Length of cable from the point a fraction t along piece i to the vehicle, in m. */
+  toGo(i, t) {
+    return this.back[i + 1] + (1 - t) * this.lengths[i];
   }
 
   /**
@@ -161,6 +190,11 @@ export class DrawnPath {
 
   /** The point a fraction t along piece i. */
   at(i, t, out) {
+    return this._lifted(this.line(i, t, out), i, t);
+  }
+
+  /** The same before it is lifted: the line as the solver's nodes ask for it. */
+  line(i, t, out) {
     const {points, tangents, lengths, sigmas, arcs} = this;
     const length = lengths[i];
     const first = length * bendShape(t, sigmas[i]);
@@ -168,14 +202,19 @@ export class DrawnPath {
     out.lerpVectors(points[i], points[i + 1], t);
     out.addScaledVector(arcs[i], -length * length / 2 * t * (1 - t));
     out.addScaledVector(tangents[i], first).addScaledVector(this._arcEnd(i, 0, chordA), -first);
-    out.addScaledVector(tangents[i + 1], second).addScaledVector(this._arcEnd(i, 1, chordA), -second);
-    return this.lift ? this.lift.apply(out) : out;
+    return out.addScaledVector(tangents[i + 1], second).addScaledVector(this._arcEnd(i, 1, chordA), -second);
+  }
+
+  _lifted(point, i, t) {
+    if (!this.lift) return point;
+    this.lift.hull?.raise(point, this.toGo(i, t));
+    return this.lift.apply(point);
   }
 
   /** The drawn place of node i. */
   node(i, out) {
     out.copy(this.points[i]);
-    return this.lift && i > 0 && i < this.count - 1 ? this.lift.apply(out) : out;
+    return i > 0 && i < this.count - 1 ? this._lifted(out, i, 0) : out;
   }
 
   /**
@@ -194,10 +233,10 @@ export class DrawnPath {
       const early = extra[2 * i];
       const late = extra[2 * i + 1];
       for (let j = 1; j <= early; j++) {
-        k = this._ring(rings, along, k, i, spread(j / (early + 1), this._tightness(2 * i)));
+        k = this._ring(rings, along, k, i, this._spot(2 * i, j / (early + 1)));
       }
       for (let j = late; j >= 1; j--) {
-        k = this._ring(rings, along, k, i, 1 - spread(j / (late + 1), this._tightness(2 * i + 1)));
+        k = this._ring(rings, along, k, i, 1 - this._spot(2 * i + 1, j / (late + 1)));
       }
       this.node(i + 1, rings[k]);
       along[k++] = (i + 1) / pieces;
@@ -205,11 +244,33 @@ export class DrawnPath {
     return along;
   }
 
+  // The angle that a half piece turns evenly along its length.
+  _bowed(half) {
+    const i = half >> 1;
+    return this.arcs[i].length() * this.lengths[i] / 2 + this.raised[half];
+  }
+
   // How closely the rings of a half piece crowd round its node: not at all where it only bows.
   _tightness(half) {
-    const i = half >> 1;
-    const bow = this.arcs[i].length() * this.lengths[i] / 2;
-    return this.sigmas[i] * this.bends[half] / Math.max(this.bends[half] + bow, 1e-9);
+    return this.sigmas[half >> 1] * this.bends[half] / Math.max(this.bends[half] + this._bowed(half), 1e-9);
+  }
+
+  // How far from its node, as a fraction of the piece, a half piece has turned by that part of its angle. Over the
+  // hull it bends where the edges are.
+  _spot(half, part) {
+    const near = spread(part, this._tightness(half));
+    const raised = this.raised[half];
+    if (!raised) return near;
+    const even = this._bowed(half) + this.bends[half];
+    const wanted = part * (even + raised);
+    const ends = {low: 0, high: 0.5, before: 0, after: even + raised};
+    for (let step = 0; step < 6; step++) {
+      const t = (ends.low + ends.high) / 2;
+      const turned = 2 * t * even + this._bentByHull(half, t);
+      if (turned < wanted) Object.assign(ends, {low: t, before: turned});
+      else Object.assign(ends, {high: t, after: turned});
+    }
+    return ends.low + (ends.high - ends.low) * (wanted - ends.before) / (ends.after - ends.before);
   }
 
   _ring(rings, along, k, i, t) {
@@ -234,7 +295,7 @@ export class DrawnPath {
   _corner(half) {
     const i = half >> 1;
     const across = this.bends[half ^ 1] / Math.max(4, this.sigmas[i] - 2);  // the bend at its other end reaches here
-    const turn = LEAST_TURN + this.bends[half] + across + this.arcs[i].length() * this.lengths[i] / 2;
+    const turn = LEAST_TURN + this.bends[half] + across + this._bowed(half);
     const over = this.lengths[i] * Math.min(0.5, 3 / Math.max(this._tightness(half), 1e-9));
     return Math.sqrt(turn * over / this._away(half));
   }
