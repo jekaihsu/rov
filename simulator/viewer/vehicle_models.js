@@ -200,6 +200,7 @@ const ROTOR_LODS = {
 // Metres. The title camera and the chase camera both sit near 4 m, where training X1 is already on LOD1.
 // Closer than the next authored switch (and only while the mesh is visible) pulls the finer file.
 const INITIAL_COVER_METRES = 4;
+const COVER_DWELL_MS = 400;
 
 function effectiveLodTable(levels, minLod) {
   const start = Math.max(0, Math.min(minLod, levels.length - 1));
@@ -238,6 +239,8 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   let rotorRank = Infinity;
   const probe = new THREE.Vector3();
   const seenFrom = new THREE.Vector3();
+  let inRange = -1;
+  let inRangeSince = 0;
 
   function attachNearestRotors(scene) {
     scene.updateMatrixWorld(true);
@@ -333,11 +336,19 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   }
 
   // The renderer updates a LOD for every camera that draws it. (It never calls a group's own onBeforeRender, so that
-  // cannot be the hook.)
+  // cannot be the hook.) A level is fetched once the camera has stayed in its range for a moment: a view that only
+  // passes by, such as the change from the pilot's view to the chase view, does not load the finest hull.
   lod.update = function followCamera(camera) {
     THREE.LOD.prototype.update.call(this, camera);
     probe.setFromMatrixPosition(this.matrixWorld);
-    ensureCover(seenFrom.setFromMatrixPosition(camera.matrixWorld).distanceTo(probe) / camera.zoom);
+    const metres = seenFrom.setFromMatrixPosition(camera.matrixWorld).distanceTo(probe) / camera.zoom;
+    const index = levelIndexForDistance(table, metres);
+    const now = performance.now();
+    if (index !== inRange) {
+      inRange = index;
+      inRangeSince = now;
+    }
+    if (now - inRangeSince >= COVER_DWELL_MS) ensureCover(metres);
   };
   wrap.userData.ensureCover = ensureCover;
   wrap.userData.releaseLodStream = function releaseLodStream() {

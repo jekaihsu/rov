@@ -58,6 +58,15 @@ test('a camera that comes close fetches the finest hull, one far away the coarse
     levels.update(camera);
     assert.equal(levels.levels[levels.getCurrentLevel()].object.name, name);
   }
+  // Passing by does not fetch anything.
+  camera.position.set(0, 0, 1.2);
+  vehicle.root.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  levels.update(camera);
+  await new Promise(done => setTimeout(done, 100));
+  levels.update(camera);
+  await new Promise(done => setTimeout(done, 100));
+  assert.equal(levels.children.length, 1);
   await drawnFrom(1.2, 'LOD0');
   await drawnFrom(60, 'LOD2');
   await drawnFrom(4, 'LOD1');
