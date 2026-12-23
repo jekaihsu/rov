@@ -49,10 +49,10 @@ def line_to(spool, gland_body, length_ratio=1.0, **params):
     return line
 
 
-def cut_into_hull(line):
+def cut_into_hull(line, position=POSITION):
     """Deepest point of the cable inside the hull shape the solver uses, m (0 = outside)."""
     share = np.linspace(0.0, 1.0, 11)[None, :, None]
-    points = ((1.0 - share) * line.x[:-1, None] + share * line.x[1:, None]).reshape(-1, 3) - POSITION
+    points = ((1.0 - share) * line.x[:-1, None] + share * line.x[1:, None]).reshape(-1, 3) - position
     half_length, half_width, radius = HULL
     inner = points - np.clip(points, [-half_length, -half_width, 0.0], [half_length, half_width, 0.0])
     to_gland = np.linalg.norm(points - line.gland_body, axis=1)
@@ -165,6 +165,36 @@ class Geometry(unittest.TestCase):
             line.step(DT, tick * DT, POSITION, IDENTITY, np.zeros(3), np.zeros(3))
         self.assertLess(cut_into_hull(line), 0.012)
         self.assertLess(np.linalg.norm(line.v, axis=1).max(), 1.0)
+
+    def test_a_climbing_vehicle_lifts_a_loop_far_along_its_cable(self):
+        """A slack loop crosses above the vehicle, 2.4 to 4.6 m along the cable, and the vehicle climbs 2 m through its
+        place. The loop used to pass through the hull."""
+        climb = np.array([0.0, 0.0, -0.8])
+        path = [POSITION + [6.0, 0.05, -1.2], POSITION + [-1.2, 0.05, -1.0], POSITION + [-1.2, 0.0, -0.6],
+                POSITION + DECK_GLAND]
+        length = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
+        line = line_to(path[0], DECK_GLAND, length / np.linalg.norm(path[-1] - path[0]))
+        line.layout(path)
+        deepest = 0.0
+        for tick in range(250):
+            place = POSITION + climb * tick * DT
+            line.step(DT, tick * DT, place, IDENTITY, climb, np.zeros(3))
+            deepest = max(deepest, cut_into_hull(line, place + climb * DT))
+        self.assertLess(deepest, 0.012)
+        lying = np.linalg.norm(line.x[:-1] - place, axis=1) < HULL[0] + HULL[2]
+        along = np.cumsum(line.l0[::-1])[::-1]
+        self.assertGreater(along[lying].max(), 2.0)
+
+    def test_the_solver_looks_from_the_farthest_near_piece_to_the_clamp(self):
+        own = OwnHull(HULL, DECK_GLAND, 0.17)
+        aside = [[-6.0, 0.0, -2.0], [-3.0, 0.0, -2.0]]
+        loop = [[-0.8, 0.0, -0.3], [0.8, 0.0, -0.3]]
+        back = [[2.0, 0.0, -1.0], [1.0, 0.0, -1.5], [0.02, 0.0, -0.9], DECK_GLAND.tolist()]
+        for nodes, first in ((aside + loop + back, 2), (aside + back, 4)):
+            x = POSITION + nodes
+            l0 = np.linalg.norm(np.diff(x, axis=0), axis=1)
+            body = own.prepare(x, l0, POSITION, np.eye(3), np.zeros(3), np.zeros(3))
+            self.assertEqual(int(body[_cable_accel.HULL_FIRST_NODE]), first)
 
     def test_a_cable_that_leads_away_never_asks_for_the_hull(self):
         line = line_to([-9.0, 0.0, 12.0], STERN_GLAND)
