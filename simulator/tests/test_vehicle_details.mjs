@@ -40,6 +40,30 @@ test('front windows reveal the existing lenses and reflectors in a single pass',
   vehicle.dispose();
 });
 
+test('a camera that comes close fetches the finest hull, one far away the coarsest', async function streaming() {
+  const vehicle = await createVehicleModel(FLEET[0], {assets: 'training'});
+  assert.ifError(vehicle.loadError);
+  const levels = vehicle.model.getObjectByName('TrainingLOD');
+  assert.deepEqual(levels.children.map(level => level.name), ['LOD1']);
+  const camera = new THREE.PerspectiveCamera();
+  async function drawnFrom(metres, name) {
+    camera.position.set(0, 0, metres);
+    vehicle.root.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    // What the renderer does with a LOD in every frame.
+    for (let wait = 0; wait < 200 && !levels.getObjectByName(name); wait++) {
+      levels.update(camera);
+      await new Promise(done => setTimeout(done, 10));
+    }
+    levels.update(camera);
+    assert.equal(levels.levels[levels.getCurrentLevel()].object.name, name);
+  }
+  await drawnFrom(1.2, 'LOD0');
+  await drawnFrom(60, 'LOD2');
+  await drawnFrom(4, 'LOD1');
+  vehicle.dispose();
+});
+
 function checkRotor(rotor, root) {
   const duct = root.getObjectByName('T' + (rotor.thrusterIndex + 1) + '_open_duct');
   const frame = [];

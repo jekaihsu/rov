@@ -217,7 +217,7 @@ function effectiveLodTable(levels, minLod) {
  * the nearest loaded level's detail. options.lod >= 1 skips nearer static levels so
  * peer vehicles start at LOD1 and may still drop to LOD2 by distance.
  * Only the level that covers `coverMetres` is fetched up front. Further levels
- * load when ensureCover (or a visible frame) asks for them.
+ * load when ensureCover or a camera that draws the vehicle asks for them.
  * Quality mode scales the authored distances (model_lod.js).
  */
 async function loadRotorLod(levels, minLod, label, coverMetres) {
@@ -237,6 +237,7 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
   let alive = true;
   let rotorRank = Infinity;
   const probe = new THREE.Vector3();
+  const seenFrom = new THREE.Vector3();
 
   function attachNearestRotors(scene) {
     scene.updateMatrixWorld(true);
@@ -331,10 +332,12 @@ async function loadRotorLod(levels, minLod, label, coverMetres) {
     }
   }
 
-  wrap.onBeforeRender = function coverVisible(_renderer, _scene, camera) {
-    if (!wrap.visible) return;
-    wrap.getWorldPosition(probe);
-    ensureCover(camera.position.distanceTo(probe));
+  // The renderer updates a LOD for every camera that draws it. (It never calls a group's own onBeforeRender, so that
+  // cannot be the hook.)
+  lod.update = function followCamera(camera) {
+    THREE.LOD.prototype.update.call(this, camera);
+    probe.setFromMatrixPosition(this.matrixWorld);
+    ensureCover(seenFrom.setFromMatrixPosition(camera.matrixWorld).distanceTo(probe) / camera.zoom);
   };
   wrap.userData.ensureCover = ensureCover;
   wrap.userData.releaseLodStream = function releaseLodStream() {
