@@ -103,6 +103,10 @@ definition in `simulator/qysim/vehicles.py` has them. Sizes and draw calls are i
 Unlike the observation ROV it has no textures. Every part keeps one flat colour, so the shade of its corners and
 gaps is baked into the vertices, and the screw heads, seams and lettering are modelled.
 
+A dive starts with LOD1 and keeps it. Only at high and ultra quality an outside camera that stays within 2.2 m of the
+hull for 0.4 s fetches LOD0, so that the screws and the lettering show in the dive too:
+[`../detailed-models/x1-near-in-dive.jpg`](../detailed-models/x1-near-in-dive.jpg) (left medium, right high).
+
 It replaced the reconstruction of task I1, which `cad/pack_x1_rov.py` packed from a 486k-triangle model. The pictures
 under [`x1-lod/`](x1-lod/) and the "X1" columns on this page show that one.
 
