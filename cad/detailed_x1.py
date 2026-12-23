@@ -267,20 +267,23 @@ def motor(sides: int, fine: bool) -> np.ndarray:
 
 
 def bent(path, radius: float, steps: int) -> np.ndarray:
-    """Polyline with its corners rounded by arcs of ``radius`` as far as the legs allow."""
+    """Polyline with its corners rounded by arcs of ``radius`` as far as the legs allow.
+
+    ``steps``: points per arc. One is its middle, none leaves the corner as it is.
+    """
     path = np.asarray(path, float)
     points = [path[0]]
     for before, corner, after in zip(path, path[1:], path[2:]):
         a, b = unit(before - corner), unit(after - corner)
         half = np.arccos(np.clip(a @ b, -1, 1)) / 2
-        if steps < 2 or half > 1.5:
+        if steps < 1 or half > 1.5:
             points.append(corner)
             continue
         room = .5 * min(np.linalg.norm(before - corner), np.linalg.norm(after - corner))
         reach = min(radius / np.tan(half), room)
         middle = corner + unit(a + b) * reach / np.cos(half)
         start, end = corner + a * reach - middle, corner + b * reach - middle
-        for share in np.linspace(0, 1, steps):
+        for share in np.linspace(0, 1, steps) if steps > 1 else (.5,):
             way = start * (1 - share) + end * share
             points.append(middle + unit(way) * np.linalg.norm(start))
     points.append(path[-1])
